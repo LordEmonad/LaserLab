@@ -1,0 +1,30 @@
+name: Suggest a feature
+description: Describe a workflow and the smallest change that would help.
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **Use a fictional example.** Leave out names, keys, access links, private paths, chat history, screenshots and logs.
+        Report security problems privately following `SECURITY.md`.
+  - type: textarea
+    id: goal
+    attributes:
+      label: What are you trying to do?
+      description: Describe the task and the step that slows you down today.
+      placeholder: I run the same replay on a phone layout and a desktop layout. I have to re-enter both viewport sizes each time.
+    validations:
+      required: true
+  - type: textarea
+    id: outcome
+    attributes:
+      label: What should change?
+      description: Give one example of how you would know the change worked.
+      placeholder: I can save a pair of viewport sizes and reuse it on another replay.
+    validations:
+      required: true
+  - type: textarea
+    id: boundaries
+    attributes:
+      label: What should stay under your control?
+      description: If relevant, mention local files, network access, paid calls, approvals or cancellation.
+      placeholder: Reusing a preset should fill in the form and wait for me to start the run.

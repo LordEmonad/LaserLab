@@ -1,0 +1,650 @@
+/* Studio and audit surfaces load lazily. Keep phone overrides local to these roots. */
+@media (max-width: 600px) {
+  #root :is(.workbench, .app > .main, .app > .main ~ dialog, .auth) {
+    --phone-gap: clamp(14px, 4vw, 19px);
+    --phone-stroke: #2a374b;
+    overflow-wrap: anywhere;
+  }
+  #root
+    :is(.workbench, .app > .main, .app > .main ~ dialog, .auth)
+    :is(button, .btn, summary, .toggle, .inlineCheck, .hunkPick > span) {
+    min-width: 0;
+    max-width: 100%;
+    min-height: 44px;
+    white-space: normal;
+    line-height: 1.4;
+    touch-action: manipulation;
+    scroll-margin-block: 82px 24px;
+  }
+  #root
+    :is(.workbench, .app > .main, .app > .main ~ dialog, .auth)
+    :is(input:not([type='checkbox'], [type='radio'], [type='range']), select, textarea) {
+    font-size: 16px;
+    font-weight: 420;
+    min-width: 0;
+    max-width: 100%;
+    min-height: 46px;
+    border-radius: 11px;
+    scroll-margin-block: 90px 38px;
+    text-overflow: ellipsis;
+  }
+  #root
+    :is(.workbench, .app > .main, .app > .main ~ dialog, .auth)
+    :is(input, select, textarea):focus-visible {
+    outline: 2px solid #63bcff;
+    outline-offset: 1px;
+  }
+  #root :is(.workbench, .app > .main, .app > .main ~ dialog) :is(label, .toolRow, details, code, pre) {
+    min-width: 0;
+    max-width: 100%;
+  }
+  #root :is(.workbench, .app > .main, .app > .main ~ dialog) :is(input[type='checkbox'], .hunkPick input) {
+    width: 21px;
+    height: 21px;
+    accent-color: #207bfa;
+    margin-block: 0;
+  }
+  #root :is(.workbench, .app > .main, .app > .main ~ dialog) :is(.toggle, .inlineCheck) {
+    align-items: center;
+    flex-direction: row;
+    font-size: 14px;
+    line-height: 1.48;
+    gap: 12px;
+  }
+  #root :is(.workbench, .app > .main, .app > .main ~ dialog) :is(button, .btn).primary {
+    background: linear-gradient(175deg, #2382f4, #1461d1);
+    border-color: #3a8df3;
+    color: white;
+    font-weight: 570;
+    box-shadow:
+      inset 0 1px #abdcff35,
+      0 4px 15px #0d43aa1a;
+  }
+  #root :is(.workbench, .app > .main, .app > .main ~ dialog) button:active:not(:disabled) {
+    filter: brightness(1.16);
+  }
+
+  /* Five destinations stay in view, even with a software keyboard open. */
+  #root .workbench {
+    background: radial-gradient(ellipse 97% 440px at 80% -50px, #1636648f, transparent), #090d14;
+  }
+  #root .studioTop {
+    padding: calc(9px + env(safe-area-inset-top)) var(--phone-gap) 9px;
+    border-bottom-color: #6ca7ee26;
+  }
+  #root .studioTop button {
+    padding: 8px 12px;
+    background: #142337ab;
+    border-color: #3d5a795e;
+    border-radius: 14px;
+  }
+  #root .studioTop img {
+    width: 122px;
+  }
+  #root .studioWrap {
+    padding: 19px var(--phone-gap) calc(25px + env(safe-area-inset-bottom));
+  }
+  #root .studioHeading {
+    flex-wrap: nowrap;
+    gap: 5px;
+  }
+  #root .studioHeading h1 {
+    font-size: 30px;
+    font-weight: 620;
+    margin: 5px 0 0;
+  }
+  #root .studioHeading small {
+    font: 500 10px/1.35 var(--mono);
+    color: #83caff;
+    letter-spacing: 0.085em;
+  }
+  #root .studioHeading button {
+    border-radius: 24px;
+    padding: 7px 11px;
+    font-size: 12px;
+    gap: 6px;
+    background: #192c445c;
+    border-color: #87b5ff36;
+    color: #badafa;
+  }
+  #root .studioWrap > nav {
+    display: grid;
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    position: sticky;
+    top: env(safe-area-inset-top);
+    z-index: 8;
+    gap: 1px;
+    padding: 4px;
+    margin: 15px -3px 17px;
+    border: 1px solid var(--phone-stroke);
+    border-radius: 17px;
+    background: #101925f7;
+    box-shadow:
+      0 6px 13px #01061149,
+      inset 0 1px #b4dcff0d;
+  }
+  #root .studioWrap > nav button {
+    flex-direction: column;
+    gap: 5px;
+    padding: 8px 0;
+    font-size: clamp(11px, 3vw, 13px);
+    font-weight: 530;
+    letter-spacing: -0.012em;
+    border-radius: 13px;
+    color: #a9bbd1;
+    line-height: 1.2;
+  }
+  #root .studioWrap > nav button svg {
+    width: 20px;
+    height: 20px;
+    stroke-width: 1.85;
+  }
+  #root .studioWrap > nav button.on {
+    color: #a1dfff;
+    background: linear-gradient(170deg, #204578, #15345c);
+    border-color: #3875b8;
+    box-shadow: inset 0 1px #bcf5ff27;
+  }
+  #root .studioGrid {
+    gap: 16px;
+    margin-bottom: 24px;
+  }
+  #root .workbench .studioGrid > aside {
+    display: grid;
+    overflow-x: auto;
+    overflow-y: auto;
+    max-height: 176px;
+    overscroll-behavior: contain;
+    background: transparent;
+    border: 0;
+    gap: 5px;
+  }
+  /* Put an empty worktree or activity list after the active form. */
+  #root .studioGrid > aside:not(:has(button:not(.primary))) {
+    grid-row: 2;
+    max-height: none;
+  }
+  #root .studioGrid > aside > small {
+    padding: 4px 2px;
+    line-height: 1.5;
+  }
+  #root .studioGrid > aside > button {
+    border-radius: 12px;
+    padding: 8px 12px;
+    background: #101926;
+    border-color: #232d3b;
+    color: #cedaec;
+    font-size: 14px;
+    align-items: center;
+  }
+  #root .studioGrid > aside > button.primary {
+    justify-content: center;
+  }
+  #root .studioGrid > aside > button.on {
+    color: #c8e6ff;
+    background: #142a47;
+    border-color: #3a6290;
+  }
+  #root .studioGrid > aside > button span {
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+  #root .studioCard {
+    gap: 15px;
+    padding: var(--phone-gap);
+    border-radius: 19px;
+    background: linear-gradient(154deg, #151f2e, #0e151f 70%);
+    box-shadow:
+      inset 0 1px #e2f1ff09,
+      0 8px 26px #0002;
+  }
+  #root .studioCard h2 {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    font-size: 19px;
+    font-weight: 590;
+    line-height: 1.3;
+  }
+  #root .studioCard h2 svg {
+    width: 21px;
+    height: 21px;
+    color: #79c7ff;
+  }
+  #root .studioCard small {
+    font-size: 13px;
+    line-height: 1.5;
+    color: #a8bbd3;
+  }
+  #root .studioCard h2 + small {
+    margin-top: -7px;
+  }
+  #root .studioCard button,
+  #root .studioCard label {
+    font-size: 14px;
+  }
+  #root .studioCard button {
+    border-radius: 12px;
+  }
+  #root .studioCard :is(select, input[type='datetime-local']) {
+    width: 100%;
+    text-align: left;
+  }
+  #root .studioCard input[type='datetime-local']::-webkit-date-and-time-value {
+    text-align: left;
+  }
+  #root .studioCard textarea {
+    line-height: 1.46;
+  }
+  #root .studioCard summary {
+    color: #9acfff;
+    margin: 0;
+    font-weight: 520;
+    font-size: 14px;
+  }
+  #root .studioCard summary::after {
+    content: '';
+    margin-right: 6px;
+    width: 7px;
+    height: 7px;
+    border: solid currentColor;
+    border-width: 0 1.5px 1.5px 0;
+    transform: rotate(45deg);
+  }
+  #root .studioCard details[open] > summary::after {
+    transform: rotate(225deg);
+  }
+  #root .studioCard .toolRow {
+    gap: 10px;
+    align-items: center;
+  }
+  #root .studioCard .toolRow > button {
+    flex: 1 1 auto;
+  }
+  #root .studioCard .toolRow > label {
+    flex: 1 1 41%;
+  }
+  #root .studioCard .toolRow:has(label:nth-child(3)):not(:has(input[type='datetime-local'])) > label {
+    flex-basis: 28%;
+    text-transform: capitalize;
+  }
+  #root .studioCard .toolRow > label:has(input[type='datetime-local']) {
+    flex-basis: 100%;
+  }
+  #root .studioCard .toolRow:has(input[type='datetime-local']) > label + label {
+    flex-basis: 37%;
+  }
+  #root .studioCard .toolRow:has(button:nth-child(4)) {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  #root .studioCard .toolRow:has(button:nth-child(4)) button:last-child {
+    color: #ffa6ad;
+  }
+  #root .workbench .hunkPick {
+    border: 1px solid #2d3b50;
+    border-radius: 12px;
+    background: #101724;
+    padding: 0 11px 11px;
+  }
+  #root .workbench .hunkPick:has(:checked) {
+    border-color: #3783de;
+    background: #112846;
+  }
+  #root .workbench pre {
+    overscroll-behavior: contain;
+    font: 12px/1.65 var(--mono);
+    padding: 12px;
+    max-height: min(350px, 48dvh);
+  }
+  #root .workbench input[type='range'] {
+    height: 44px;
+    padding: 0;
+    margin: 0;
+  }
+  #root .workbench .takePair > div {
+    min-width: 0;
+  }
+  #root .workbench .takePair img {
+    display: block;
+    border: 1px solid #314256;
+  }
+
+  /* Audit lab and mobile access dialog. The chat sidebar has its own layout. */
+  #root .app > aside.visible {
+    width: min(83vw, 328px);
+    padding: env(safe-area-inset-top) 0 env(safe-area-inset-bottom);
+    background: radial-gradient(ellipse 85% 270px at 20% -2%, #1a345c6b, transparent), #0c111a;
+    border-right: 1px solid #314461;
+    box-shadow: 22px 0 80px #020610a6;
+    overscroll-behavior: contain;
+    scrollbar-width: thin;
+  }
+  #root .app > aside.visible .brand {
+    padding-left: 20px;
+    min-height: 63px;
+    height: 63px;
+  }
+  #root .app > aside.visible .projectPick {
+    margin: 5px 14px 12px;
+    border-radius: 12px;
+    background: #152132;
+    border-color: #263d59;
+    min-height: 48px;
+  }
+  #root .app > aside.visible nav button {
+    gap: 14px;
+    font-size: 15px;
+    min-height: 44px;
+    border-radius: 11px;
+    margin-bottom: 1px;
+    color: #c1cde0;
+  }
+  #root .app > aside.visible nav button.chosen {
+    color: #97d6ff;
+    background: #15345c;
+  }
+  #root .app > aside.visible nav svg {
+    width: 19px;
+    height: 19px;
+  }
+  #root .app > aside.visible .group {
+    margin: 17px 13px 8px;
+    color: #95a8bf;
+  }
+  #root .app > aside.visible .sideFoot {
+    margin-top: 10px;
+    padding: 16px 22px;
+  }
+  #root .app > .main {
+    background: radial-gradient(ellipse 88% 300px at 77% -20px, #173a693d, transparent);
+  }
+  #root .app > .main .crumb {
+    min-height: 61px;
+    height: auto;
+    padding: calc(8px + env(safe-area-inset-top)) var(--phone-gap) 8px;
+    gap: 9px;
+    border-bottom-color: #273043;
+  }
+  #root .app > .main .crumb > .flex {
+    flex: none;
+    font-size: 14px;
+    font-weight: 500;
+    gap: 10px;
+  }
+  #root .app > .main .crumb .hamb {
+    padding: 0;
+    min-width: 44px;
+    border-radius: 13px;
+    border: 1px solid #83acdf30;
+    background: #22355466;
+    color: #d6e8ff;
+  }
+  #root .app > .main .crumb .hamb svg {
+    width: 21px;
+    height: 21px;
+  }
+  #root .app > .main .crumb .runPicker {
+    min-width: 0;
+    max-width: 55%;
+  }
+  #root .app > .main .runPicker select {
+    padding: 9px 6px;
+    width: 100%;
+    min-height: 44px;
+    background: #131f30;
+    color: #b5d8ff;
+    font-family: Inter, sans-serif;
+  }
+  #root .app > .main .body {
+    padding: 20px var(--phone-gap) calc(40px + env(safe-area-inset-bottom));
+  }
+  #root .main .titlebar {
+    margin-bottom: 17px;
+    flex-wrap: wrap;
+  }
+  #root .main .titlebar h1 {
+    font-size: 27px;
+    font-weight: 610;
+  }
+  #root .main .titlebar > button {
+    padding-inline: 13px;
+    font-size: 13px;
+    border-radius: 12px;
+  }
+  #root .main .panel {
+    border-radius: 17px;
+    border-color: #263447;
+    background: linear-gradient(158deg, #131c28, #0e141e 62%);
+    box-shadow: inset 0 1px #aedaff0b;
+  }
+  #root .main .panelhead {
+    padding: 12px var(--phone-gap);
+    border-color: #283446;
+    gap: 9px;
+  }
+  #root .main .panelhead h2 {
+    font-size: 16px;
+    font-weight: 580;
+  }
+  #root .main .panelhead select {
+    font-size: 16px;
+  }
+  #root .main .panel .pad {
+    padding: var(--phone-gap);
+  }
+  #root .main :is(.panel .pad, .titlebar) > .flex,
+  #root .main .panel .row {
+    flex-wrap: wrap;
+    white-space: normal;
+  }
+  #root .main .panel .row {
+    gap: 9px;
+    padding: 11px 12px;
+    justify-content: flex-start;
+    text-align: left;
+  }
+  #root .main .panel .row > svg {
+    margin-left: auto;
+  }
+  #root .main :is(.tag, .status) {
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  #root .main .split {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  #root .main .metrics {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  #root .main .metrics button {
+    gap: 6px;
+    align-items: flex-start;
+    text-align: left;
+  }
+  #root .main .metrics button strong {
+    margin-top: 0;
+  }
+  #root .main .switch {
+    flex-wrap: wrap;
+    max-width: 100%;
+    border-radius: 12px;
+  }
+  #root .main .switch button {
+    flex: 1 1 auto;
+    min-width: 42px;
+    border-radius: 8px;
+  }
+  #root .main .taskIntro {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 9px;
+    margin-bottom: 12px;
+  }
+  #root .main .taskIntro button {
+    justify-content: flex-start;
+    text-align: left;
+  }
+  #root .main .taskIntro h1 {
+    font-size: clamp(25px, 6.9vw, 31px);
+    letter-spacing: -0.046em;
+  }
+  #root .main .repoControls {
+    gap: 14px;
+  }
+  #root .main .taskHints {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 6px;
+  }
+  #root .main .taskHints button {
+    padding-inline: 5px;
+    border-radius: 12px;
+    font-size: 12px;
+    line-height: 1.25;
+    text-wrap: balance;
+  }
+  #root .main .taskModes {
+    border-radius: 13px;
+  }
+  #root .main .taskModes button {
+    font-size: 13px;
+    border-radius: 10px;
+    gap: 7px;
+  }
+  #root .main .auditFooter button {
+    font-size: 15px;
+    border-radius: 12px;
+    min-height: 48px;
+  }
+  #root .main :is(.panel .scroll, .log, .repoList > div) {
+    max-width: 100%;
+    overscroll-behavior: contain;
+    scrollbar-width: thin;
+  }
+  #root .main .log {
+    padding: 14px;
+  }
+  #root .main .log > div {
+    gap: 9px;
+  }
+  #root .main .log time {
+    flex: none;
+  }
+  #root .main .panel .stack :is(p, .wrap, .muted) {
+    overflow-wrap: anywhere;
+  }
+  #root .main .panel .pad form > button,
+  #root .main .panel form > .flex > button.primary {
+    flex: 1;
+    border-radius: 12px;
+  }
+
+  /* Pricing stays readable as three labeled amounts under each model. */
+  #root .main .modelPrices {
+    width: 100%;
+    display: block;
+    background: #0c1420;
+    border: 1px solid #263448;
+    border-radius: 12px;
+  }
+  #root .main .modelPrices thead {
+    position: absolute;
+    clip-path: inset(50%);
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+  }
+  #root .main .modelPrices tbody {
+    display: block;
+  }
+  #root .main .modelPrices tr {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 7px;
+    padding: 12px 13px;
+  }
+  #root .main .modelPrices tr + tr {
+    border-top: 1px solid #243248;
+  }
+  #root .main .modelPrices td {
+    padding: 0;
+    border: 0;
+    font: 13px var(--mono);
+    color: #baddff;
+    text-align: left;
+    white-space: normal;
+  }
+  #root .main .modelPrices td:first-child {
+    grid-column: 1/-1;
+    font:
+      550 14px Inter,
+      sans-serif;
+    color: #e3edff;
+  }
+  #root .main .modelPrices td::before {
+    display: block;
+    color: #9eb0c5;
+    font:
+      12px/1.5 Inter,
+      sans-serif;
+  }
+  #root .main .modelPrices td:nth-child(2)::before {
+    content: 'Input';
+  }
+  #root .main .modelPrices td:nth-child(3)::before {
+    content: 'Cached';
+  }
+  #root .main .modelPrices td:nth-child(4)::before {
+    content: 'Output';
+  }
+  #root .app > .main ~ dialog {
+    margin: auto 0 0;
+    width: 100%;
+    max-width: 100%;
+    max-height: calc(100dvh - max(24px, env(safe-area-inset-top)));
+    border-radius: 23px 23px 0 0;
+    border-inline: 0;
+    border-bottom: 0;
+    padding-bottom: env(safe-area-inset-bottom);
+    overscroll-behavior: contain;
+    background: #101722;
+  }
+  #root .app > .main ~ dialog .panelhead {
+    padding: 8px 15px 8px 20px;
+    background: #111b29;
+  }
+  #root .app > .main ~ dialog .panelhead button {
+    min-width: 44px;
+    border-radius: 50%;
+  }
+  #root .app > .main ~ dialog form.pad {
+    padding: 18px;
+  }
+  #root .app > .main ~ dialog :is(.fields, .stack, .pad) {
+    min-width: 0;
+    max-width: 100%;
+  }
+  #root .auth {
+    border-radius: 20px;
+    padding: 24px;
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    #root .app > aside.visible {
+      animation: phoneLabReveal 0.19s cubic-bezier(0.2, 0.75, 0.25, 1);
+    }
+    #root .app > .main ~ dialog[open] {
+      animation: phoneLabSheet 0.23s cubic-bezier(0.23, 0.75, 0.2, 1);
+    }
+  }
+  @keyframes phoneLabReveal {
+    from {
+      transform: translateX(-100%);
+    }
+  }
+  @keyframes phoneLabSheet {
+    from {
+      transform: translateY(26px);
+      opacity: 0.35;
+    }
+  }
+}

@@ -1,0 +1,294 @@
+.h3Cast {
+  --hc-edge: #dbbff325;
+  --hc-rose: #ffb5d7;
+  container: h3cast / inline-size;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 9px;
+  padding: 11px;
+  border: 1px solid var(--hc-edge);
+  border-radius: 15px;
+  background: linear-gradient(130deg, #261c2c88, #0b101b99);
+  font-weight: 460;
+  line-height: 1.45;
+  font-size: 12px;
+  color: #e7dfec;
+  text-align: left;
+  min-width: 0;
+  width: 100%;
+  box-sizing: border-box;
+}
+.h3Cast :is(.hcHead, .hcActions, .hcStorage, .hcProfiles summary) {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.h3Cast .hcHead {
+  justify-content: space-between;
+  flex-wrap: wrap;
+}
+.h3Cast .hcHead strong {
+  font-weight: 570;
+  letter-spacing: -0.01em;
+  font-size: 13px;
+}
+.h3Cast .hcHead span,
+.h3Cast .hcProfiles summary span {
+  color: #bfabc8;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  font-weight: 450;
+  margin-left: 4px;
+}
+.h3Cast .hcHead input[hidden] {
+  display: none;
+}
+.h3Cast .hcHead button,
+.h3Cast .hcCard button,
+.h3Cast .hcProfiles button {
+  border: 1px solid var(--hc-edge);
+  background: #261e30;
+  display: inline-flex;
+  gap: 6px;
+  align-items: center;
+  justify-content: center;
+  min-height: 34px;
+  padding: 6px 10px;
+  margin: 0;
+  border-radius: 9px;
+  color: #f5e5f3;
+  font: inherit;
+  font-weight: 550;
+  width: auto;
+  white-space: nowrap;
+}
+.h3Cast .hcHead button.hcAdd {
+  background: #45273c;
+  border-color: #f692bf54;
+  color: #ffcae2;
+}
+.h3Cast :is(.hcHead, .hcCard, .hcProfiles) button:enabled:hover {
+  border-color: var(--hc-rose);
+  background: #4b2d42;
+}
+.h3Cast .hcCard button:disabled {
+  opacity: 0.3;
+}
+.h3Cast :is(button, summary) svg.lucide {
+  flex: none;
+  width: 15px;
+  height: 15px;
+}
+.h3Cast :is(button, summary, input, select):focus-visible {
+  outline: 2px solid var(--hc-rose);
+  outline-offset: 2px;
+}
+.h3Cast p {
+  color: #c7bacf;
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+.h3Cast p.hcWarning {
+  color: #ffc391;
+}
+.h3Cast p[role='status'] {
+  color: #99e6d7;
+}
+.h3Cast ol.hcList {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.h3Cast .hcList .hcCard {
+  display: grid;
+  grid-template-columns: 80px minmax(0, 1fr);
+  gap: 6px 10px;
+  border-radius: 12px;
+  padding: 8px;
+  background: #11121d;
+  border: 1px solid var(--hc-edge);
+  margin: 0;
+}
+.h3Cast .hcCard img {
+  grid-row: 1/4;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  min-width: 0;
+  max-height: 140px;
+  background: #0a0a12;
+  border-radius: 7px;
+  object-fit: contain;
+  align-self: center;
+}
+.h3Cast .hcActions b {
+  margin-right: auto;
+  color: var(--hc-rose);
+  font-family: 'IBM Plex Mono', monospace;
+  font-weight: 540;
+  font-size: 12px;
+}
+.h3Cast .hcCard .hcActions button {
+  background: transparent;
+  border-color: transparent;
+  color: #cdbfd5;
+  padding: 0;
+  width: 30px;
+  min-height: 29px;
+}
+.h3Cast .hcCard .hcActions button:enabled:hover {
+  color: #ffb5d7;
+  background: #352634;
+}
+.h3Cast .hcFields {
+  display: grid;
+  gap: 6px;
+  grid-template-columns: minmax(0, 1fr) minmax(91px, 40%);
+}
+.h3Cast .hcFields label {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 3px;
+  font-size: 11px;
+  color: #b9b3cc;
+}
+.h3Cast :is(.hcFields, .hcStorage) :is(input, select),
+.h3Cast .hcCard input.hcNote {
+  appearance: auto;
+  background: #090e17;
+  border: 1px solid #3f374f;
+  border-radius: 7px;
+  padding: 5px 8px;
+  margin: 0;
+  color: #f2edf5;
+  font-size: 13px;
+  width: 100%;
+  min-width: 0;
+  min-height: 34px;
+  box-sizing: border-box;
+}
+.h3Cast .hcCard input.hcNote {
+  font-size: 12px;
+  color: #d5cddd;
+}
+.h3Cast .hcProfiles {
+  background: none;
+  color: inherit;
+  padding: 0;
+  margin: 0;
+  border: 0;
+  border-top: 1px solid var(--hc-edge);
+  border-radius: 0;
+}
+.h3Cast .hcProfiles summary {
+  list-style: none;
+  min-height: 34px;
+  padding: 6px 0 0;
+  font-size: 12px;
+  font-weight: 540;
+  cursor: pointer;
+}
+.h3Cast .hcProfiles summary::-webkit-details-marker {
+  display: none;
+}
+.h3Cast .hcProfiles summary span {
+  margin-left: auto;
+}
+.h3Cast .hcProfiles summary svg {
+  color: var(--hc-rose);
+  transform: rotate(-90deg);
+}
+.h3Cast .hcProfiles[open] summary svg {
+  transform: none;
+}
+.h3Cast .hcProfiles :is(p, .hcStorage) {
+  margin-top: 8px;
+}
+.h3Cast .hcStorage {
+  flex-wrap: wrap;
+}
+.h3Cast .hcStorage :is(input, select) {
+  flex: 1 1 105px;
+}
+.h3Cast .hcStorage button.hcDelete {
+  color: #ffb8bc;
+}
+@container h3cast (max-width:365px) {
+  .h3Cast .hcList .hcCard {
+    grid-template-columns: 59px minmax(0, 1fr);
+    gap: 6px;
+  }
+  .h3Cast .hcCard img {
+    grid-row: 1/3;
+    max-height: 93px;
+  }
+  .h3Cast .hcCard .hcNote {
+    grid-column: 1/-1;
+  }
+  .h3Cast .hcActions {
+    gap: 1px;
+  }
+  .h3Cast .hcCard .hcActions button {
+    width: 26px;
+  }
+  .h3Cast .hcFields {
+    grid-template-columns: minmax(0, 1fr) 87px;
+  }
+}
+@container h3cast (max-width:270px) {
+  .h3Cast .hcList .hcCard {
+    grid-template-columns: 47px minmax(0, 1fr);
+  }
+  .h3Cast .hcCard img {
+    grid-row: 1;
+    max-height: 44px;
+  }
+  .h3Cast .hcFields {
+    grid-column: 1/-1;
+  }
+  .h3Cast .hcActions b {
+    font-size: 10px;
+  }
+  .h3Cast .hcProfiles summary {
+    flex-wrap: wrap;
+  }
+}
+@media (pointer: coarse) {
+  .h3Cast .hcCard .hcActions button {
+    min-height: 36px;
+    width: 31px;
+  }
+  .h3Cast :is(.hcFields, .hcStorage) :is(input, select),
+  .h3Cast .hcCard input.hcNote {
+    font-size: 16px;
+    min-height: 40px;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .h3Cast .hcSpin {
+    animation: hcSpin 1s linear infinite;
+  }
+  .h3Cast .hcProfiles summary svg {
+    transition: transform 0.16s;
+  }
+  .h3Cast .hcCard {
+    animation: hcEnter 0.17s ease-out;
+  }
+}
+@keyframes hcSpin {
+  to {
+    transform: rotate(1turn);
+  }
+}
+@keyframes hcEnter {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+}

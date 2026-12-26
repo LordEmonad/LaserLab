@@ -1,0 +1,26 @@
+.draftSettings .studioSwitch {
+  width: 100%;
+  min-height: 44px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  text-align: left;
+  padding: 6px 0;
+  white-space: normal;
+  font-size: 15px;
+  background: none;
+  border: 0;
+  color: #e8effa;
+}
+.draftSettings .studioSwitch small,
+.draftSettings > small {
+  font-size: 13px;
+  line-height: 1.48;
+  font-weight: 400;
+  color: #aebed4;
+}
+.draftSettings button.studioSwitch:hover:not(:disabled) {
+  background: none;
+  color: #97cbff;
+}

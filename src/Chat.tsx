@@ -1,0 +1,3680 @@
+import { Providers } from './Providers'
+import { isLocalChat, exemptChat, chatProvider } from '../chatRouting'
+import {
+  Fragment,
+  lazy,
+  useMemo,
+  useCallback,
+  Suspense,
+  useEffect,
+  useState,
+  useRef,
+  useLayoutEffect,
+  type ReactNode,
+} from 'react'
+import {
+  RefreshCw,
+  ArrowUp,
+  ArrowUpRight,
+  Paperclip,
+  X,
+  Plus,
+  PanelLeft,
+  SquarePen,
+  Search,
+  FolderOpen,
+  FlaskConical,
+  Settings2,
+  Orbit,
+  FileText,
+  Square,
+  Globe2,
+  Check,
+  ChevronDown,
+  FolderGit2,
+  GitBranch,
+  CalendarClock,
+  ScanLine,
+  ImagePlus,
+  LoaderCircle,
+  MoreHorizontal,
+  Download,
+  Trash2,
+  Pencil,
+  ArrowDown,
+  SlidersHorizontal,
+  LayoutGrid,
+  KeyRound,
+  Activity,
+  Code2,
+  MonitorPlay,
+  Library,
+  Cpu,
+} from 'lucide-react'
+import type { ControlView } from '../control'
+import { previewIntent } from './previewIntent'
+import { Preview, type PreviewData } from './Preview'
+import { CornerDownLeft } from 'lucide-react'
+import { ProjectFiles } from './ProjectFiles'
+import { MemoryBadge, useProjectMemory } from './ProjectMemory'
+import {
+  ProjectAction,
+  projectIntent,
+  projectDraft,
+  projectLabels,
+  type ProjectIntent,
+} from './projectActions'
+import type { Note } from '../work'
+import { CompareChat } from './CompareChat'
+import { Scale } from 'lucide-react'
+import { Brand, Publisher } from './Landing'
+import { api, useLab, uid, date, workspaceFunds } from './context'
+import {
+  animateReference,
+  creativeHint,
+  needsReview,
+  cloudApprovalId,
+  directorMessage,
+  privateBrief,
+  suggestPriorStill,
+  type MediaTarget,
+} from '../mediaPlan'
+import { recentSong } from '../musicBrief'
+import { mediaDefaults, chatMedia } from './mediaDefaults'
+import { mediaIntent } from './imgnIntent'
+import { availableBudget, studioDefaults } from '../shared'
+import {
+  latestCopy,
+  chatScope,
+  maxUpload,
+  type Conversation,
+  type ChatList,
+  type ChatTurn,
+  type Attachment,
+} from '../chat'
+import { Turn, download } from './Turn'
+import Optics from './Optics'
+import { readAttachment } from './attachments'
+import './chat.css'
+import { ImgnEntry, ImgnDialog } from './ImgnEntry'
+import { useSheetSwipe } from './useSheetSwipe'
+import './chatLayout.css'
+import { useDrawer } from './useDrawer'
+import { useTabDraft } from './tabDrafts'
+import { Usage, ToolMenu } from './ToolMenu'
+import { ImgnModels, ImgnReview } from './ImgnChat'
+import { imgnChoice, imgnHistory, useImgnChat, type ImgnChoice } from './useImgnChat'
+import type { Generate, ImgnJob, Model as ImgnModel } from '../imgn'
+import './imgnComposer.css'
+import { Mic } from 'lucide-react'
+import { Team, TeamProgress } from './Team'
+import { PermissionButton, PermissionSheet, TaskReceipt, usePermissions } from './Permissions'
+import { wantsEdit, reviewOnly, requestedPreview } from '../pilot'
+import { VoicePanel } from './VoicePanel'
+import { insertTranscript } from './voice'
+import { durationInText } from '../localMedia'
+import type { LocalJob, LocalKind } from '../localMedia'
+import {
+  LocalModels,
+  LocalReview,
+  LocalTurn,
+  DraftTurn,
+  localModels,
+  type LocalChatJob,
+  type LocalRequest,
+} from './LocalComposer'
+import { ImageGrid, ImageReview, matchingImage, type ImageRequest } from './LocalImages'
+import { recentImages } from '../localImages'
+import { localRoute, type LocalRoute } from '../localHandoff'
+import { readDirection } from './H3Direction'
+import { primeRoutine } from './routineDraft'
+import { routineIntent, primeNaturalRoutine } from './routineIntent'
+import {
+  controlIntent,
+  browserMission,
+  browserSteps,
+  browserStepCap,
+  type ControlLaunch,
+} from './controlIntent'
+import {
+  commandWords,
+  comparisonQuestion,
+  navigationIntent,
+  tools,
+  type WorkspaceTool,
+} from '../workspaceTools'
+
+const LocalLibrary = lazy(() =>
+  import('./LocalLibrary').then(({ LocalLibrary }) => ({ default: LocalLibrary })),
+)
+
+const ControlPanel = lazy(() =>
+  import('./ControlPanel').then(({ ControlPanel }) => ({ default: ControlPanel })),
+)
+function ControlDialog({
+  request,
+  handsFree,
+  targetKind,
+  project,
+  prompt,
+  close,
+  onAttach,
+}: {
+  request?: string
+  handsFree?: boolean
+  targetKind?: ControlLaunch['targetKind']
+  project?: string
+  prompt: string
+  close: () => void
+  onAttach: (view: ControlView, log: string[]) => void
+}) {
+  const ref = useRef<HTMLDialogElement>(null)
+  useEffect(() => {
+    const dialog = ref.current!
+    dialog.showModal()
+    return () => dialog.close()
+  }, [])
+  return (
+    <dialog ref={ref} className="controlModal" aria-label="Browser & computer" onCancel={close}>
+      <Suspense
+        fallback={
+          <div className="opening">
+            <LoaderCircle /> Loading controls…
+          </div>
+        }
+      >
+        <ControlPanel
+          request={request}
+          handsFree={handsFree}
+          targetKind={targetKind}
+          project={project}
+          prompt={prompt}
+          close={close}
+          onAttach={onAttach}
+        />
+      </Suspense>
+    </dialog>
+  )
+}
+
+function Sheet({
+  title,
+  close,
+  children,
+  locked,
+}: {
+  title: string
+  close: () => void
+  children: ReactNode
+  locked?: boolean
+}) {
+  const ref = useRef<HTMLDialogElement>(null)
+  useSheetSwipe(ref, locked)
+  useEffect(() => {
+    const el = ref.current!
+    el.showModal()
+    return () => el.close()
+  }, [])
+  return (
+    <dialog
+      className="chatSheet"
+      ref={ref}
+      aria-label={title}
+      onCancel={(e) => {
+        if (locked) e.preventDefault()
+        else close()
+      }}
+      onClick={(e) => {
+        if (!locked && e.target === ref.current) close()
+      }}
+    >
+      <div>
+        <div className="spread" data-sheet-handle={locked ? undefined : ''}>
+          <h2>{title}</h2>
+          <button className="quiet" aria-label="Close" onClick={close} disabled={locked}>
+            <X />
+          </button>
+        </div>
+        {children}
+      </div>
+    </dialog>
+  )
+}
+const modes = [
+  ['none', 'Instant', 'Skip reasoning for simple requests'],
+  ['low', 'Light', 'Short questions and quick edits'],
+  ['medium', 'Balanced', 'Everyday chat and project work'],
+  ['high', 'Deep', 'Complex debugging and analysis'],
+  ['xhigh', 'Maximum', 'Most reasoning, longer responses'],
+]
+type ChatDraft = {
+  prompt: string
+  files: Attachment[]
+  audit?: string
+  project: string
+  web: boolean
+  imgn?: ImgnChoice
+  local?: LocalKind
+  jobs?: LocalChatJob[]
+}
+let returnDraft:
+  | {
+      workspaceId?: string
+      id: string
+      effort: string
+      model: string
+      imgn?: ImgnChoice
+      local?: LocalKind
+      jobs?: LocalChatJob[]
+      otherDrafts: Map<string, ChatDraft>
+      prompt: string
+      files: Attachment[]
+      audit?: string
+      project: string
+      web: boolean
+      notes: Note[]
+    }
+  | undefined
+const sessionKey = 'laserlab.conversation'
+export default function Chat({ updateReady }: { updateReady: boolean }) {
+  const { state, view, run, go, error, select, modal, refresh } = useLab()
+  const discussing = view === 'Discuss audit'
+  const [handoff] = useState(
+    () =>
+      JSON.parse(sessionStorage.getItem('llHandoff') || 'null') as {
+        project: string
+        prompt?: string
+      } | null,
+  )
+  const [resume] = useState(
+    () =>
+      (!discussing &&
+        !handoff &&
+        returnDraft?.workspaceId === state.workspaceId &&
+        returnDraft?.id === (sessionStorage.getItem(sessionKey) || '') &&
+        returnDraft) ||
+      undefined,
+  )
+  const [notes, pickNotes] = useState<Note[]>(resume?.notes ?? [])
+  const [preview, setPreview] = useState<PreviewData & { project?: string; pinpoint?: boolean }>()
+  const [cardRev, advanceCard] = useState(0)
+  const [projectCard, setProjectCard] = useState<ProjectIntent>()
+  const [control, setControl] = useState<ControlLaunch>()
+  const [library, showLibrary] = useState<{ jobId?: string }>()
+  const [local, pickLocal] = useState<LocalKind | undefined>(resume?.local)
+  // Separate client-only cards keep local media out of both online histories.
+  const [jobs, setJobs] = useState<LocalChatJob[]>(resume?.jobs ?? [])
+  const [startingPreview, starting] = useState(false)
+  const previewRequest = useRef(0)
+  const [steering, sendingSteer] = useState(false)
+  function closePreview() {
+    previewRequest.current++
+    setPreview(undefined)
+    starting(false)
+  }
+  async function launchPreview(turn?: string, pinpoint = false) {
+    if (startingPreview) return
+    const seq = ++previewRequest.current
+    starting(true)
+    warn('')
+    try {
+      const result = await api<PreviewData>(
+        turn ? 'chat/' + id + '/preview' : 'chat/project/' + project + '/preview',
+        turn ? { turn } : { embedded: true },
+      )
+      if (seq === previewRequest.current) {
+        setPreview({
+          ...result,
+          pinpoint,
+          project: turn ? chat?.turns.find((t) => t.id === turn)?.project : project,
+        })
+        if (window.innerWidth <= 1350 && window.innerWidth > 960) toggle(true)
+      } else void api('chat/preview/close', { id: result.id }).catch(() => {})
+    } catch (e) {
+      if (seq === previewRequest.current) warn((e as Error).message)
+    } finally {
+      if (seq === previewRequest.current) starting(false)
+    }
+  }
+  function saveDraft() {
+    returnDraft = {
+      workspaceId: state.workspaceId,
+      id,
+      prompt,
+      files,
+      audit,
+      project,
+      web,
+      notes,
+      effort,
+      model: model.id,
+      imgn: imgn.choice,
+      local,
+      jobs,
+      otherDrafts: drafts.current,
+    }
+  }
+  function navigate(destination: string) {
+    saveDraft()
+    go(destination)
+  }
+  function studio(checks = false, routines = false) {
+    saveDraft()
+    if (project) sessionStorage.setItem('llProject', project)
+    sessionStorage.setItem('llView', routines ? 'Routines' : checks ? 'Checks' : 'Branches')
+    go('Tasks')
+  }
+  const [id, setID] = useState(discussing || handoff ? '' : sessionStorage.getItem(sessionKey) || '')
+  const [chat, setChat] = useState<Conversation>()
+  const [list, setList] = useState<ChatList>([])
+  const [panel, popup] = useState('')
+  const { mode: grants, save: grant } = usePermissions(state.workspaceId)
+  const [teamPrompt, setTeamPrompt] = useState('')
+  const [teamSize, setTeamSize] = useState<2 | 3>(2)
+  const [runChecks, setRunChecks] = useState(false)
+  const spokenHandoff = useRef(false)
+  const paidRender = useRef<{ turn: string; credits: number; revision: number } | undefined>(undefined)
+  const [creditGrant, setCreditGrant] = useState<number>()
+  const [studioView, setStudioView] = useState<'studio' | 'gallery'>()
+  const [webRequest, setWebRequest] = useState('')
+  const [comparePrompt, setComparePrompt] = useState('')
+  const [balanceRequest, setBalanceRequest] = useState(false)
+  const incoming = useRef<string | undefined>(undefined)
+  const [query, filter] = useState('')
+  const { sidebar, toggle, rootRef, drawerProps, triggerProps } = useDrawer('chat')
+  const prefs = state.studio?.values ?? studioDefaults
+  const resumeTurn = !!(
+    resume?.id ||
+    resume?.prompt ||
+    resume?.files.length ||
+    resume?.notes.length ||
+    resume?.jobs?.length ||
+    resume?.audit
+  )
+  const [providers, manageProviders] = useState(false)
+  const choices = state.chatCatalog ?? state.catalog
+  const missing = (id: string) => ({
+    ...state.catalog[0],
+    id,
+    name: id ? chatProvider(id) + ' unavailable' : 'Choose a local model',
+  })
+  const selected = (id?: string | null) =>
+    id
+      ? (choices.find((c) => c.id === id) ?? (chatProvider(id) !== 'Fortytwo' ? missing(id) : undefined))
+      : undefined
+  const preferredModel = () =>
+    selected(prefs.chat) ?? selected(localStorage.getItem('laserlab.model')) ?? choices[0] ?? missing('')
+  const [chosen, choose] = useState(() => (resumeTurn && selected(resume?.model)) || preferredModel())
+  const model =
+    choices.find((c) => c.id === chosen.id) ??
+    (state.localOnly && !isLocalChat(chosen.id) ? preferredModel() : missing(chosen.id))
+  const isFortytwo = chatProvider(model.id) === 'Fortytwo' && !state.localOnly
+  const connected = choices.some((c) => c.id === model.id) && (!isFortytwo || state.ready)
+  const providerName = chatProvider(model.id)
+  const showProviders = () => {
+    popup('')
+    manageProviders(true)
+  }
+  const [effort, reason] = useState<string>((resumeTurn && resume?.effort) || prefs.effort)
+  const [project, folder] = useState(handoff?.project ?? resume?.project ?? '')
+  const [audit, attachRun] = useState(discussing ? run?.id : resume?.audit)
+  const [web, online] = useState(resume?.web ?? false)
+  const [prompt, write] = useState(
+    discussing
+      ? 'Prioritize the measured failures in this audit. Separate confirmed issues from hypotheses and give me a test plan.'
+      : (handoff?.prompt ?? resume?.prompt ?? ''),
+  )
+  const [files, setFiles] = useState<Attachment[]>(resume?.files ?? [])
+  const [drag, dragging] = useState(false)
+  const [pending, setPending] = useState(false)
+  const [loading, opening] = useState(!!id)
+  const [toLatest, showArrow] = useState(false)
+  const [notice, warn] = useState('')
+  const [formError, setError] = useState('')
+  const textarea = useRef<HTMLTextAreaElement>(null),
+    feed = useRef<HTMLDivElement>(null),
+    picker = useRef<HTMLInputElement>(null)
+  const follow = useRef(true),
+    feedTop = useRef(0),
+    switching = useRef(0)
+  const drafts = useRef(resume?.otherDrafts ?? new Map<string, ChatDraft>())
+  const last = chat?.turns.at(-1)
+  const busy = !!last && !last.end
+  const [reviewing, setReviewing] = useState<ChatTurn>()
+  const [cloudModel, setCloudModel] = useState<ImgnModel>()
+  const [writingPlan, setWritingPlan] = useState<MediaTarget>()
+  const [bypass, setBypass] = useState('')
+  useEffect(() => setBypass(''), [id, prompt])
+  const [reviewItem, selectReview] = useState<LocalRoute>()
+  const [once, chooseOnce] = useState<'local' | 'imgn'>()
+  useEffect(() => chooseOnce(undefined), [id, prompt])
+  const direct = useMemo(() => localRoute(prompt, chat?.turns, local === 'image'), [prompt, chat, local])
+  const songDraft = useMemo(() => (chat && !busy ? recentSong(chat.turns) : undefined), [chat, busy])
+  const recentBatch = useMemo(
+    () => (chat && !busy && !last?.localDraft ? recentImages(chat.turns) : undefined),
+    [chat, busy, last],
+  )
+  const remaining = recentBatch?.filter((item) => !matchingImage(jobs, item)).length
+  const transcript = useMemo(() => {
+    const rows: (LocalChatJob | ChatTurn | LocalChatJob[])[] = []
+    const ordered = [...(chat?.turns ?? []), ...jobs].sort(
+      (a, b) => ('created' in a ? a.created : a.start) - ('created' in b ? b.created : b.start),
+    )
+    for (const entry of ordered) {
+      if ('localOnly' in entry && entry.localOnly) continue
+      const prior = rows.at(-1)
+      if ('created' in entry && entry.kind === 'image' && prior) {
+        if (Array.isArray(prior)) {
+          prior.push(entry)
+          continue
+        }
+        if ('created' in prior && prior.kind === 'image') {
+          rows[rows.length - 1] = [prior, entry]
+          continue
+        }
+      }
+      rows.push(entry)
+    }
+    return rows
+  }, [chat, jobs])
+  const explicitLocal = direct?.kind
+  const imgn = useImgnChat(
+    chat,
+    direct || local ? '' : prompt,
+    files,
+    resumeTurn ? resume?.imgn : undefined,
+    prefs,
+    state.studio?.revision,
+    prefs.chat === 'imgn' &&
+      !project &&
+      !audit &&
+      !discussing &&
+      !web &&
+      !local &&
+      (!id || last?.imgn?.kind === 'text'),
+    once,
+  )
+  const manualMedia = !!(local || imgn.manual)
+  const plannerId = imgn.textChoice
+  const planner = imgn.models.find((m) => m.kind === 'text' && m.id === plannerId && !m.disabledReason)
+  const {
+    kind,
+    target,
+    ask: asking,
+    route,
+  } = chatMedia(prompt, prefs, {
+    turns: chat?.turns,
+    local: direct,
+    decision: imgn.decision,
+    manual: manualMedia,
+    online: imgn.enabled,
+    plannerReady: (!!plannerId && !state.localOnly) || (connected && model.id !== 'codex/chatgpt'),
+    once,
+    keepPrivate: prompt === bypass,
+    detected: imgn.kind === 'text' ? undefined : imgn.kind,
+  })
+  const guided = !!target
+  const localKind = route?.kind ?? local
+  const plan = reviewing?.mediaPlan
+  const priorStills =
+    reviewing && plan?.kind === 'image' && !plan.batch
+      ? jobs
+          .filter(
+            (j) => j.kind === 'image' && j.status === 'complete' && !!j.result && j.created < reviewing.start,
+          )
+          .reverse()
+      : []
+  const planReference =
+    reviewing?.attachments[0]?.image ??
+    (plan?.kind === 'video' &&
+    reviewing &&
+    (animateReference(reviewing.prompt) ||
+      /\b(?:this|that|previous|last) (?:image|photo|picture)\b/i.test(reviewing.prompt))
+      ? chat?.turns
+          .slice(0, chat.turns.indexOf(reviewing))
+          .findLast((t) => t.imgn?.kind === 'image' && t.imgn.urls?.length)?.imgn?.urls?.[0]
+      : undefined)
+  const reviewModel =
+    cloudModel ??
+    (writingPlan
+      ? planner
+      : plan
+        ? imgn.models.find(
+            (m) => m.kind === plan.kind && m.id === imgn.settings?.defaults[m.kind] && !m.disabledReason,
+          )
+        : imgn.model)
+  const reviewWarning =
+    plan || writingPlan
+      ? !reviewModel
+        ? 'Your selected imgnAI model is unavailable. Check the catalog and defaults in Settings.'
+        : ''
+      : imgn.warning
+  const recovered =
+    !busy && chat && !last?.localDraft && !jobs.length ? localRoute('Make it', chat.turns) : undefined
+  const reviewRoute = reviewItem ?? route
+  const reviewKind = reviewRoute?.kind ?? localKind
+  const reviewPrompt = reviewRoute?.brief ?? prompt
+  const submitting = useRef(false)
+  const imgnBusy = busy && !!last?.imgn
+  const usingImgn = !localKind && (guided ? !!plannerId : !!imgn.kind) && (!busy || imgnBusy)
+  const generating = guided || usingImgn || !!localKind || !!asking
+  const disabled = pending || loading || busy
+  useEffect(() => setProjectCard(undefined), [id, project])
+  const [skipTool, setSkipTool] = useState('')
+  useEffect(() => setSkipTool(''), [id, prompt])
+  const command = commandWords(prompt)
+  const nextReview = last?.mediaPlan && needsReview(last, chat?.turns ?? [], jobs) ? last : undefined
+  const navigation = navigationIntent(prompt)
+  const requestedKind = /\bimage\b/i.test(command)
+    ? 'image'
+    : /\bvideo\b/i.test(command)
+      ? 'video'
+      : /\b(?:song|track)\b/i.test(command)
+        ? 'music'
+        : undefined
+  const matchedTool: WorkspaceTool | undefined =
+    routineIntent(prompt) || (command && routineIntent(command))
+      ? 'routines'
+      : (projectIntent(command) ??
+        controlIntent(prompt) ??
+        controlIntent(command) ??
+        (navigation === 'review' &&
+        (!nextReview || (requestedKind && requestedKind !== nextReview.mediaPlan?.kind))
+          ? undefined
+          : navigation))
+  const action = !disabled && !manualMedia && prompt !== skipTool && !web ? matchedTool : undefined
+  const repos = state.projects.filter((p) => p.kind === 'repository')
+  const current = repos.find((p) => p.id === project)
+  const memory = useProjectMemory(
+    state.workspaceId,
+    project,
+    id,
+    notes,
+    pickNotes,
+    !!current && !generating && !web && !audit && !privateBrief(prompt),
+    panel === 'files',
+  )
+  const [skipPreview, setSkipPreview] = useState('')
+  const previewAction =
+    !disabled &&
+    !generating &&
+    (!action || action === 'preview') &&
+    !web &&
+    !files.length &&
+    !notes.length &&
+    !audit &&
+    prompt !== skipPreview
+      ? previewIntent(prompt)
+      : undefined
+  const previewLabel = !current
+    ? 'Choose a project to preview'
+    : previewAction === 'inspect'
+      ? 'Inspect with Browser & computer'
+      : startingPreview
+        ? 'Opening preview…'
+        : 'Open project preview'
+  function runPreviewAction() {
+    if (!current) return code()
+    textarea.current?.blur()
+    if (previewAction === 'inspect') return openControl({ project, request: prompt, targetKind: 'browser' })
+    write('')
+    void launchPreview(projectDraft(chat?.turns, project)?.id)
+  }
+  const previous = chatScope(chat)
+  const evidence = state.history.find((r) => r.id === audit)
+  const paidReady = availableBudget(state.settings, state.spent, state.reserved) > 0
+  const ready = connected && (exemptChat(model.id) || paidReady)
+  const autoSteps =
+    action === 'browser' &&
+    grants?.browser &&
+    isFortytwo &&
+    ready &&
+    !privateBrief(prompt) &&
+    !reviewOnly(prompt) &&
+    browserMission(prompt, current?.id)
+      ? browserSteps(availableBudget(state.settings, state.spent, state.reserved))
+      : 0
+  const active = state.history.find((r) => r.status === 'running' || r.status === 'queued')
+  const mode = modes.find((m) => m[0] === effort) ?? modes[2]
+  const link = (v: string) => {
+    setError('')
+    if (v !== 'web') setWebRequest('')
+    if (v !== 'compare') setComparePrompt('')
+    if (v !== 'local' && v !== 'imgn') chooseOnce(undefined)
+    if (v !== 'local') selectReview(undefined)
+    if (v !== 'local' && v !== 'imgn' && v !== 'provider') setReviewing(undefined)
+    if (v !== 'imgn') {
+      setCreditGrant(undefined)
+      setWritingPlan(undefined)
+      setCloudModel(undefined)
+    }
+    popup(v)
+  }
+  const close = () => link('')
+  function openLibrary(jobId?: string) {
+    close()
+    if (window.matchMedia('(max-width:960px)').matches) toggle(false)
+    showLibrary({ jobId })
+  }
+  function routineFromJob(job: LocalJob) {
+    if (job.status !== 'complete') return
+    primeRoutine({ mode: 'local-media', mediaKind: job.kind, prompt: job.prompt, seconds: job.seconds })
+    studio(false, true)
+  }
+  function routineFromChat(t: ChatTurn) {
+    if (!t.end || t.error || t.imgn || !t.answer.trim()) return
+    primeRoutine({ mode: 'prompt', prompt: t.prompt, model: t.model })
+    studio(false, true)
+  }
+  const focus = () => requestAnimationFrame(() => textarea.current?.focus())
+  const loadList = () =>
+    api<ChatList>('chat')
+      .then((items) => {
+        setList(items)
+        warn((msg) => (msg === 'Could not refresh history.' ? '' : msg))
+      })
+      .catch((e) => {
+        if (e.message === 'locked') refresh()
+        else warn((msg) => msg || 'Could not refresh history.')
+      })
+  useLayoutEffect(() => {
+    // Navigation and session recovery use memory, including unsent files.
+    window.addEventListener('laserlab-lock', saveDraft)
+    return () => window.removeEventListener('laserlab-lock', saveDraft)
+  })
+  useEffect(() => {
+    void loadList()
+    const timer = setInterval(loadList, 5000)
+    window.addEventListener('online', loadList)
+    return () => {
+      clearInterval(timer)
+      window.removeEventListener('online', loadList)
+    }
+  }, [refresh])
+  useEffect(() => {
+    returnDraft = undefined
+    if (resume && resume.id === id) {
+      const { prompt, files, audit, project, web } = resume
+      drafts.current.set(id, {
+        prompt,
+        files,
+        audit,
+        project,
+        web,
+        imgn: resume.imgn,
+        local: resume.local,
+        jobs: resume.jobs,
+      })
+    }
+    if (handoff) sessionStorage.removeItem('llHandoff')
+    if (discussing || handoff) sessionStorage.removeItem(sessionKey)
+    if (id) void openChat(id, false)
+  }, [])
+  useEffect(() => {
+    const remove = (e: Event) => {
+      const key = (e as CustomEvent<string>).detail
+      setJobs((prev) => prev.filter((j) => j.id !== key))
+      for (const draft of drafts.current.values()) draft.jobs = draft.jobs?.filter((j) => j.id !== key)
+    }
+    window.addEventListener('local-media-deleted', remove)
+    return () => window.removeEventListener('local-media-deleted', remove)
+  }, [])
+  function remember(key: string) {
+    if (key) sessionStorage.setItem(sessionKey, key)
+    else sessionStorage.removeItem(sessionKey)
+    setID(key)
+  }
+  function accept(c: Conversation) {
+    remember(c.id)
+    setChat(c)
+  }
+  async function openChat(key: string, keep = true) {
+    if (pending || steering) return
+    closePreview()
+    incoming.current = undefined
+    setProjectCard(undefined)
+    const seq = ++switching.current
+    pickNotes(!keep && resume?.id === key ? resume.notes : [])
+    if (keep) drafts.current.set(id, { prompt, files, audit, project, web, imgn: imgn.choice, local, jobs })
+    if (window.matchMedia('(max-width:960px)').matches) toggle(false)
+    close()
+    warn('')
+    opening(!!key)
+    try {
+      const { localJobs = [], ...thread } = key
+        ? await api<Conversation & { localJobs?: LocalChatJob[] }>('chat/' + key)
+        : { localJobs: [] }
+      const c = key ? (thread as Conversation) : undefined
+      if (seq !== switching.current) return
+      const draft = drafts.current.get(key)
+      pickLocal(draft?.local)
+      const saved = new Map((draft?.jobs ?? []).map((job) => [job.id, job]))
+      for (const job of localJobs) saved.set(job.id, job)
+      setJobs([...saved.values()])
+      const prev = c?.turns.findLast((t) => !t.imgn && !t.localDraft && !t.localOnly)
+      const tail = c?.turns.at(-1)
+      const before =
+        tail?.imgn && tail.imgn.kind !== 'text'
+          ? c?.turns.find((t) => t.mediaPlan && cloudApprovalId(t.id) === tail.id)
+          : undefined
+      imgn.select(
+        draft
+          ? draft.imgn
+          : imgnChoice(tail?.imgn && tail.imgn.kind !== 'text' && before?.mediaPlan ? before : tail, true),
+      )
+      remember(key)
+      setChat(c)
+      follow.current = true
+      showArrow(false)
+      write(draft?.prompt ?? '')
+      setFiles(draft?.files ?? [])
+      attachRun(draft?.audit)
+      folder(draft?.project === '' ? '' : (latestCopy(c)?.project ?? draft?.project ?? prev?.project ?? ''))
+      online(draft?.web ?? false)
+      if (prev && (!draft?.prompt || keep || resume?.id !== key)) {
+        choose(selected(prev.model) ?? model)
+        reason(prev.effort)
+      }
+      if (!key) {
+        if (!draft?.prompt) {
+          choose(preferredModel())
+          reason(prefs.effort)
+        }
+        focus()
+      }
+    } catch (e) {
+      warn((e as Error).message)
+      if (!chat) remember('')
+    } finally {
+      if (seq === switching.current) opening(false)
+    }
+  }
+  function fresh() {
+    drafts.current.delete('')
+    void openChat('', !!id)
+  }
+  useEffect(() => {
+    if (!id || !busy) return
+    let cancelled = false,
+      timer: number
+    const poll = async () => {
+      try {
+        const { localJobs, ...update } = await api<ChatTurn & { localJobs?: LocalChatJob[] }>(
+          'chat/' + id + '/live',
+        )
+        if (cancelled) return
+        warn((msg) => (msg === 'Reconnecting to the local server…' ? '' : msg))
+        if (update.id !== last?.id) {
+          const latest = await api<Conversation>('chat/' + id)
+          if (!cancelled) setChat(latest)
+          return
+        }
+        setChat((prev) =>
+          prev?.id === id ? { ...prev, turns: [...prev.turns.slice(0, -1), { ...last, ...update }] } : prev,
+        )
+        if (update.end) {
+          if (localJobs) setJobs(localJobs)
+          void loadList()
+          refresh()
+          return
+        }
+      } catch {
+        if (!cancelled) warn('Reconnecting to the local server…')
+      }
+      if (!cancelled) timer = window.setTimeout(poll, document.hidden ? 1800 : 320)
+    }
+    void poll()
+    return () => {
+      cancelled = true
+      clearTimeout(timer)
+    }
+  }, [id, last?.id, busy])
+  useLayoutEffect(() => {
+    const el = textarea.current
+    if (el) {
+      el.style.height = '0px'
+      el.style.height = Math.min(el.scrollHeight, 186) + 'px'
+    }
+  }, [prompt, chat?.id])
+  const anchorFeed = useCallback((el: HTMLDivElement) => {
+    if (!follow.current) return
+    el.scrollTop = el.scrollHeight
+    feedTop.current = el.scrollTop
+  }, [])
+  useLayoutEffect(() => {
+    if (feed.current) anchorFeed(feed.current)
+  }, [chat, last?.answer, loading, jobs, projectCard])
+  useLayoutEffect(() => {
+    const el = feed.current
+    if (!el?.firstElementChild) return
+    // Rotation, narrow windows and the keyboard reflow ordinary chats too.
+    // Keep the bottom anchored only while the reader is following new turns.
+    const observer = new ResizeObserver(() => anchorFeed(el))
+    observer.observe(el.firstElementChild)
+    observer.observe(el)
+    return () => observer.disconnect()
+  }, [last?.id, last?.imgn?.urls?.length, loading, jobs.length, projectCard])
+  useEffect(() => {
+    const keys = (e: KeyboardEvent) => {
+      if (panel || document.querySelector('dialog[open]')) return
+      if (e.altKey && e.code === 'KeyV' && !pending && !loading && !steering) {
+        e.preventDefault()
+        openVoice()
+        return
+      }
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault()
+        filter('')
+        link('search')
+      }
+      if ((e.ctrlKey || e.metaKey) && e.shiftKey && e.key.toLowerCase() === 'o') {
+        e.preventDefault()
+        fresh()
+      }
+    }
+    window.addEventListener('keydown', keys)
+    return () => window.removeEventListener('keydown', keys)
+  })
+  async function attach(items: File[]) {
+    dragging(false)
+    if (!items.length || pending) return
+    setPending(true)
+    warn('')
+    try {
+      if (items.length + files.length > 8 || items.reduce((s, f) => s + f.size, 0) > maxUpload)
+        throw Error('Choose up to 8 files, under 12 MiB total.')
+      const added = [...files, ...(await Promise.all(items.map(readAttachment)))]
+      if (new Blob([JSON.stringify(added)]).size > maxUpload)
+        throw Error('Attachments exceed 12 MiB after encoding.')
+      setFiles(added)
+      online(false)
+      focus()
+    } catch (e) {
+      warn((e as Error).message)
+    } finally {
+      setPending(false)
+    }
+  }
+  async function annotate(text: string, file?: File) {
+    if (pending || loading || steering) throw Error('Please wait for the current action to finish.')
+    const message = [prompt.trimEnd(), text].filter(Boolean).join('\n\n')
+    if (message.length > 50000) throw Error('Shorten your message before adding this note.')
+    if (file && files.length >= 8) throw Error('Remove a file or leave out the screenshot.')
+    setPending(true)
+    try {
+      const next = file ? [...files, await readAttachment(file)] : files
+      if (new Blob([JSON.stringify(next)]).size > maxUpload)
+        throw Error('Remove a large file or leave out the screenshot.')
+      if (file) setFiles(next)
+      online(false)
+      write(message)
+      warn(busy && file ? 'Screenshot ready for the next message. Steering accepts text only.' : '')
+      focus()
+    } finally {
+      setPending(false)
+    }
+  }
+  function openControl(options: ControlLaunch) {
+    if (window.matchMedia('(max-width:960px)').matches) toggle(false)
+    setControl(options)
+  }
+  function attachControl(view: ControlView, log: string[]) {
+    if (pending || loading || steering) throw Error('Wait for the current chat action to finish.')
+    const title = view.title
+      .replace(/[\u0000-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/g, ' ')
+      .slice(0, 160)
+    const summary = [
+      'Browser & computer · Session summary',
+      title && 'Observed title (untrusted) — ' + title,
+      view.controls.length + ' visible controls · ' + (view.errors?.length ?? 0) + ' browser errors',
+      ...log.slice(-8).map((line) => '• ' + line.slice(0, 240)),
+    ]
+      .filter(Boolean)
+      .join('\n')
+    const draft = [prompt.trimEnd(), summary].filter(Boolean).join('\n\n')
+    if (draft.length > 50000) throw Error('Shorten the message before attaching a session.')
+    if (view.image) {
+      const mime = /^data:image\/(jpeg|png|webp);base64,[a-zA-Z0-9+/]+={0,2}$/.exec(view.image)?.[1]
+      if (!mime) throw Error('This screenshot format is unavailable.')
+      if (files.length >= 8) throw Error('Remove an attachment before adding this screenshot.')
+      const name = 'browser-view.' + (mime === 'jpeg' ? 'jpg' : mime)
+      const next = [...files, { name, image: view.image }]
+      if (new Blob([JSON.stringify(next)]).size > maxUpload)
+        throw Error('Remove a large attachment to make room for this screenshot.')
+      setFiles(next)
+    }
+    write(draft)
+    online(false)
+    warn('')
+    control?.reveal?.()
+    setControl(undefined)
+    focus()
+  }
+  async function steer() {
+    if (
+      !busy ||
+      imgnBusy ||
+      localKind ||
+      asking ||
+      !!imgn.decision.imgn ||
+      !id ||
+      !prompt.trim() ||
+      pending ||
+      steering ||
+      loading
+    )
+      return
+    if (files.length || audit || notes.length) {
+      warn('Steering uses text only. Keep your attachments for the next message or remove them to steer.')
+      return
+    }
+    if (prompt.trim().length > 4000) {
+      warn('Keep your steering instruction under 4,001 characters.')
+      return
+    }
+    warn('')
+    sendingSteer(true)
+    try {
+      await api('chat/' + id + '/steer', { turn: last.id, text: prompt.trim() })
+      follow.current = true
+      write((s) => (s === prompt ? '' : s))
+      showArrow(false)
+    } catch (e) {
+      warn((e as Error).message)
+    } finally {
+      sendingSteer(false)
+      focus()
+    }
+  }
+  const selection = useRef([0, 0])
+  function openVoice() {
+    const el = textarea.current
+    selection.current = [el?.selectionStart ?? prompt.length, el?.selectionEnd ?? prompt.length]
+    link('voice')
+  }
+  function useTranscript(text: string) {
+    const { value, cursor } = insertTranscript(prompt, selection.current, text)
+    if (value.length > 50_000) return false
+    write(value)
+    close()
+    requestAnimationFrame(() => {
+      textarea.current?.focus()
+      textarea.current?.setSelectionRange(cursor, cursor)
+    })
+    return true
+  }
+  const liveBlocked =
+    generating || imgnBusy
+      ? 'Dictation is available. Choose a chat model for live voice.'
+      : !ready
+        ? 'Connect a chat provider and check your budget to talk live.'
+        : busy || pending || loading || steering
+          ? 'Dictate to steer this run. Live voice is available after the reply.'
+          : prompt.trim() || files.length || notes.length || audit || web
+            ? 'Send or clear this draft, its attachments and Web before starting live voice.'
+            : ''
+  // Use the exact typed-command path after the composer has recomputed its
+  // destination. This one-shot handoff belongs to this foreground chat only.
+  const spokenCommand = useRef<{ chat: string; parent?: string; text: string } | undefined>(undefined)
+  useEffect(() => {
+    const pendingVoice = spokenCommand.current
+    if (!pendingVoice || panel === 'voice') return
+    spokenCommand.current = undefined
+    if (
+      document.hidden ||
+      panel ||
+      disabled ||
+      pendingVoice.chat !== id ||
+      last?.id !== pendingVoice.parent ||
+      pendingVoice.text !== prompt ||
+      files.length ||
+      notes.length ||
+      audit ||
+      web
+    )
+      return
+    if (action || target || localKind || asking || usingImgn || previewAction) {
+      spokenHandoff.current = true
+      try {
+        void send()
+      } finally {
+        spokenHandoff.current = false
+      }
+    } else warn('Check the transcript before sending this tool request.')
+  }, [prompt, panel, id, last?.id])
+  async function liveSend(text: string) {
+    if (liveBlocked) throw Error(liveBlocked)
+    const request = commandWords(text)
+    const media = mediaDefaults(text, prefs, false, undefined, chat?.turns)
+    if (
+      routineIntent(text) ||
+      (request && routineIntent(request)) ||
+      controlIntent(text) ||
+      controlIntent(request) ||
+      navigationIntent(text) ||
+      projectIntent(request) ||
+      creativeHint(text, chat?.turns) ||
+      localRoute(text, chat?.turns) ||
+      media.local ||
+      media.ask ||
+      media.imgn ||
+      (imgn.enabled && mediaIntent(text, false))
+    ) {
+      spokenCommand.current = { chat: id, parent: last?.id, text }
+      close()
+      write(text)
+      return ''
+    }
+    setPending(true)
+    try {
+      const result = await api<Conversation>('chat/send', {
+        id: id || undefined,
+        parent: last?.id,
+        prompt: text,
+        model: model.id,
+        effort: 'none',
+        project: project || undefined,
+        web: false,
+        // A hot UI update may reach a desktop worker still finishing a previous run.
+        ...(state.voicePrompts ? { voice: true } : {}),
+        attachments: [],
+      })
+      drafts.current.delete(id)
+      follow.current = true
+      accept(result)
+      showArrow(false)
+      void loadList()
+      return result.turns.at(-1)!.id
+    } finally {
+      setPending(false)
+    }
+  }
+  function useFortytwo() {
+    pickLocal(undefined)
+    imgn.select('fortytwo')
+    warn('')
+    close()
+    focus()
+  }
+  function chooseImgn(m: ImgnModel) {
+    if (explicitLocal) {
+      setError(
+        'This draft requests local generation. Remove that instruction before selecting an online model.',
+      )
+      return
+    }
+    pickLocal(undefined)
+    imgn.choose(m)
+    online(false)
+    warn('')
+    close()
+    focus()
+  }
+  function animate(url: string, video: boolean) {
+    if (disabled || localKind) return
+    if (!imgn.animate(url, video)) {
+      warn('No available imgnAI video model accepts this ' + (video ? 'video.' : 'image.'))
+      return
+    }
+    if (!prompt.trim()) write(video ? 'Remix this video.' : 'Animate this image.')
+    warn('')
+    online(false)
+    focus()
+  }
+  async function sendImgn(task: Generate) {
+    if (submitting.current || disabled || panel !== 'imgn' || !imgn.enabled || reviewWarning) return
+    submitting.current = true
+    setPending(true)
+    warn('')
+    setError('')
+    let accepted = false
+    try {
+      const job = await api<ImgnJob>('imgn/generate', {
+        ...task,
+        chat: {
+          id: id || undefined,
+          parent: last?.id,
+          ...(writingPlan ? { direction: { request: prompt.trim(), target: writingPlan } } : {}),
+        },
+      })
+      accepted = true
+      close()
+      drafts.current.delete(id)
+      follow.current = true
+      showArrow(false)
+      if (plan && reviewing) imgn.select(imgnChoice(reviewing, true) ?? 'fortytwo')
+      if (!plan) {
+        write('')
+        setFiles([])
+        online(false)
+        if (writingPlan) imgn.select({ kind: 'text', id: task.model })
+        else imgn.finish()
+      }
+      void loadList()
+      if (!job.chatId) throw Error('Missing conversation.')
+      const result = await api<Conversation>('chat/' + job.chatId)
+      accept(result)
+    } catch (e) {
+      if (accepted) warn('imgnAI accepted the request. Reopen it from Conversations before trying again.')
+      else setError((e as Error).message)
+    } finally {
+      submitting.current = false
+      setPending(false)
+      if (accepted) focus()
+    }
+  }
+  function chooseLocal(kind: LocalKind) {
+    if (explicitLocal && explicitLocal !== kind) {
+      setError(
+        'Your prompt requests ' +
+          localModels[explicitLocal].name +
+          '. Change the prompt before switching formats.',
+      )
+      return
+    }
+    pickLocal(kind)
+    imgn.select(undefined)
+    online(false)
+    warn('')
+    close()
+    focus()
+  }
+  async function saveLocalDraft() {
+    if (submitting.current || disabled) return
+    if (files.length || notes.length || audit || web) {
+      warn(
+        'Local drafts only use the text you type. Remove attachments, notes, audit context and Web before saving.',
+      )
+      return
+    }
+    submitting.current = true
+    setPending(true)
+    warn('')
+    try {
+      const { consistency, montage } = readDirection()
+      const result = await api<Conversation>('chat/local-draft', {
+        id: id || undefined,
+        parent: last?.id,
+        prompt,
+        ...(route?.batch ? { imageBatch: true } : {}),
+        consistency,
+        montage,
+      })
+      drafts.current.delete(id)
+      follow.current = true
+      accept(result)
+      showArrow(false)
+      write('')
+      pickLocal(undefined)
+      imgn.select(undefined)
+      void loadList()
+      const batch = result.turns.at(-1)?.localDraft?.batch
+      if (
+        batch &&
+        (!route?.draft || /\b(?:then|also|and) (?:make|render|generate|create|draw)\b/i.test(prompt))
+      ) {
+        selectReview({ kind: 'image', batch, source: 'draft' })
+        link('local')
+      }
+    } catch (e) {
+      warn((e as Error).message)
+    } finally {
+      submitting.current = false
+      setPending(false)
+      focus()
+    }
+  }
+  async function sendImages(items: ImageRequest[]) {
+    if (submitting.current || disabled || panel !== 'local' || !reviewRoute?.batch || !items.length) return
+    submitting.current = true
+    setPending(true)
+    setError('')
+    try {
+      const results = await api<LocalJob[]>('local-media/images', {
+        items,
+        ...(id ? { chatId: id } : { newChat: true }),
+      })
+      await adoptLocal(results[0])
+      const keys = new Set(results.map((job) => job.id))
+      follow.current = true
+      showArrow(false)
+      setJobs((prev) => [...prev.filter((j) => !keys.has(j.id)), ...results])
+      if (!reviewItem) {
+        drafts.current.delete(id)
+        write('')
+        online(false)
+        imgn.select(undefined)
+      }
+      close()
+      focus()
+    } catch (e) {
+      setError((e as Error).message)
+    } finally {
+      submitting.current = false
+      setPending(false)
+    }
+  }
+  async function adoptLocal(job: LocalJob) {
+    if (id || !job.chatId) return
+    remember(job.chatId)
+    accept(await api<Conversation>('chat/' + job.chatId))
+    void loadList()
+  }
+  async function sendLocal(task: LocalRequest) {
+    if (submitting.current || disabled || panel !== 'local' || task.kind !== reviewKind) return
+    submitting.current = true
+    setPending(true)
+    setError('')
+    try {
+      const job = await api<LocalJob>(
+        'local-media/start',
+        id ? { ...task, chatId: id } : { ...task, newChat: true },
+      )
+      await adoptLocal(job)
+      follow.current = true
+      showArrow(false)
+      const card = {
+        ...job,
+        sourcePrompt: reviewRoute?.saved?.brief ?? (reviewPrompt.trim() || task.prompt),
+      }
+      setJobs((prev) => [...prev.filter((j) => j.id !== job.id), card])
+      if (!reviewItem) {
+        if (!route) pickLocal(job.kind)
+        drafts.current.delete(id)
+        write('')
+        online(false)
+        imgn.select(undefined)
+      }
+      close()
+      focus()
+    } catch (e) {
+      setError((e as Error).message)
+    } finally {
+      submitting.current = false
+      setPending(false)
+    }
+  }
+  function reviewBrief(t: ChatTurn, destination = t.mediaPlan?.via) {
+    const p = t.mediaPlan
+    if (!p || !t.end || t.error || disabled) return
+    setReviewing(t)
+    if (destination === 'local') {
+      selectReview({ kind: p.kind, brief: p.brief, batch: p.batch })
+      link('local')
+    } else link(destination === 'ask' ? 'provider' : 'imgn')
+  }
+  function changedProject(c: Conversation) {
+    if (sessionStorage.getItem(sessionKey) !== c.id) return
+    setChat(c)
+    const copy = latestCopy(c)
+    if (copy?.project && copy.project !== project) {
+      folder(copy.project)
+      pickNotes([])
+      warn('Now working in ' + copy.name + '. The original folder is unchanged.')
+    }
+    closePreview()
+  }
+  function openProjectAction(which: ProjectIntent, turn?: ChatTurn) {
+    if (disabled) return
+    if (which === 'branches' || which === 'replay' || which === 'history') {
+      saveDraft()
+      if (project) sessionStorage.setItem('llProject', project)
+      sessionStorage.setItem(
+        'llView',
+        which === 'branches' ? 'Branches' : which === 'replay' ? 'Replay' : 'History',
+      )
+      go('Tasks')
+      return
+    }
+    if (which === 'audit') {
+      saveDraft()
+      if (project) {
+        select(project, '', 'New task')
+      } else go('New task')
+      return
+    }
+    if (!current) return code()
+    if (which === 'files') return link('files')
+    if (which === 'preview' || which === 'pinpoint') {
+      textarea.current?.blur()
+      return void launchPreview((turn ?? projectDraft(chat?.turns, project))?.id, which === 'pinpoint')
+    }
+    advanceCard((n) => n + 1)
+    setProjectCard(which)
+    follow.current = true
+  }
+  function dispatchAction(tool: WorkspaceTool, raw: string, fromComposer = false) {
+    if (disabled) return
+    warn('')
+    if (
+      (files.length || notes.length || audit) &&
+      ![
+        'tools',
+        'web',
+        'attach',
+        'usage',
+        'models',
+        'settings',
+        'voice',
+        'library',
+        'compare',
+        'search',
+        'recent',
+        'evidence',
+        'files',
+        'folder',
+        'export',
+        'options',
+      ].includes(tool)
+    )
+      return warn(
+        'Keep this draft in chat or remove files, notes and audit evidence before opening a separate tool.',
+      )
+    const entered = !!raw && raw === prompt
+    const consume = () => {
+      if (entered) write('')
+    }
+    const automatic = fromComposer && !privateBrief(raw) && !reviewOnly(raw) && !spokenHandoff.current
+    if (tool === 'permissions') {
+      consume()
+      return link('permissions')
+    }
+    if (tool === 'team') {
+      if (project || web || notes.length || files.length || audit || plannerId || privateBrief(raw || prompt))
+        return warn('Use a plain text chat without private data for parallel agents.')
+      setTeamSize(/^(?:please )?(?:use|run) (?:three|3) agents\b/i.test(raw || prompt) ? 3 : 2)
+      setTeamPrompt(
+        (raw || prompt).replace(
+          /^(?:please )?(?:(?:open|start|use|ask|run|launch|have) (?:an? |the |your )?(?:agent team|team of agents|parallel agents)|(?:use|run) (?:two|three|[23]) agents|agent team|\/team)(?:\s+to\b)?[ ,:–-]*/i,
+          '',
+        ),
+      )
+      return link(ready ? 'team' : 'setup')
+    }
+    if (Object.hasOwn(projectLabels, tool)) {
+      setRunChecks(!!(automatic && grants?.checks && tool === 'checks'))
+      if (current && ['preview', 'pinpoint', 'files', 'checks', 'apply', 'diff', 'undo'].includes(tool))
+        consume()
+      return openProjectAction(tool as ProjectIntent)
+    }
+    if (tool === 'routines') {
+      if (!raw.trim()) return studio(false, true)
+      const prior = chat?.turns.findLast(
+        (t) =>
+          !t.localOnly &&
+          (!isLocalChat(t.model) || isLocalChat(model.id)) &&
+          !t.localDraft &&
+          !t.imgn &&
+          t.end &&
+          !t.error &&
+          !t.mediaPlan &&
+          !t.workspaceTool,
+      )
+      const source = /\b(?:image|poster|picture|photo)\b/i.test(raw)
+        ? 'image'
+        : /\b(?:video|clip)\b/i.test(raw)
+          ? 'video'
+          : /\b(?:music|song|track|instrumental)\b/i.test(raw)
+            ? 'music'
+            : undefined
+      const job = jobs.findLast(
+        (j) => j.status === 'complete' && (source ? j.kind === source : j.created >= (prior?.start ?? 0)),
+      )
+      primeNaturalRoutine(commandWords(raw) || raw, {
+        model: plannerId || model.id,
+        project: project || undefined,
+        prompt: prior?.prompt,
+        job,
+      })
+      studio(false, true)
+      return
+    }
+    if (tool === 'browser' || tool === 'computer') {
+      openControl({
+        project,
+        request: raw,
+        targetKind: tool,
+        handsFree: !!(automatic && grants?.browser && tool === 'browser'),
+      })
+      return
+    }
+    if (tool === 'compare') {
+      if (!isFortytwo)
+        return warn('Compare sends the question to three Fortytwo models. Choose a Fortytwo chat first.')
+      if (project || web || notes.length)
+        return warn('Choose a text chat without a project, notes or Web for comparison.')
+      const question = raw ? comparisonQuestion(raw) : prompt.trim()
+      if (!question) {
+        consume()
+        focus()
+        return warn('Write a question after “Ask all three models” to compare answers.')
+      }
+      setComparePrompt(question)
+      return link(ready ? 'compare' : 'setup')
+    }
+    if (tool === 'web') {
+      if (plannerId || !isFortytwo)
+        return warn('Hosted search uses Fortytwo. Choose a Fortytwo chat model before sending this request.')
+      if (privateBrief(raw))
+        return warn('This request includes private instructions. Search queries leave your device.')
+      if (automatic && entered && grants?.web && !webBlocked) return void askModel(undefined, true)
+      setWebRequest(entered ? raw : '')
+      return link('web')
+    }
+    if (tool === 'review') {
+      if (!nextReview) return warn('No creative brief is waiting at the end of this chat.')
+      consume()
+      return reviewBrief(nextReview)
+    }
+    if (tool === 'studio' || tool === 'gallery') {
+      consume()
+      setStudioView(tool)
+      return
+    }
+    if (tool === 'library') {
+      consume()
+      return openLibrary()
+    }
+    if (tool === 'recent') {
+      const type = /\b(?:image|photo|poster)\b/i.test(raw)
+        ? 'image'
+        : /\b(?:video|clip)\b/i.test(raw)
+          ? 'video'
+          : /\b(?:song|track|audio)\b/i.test(raw)
+            ? 'music'
+            : undefined
+      const job = jobs.findLast((j) => j.status === 'complete' && (!type || type === j.kind))
+      if (!job) {
+        consume()
+        return openLibrary()
+      }
+      consume()
+      return openLibrary(job.id)
+    }
+    if (tool === 'usage') {
+      setBalanceRequest(!privateBrief(raw))
+      consume()
+      return link('usage')
+    }
+    if (tool === 'settings' || tool === 'projects' || tool === 'ecosystem') return navigate(tools[tool])
+    if (
+      [
+        'live',
+        'overview',
+        'findings',
+        'performance',
+        'visual',
+        'experiments',
+        'benchmarks',
+        'reports',
+      ].includes(tool)
+    ) {
+      const item =
+        tool === 'live'
+          ? active
+          : state.history.find((r) => (!project || r.project.id === project) && !!r.end && !r.plan.rollup)
+      if (!item)
+        return warn(
+          tool === 'live' ? 'There is no active audit.' : 'No finished audit available for this selection.',
+        )
+      saveDraft()
+      return select(item.project.id, item.id, tools[tool])
+    }
+    if (tool === 'search') {
+      const term = commandWords(raw).match(
+        /\b(?:chats?|conversations?|threads?) (?:for |about |called |named |titled |with )?(.+)/i,
+      )?.[1]
+      filter(term && !/^(?:history|search)$/i.test(term) ? term.replace(/^["“]|["”]$/g, '') : '')
+      consume()
+      return link('search')
+    }
+    if (tool === 'export' || tool === 'options') {
+      if (!chat) return warn('Open a conversation first.')
+      consume()
+      return tool === 'export' ? exportChat() : link('options')
+    }
+    if (tool === 'folder') {
+      consume()
+      return code()
+    }
+    if (tool === 'evidence') {
+      consume()
+      return newAudit()
+    }
+    if (tool === 'voice') {
+      consume()
+      return openVoice()
+    }
+    if (tool === 'attach') {
+      consume()
+      picker.current?.click()
+      return
+    }
+    if (tool === 'models' || tool === 'tools') {
+      consume()
+      return link(tool)
+    }
+  }
+  // A tool proposal may open its review once in the originating tab only.
+  // Loading history, background tabs and stale polling results cannot replay it.
+  useEffect(() => {
+    if (!last?.end || incoming.current !== last.id || disabled) return
+    incoming.current = undefined
+    const paid = paidRender.current
+    paidRender.current = undefined
+    if (
+      !last.error &&
+      !document.hidden &&
+      !prompt.trim() &&
+      !panel &&
+      !control &&
+      !library &&
+      !studioView &&
+      !preview &&
+      !files.length &&
+      !notes.length &&
+      !audit &&
+      !web &&
+      !document.querySelector('dialog[open]')
+    ) {
+      if (
+        last.auto?.stage === 'applied' &&
+        last.project === project &&
+        last.patch?.previewable &&
+        requestedPreview(last.prompt)
+      ) {
+        void launchPreview()
+        return
+      }
+      if (
+        paid &&
+        paid.turn === last.id &&
+        last.mediaPlan?.via === 'imgn' &&
+        last.mediaTarget?.via === 'imgn' &&
+        !last.steering?.length &&
+        paid.revision === imgn.settings?.revision &&
+        paid.credits === grants?.credits &&
+        !project
+      ) {
+        setCreditGrant(paid.credits)
+        reviewBrief(last)
+        return
+      }
+    }
+    if (
+      !last.workspaceTool ||
+      last.error ||
+      document.hidden ||
+      prompt.trim() ||
+      panel ||
+      control ||
+      library ||
+      studioView ||
+      preview ||
+      files.length ||
+      notes.length ||
+      audit ||
+      (project && project !== last.project) ||
+      web ||
+      document.querySelector('dialog[open]')
+    )
+      return
+    dispatchAction(last.workspaceTool, last.prompt)
+  }, [last?.id, last?.end, disabled])
+  async function send() {
+    if (action) return dispatchAction(action, prompt, true)
+    if (asking && disabled) return
+    if (
+      privateBrief(prompt) &&
+      !(isLocalChat(model.id) && !usingImgn && !kind && !plannerId) &&
+      !localKind &&
+      (kind || /\b(?:no cloud|local[- ]only|do not send|don['’]?t send|keep (?:it|this) on)\b/i.test(prompt))
+    )
+      return warn('This request is private. Choose an on-computer model to proceed.')
+    if (plannerId && !planner && !localKind && !manualMedia) {
+      warn(
+        'Your imgnAI chat model is unavailable. Check Settings or explicitly choose a different chat model.',
+      )
+      return
+    }
+    if (asking) {
+      warn('')
+      link('provider')
+      return
+    }
+    if (
+      !imgn.choice &&
+      prefs.chat === 'imgn' &&
+      !project &&
+      !web &&
+      !audit &&
+      !id &&
+      !localKind &&
+      !plannerId
+    ) {
+      warn('Waiting for your imgnAI settings. Try again or choose a chat model.')
+      return
+    }
+    if (target && !disabled) {
+      if (web || notes.length || audit)
+        return warn('Turn off Web and remove notes or audit evidence before preparing a media brief.')
+      if (files.length && (target.via !== 'imgn' || files.length !== 1 || !files[0].image || plannerId))
+        return warn(
+          'Use one image with a compatible imgnAI generator. Local renders support text and installed references. Remove other attachments to continue.',
+        )
+      if (
+        target.kind === 'video' &&
+        animateReference(prompt) &&
+        !files.length &&
+        target.via === 'imgn' &&
+        !chat?.turns.some((t) => t.imgn?.kind === 'image' && t.imgn.urls?.length)
+      )
+        return warn('Attach the image to animate or choose Use for video in the imgnAI gallery.')
+      if (
+        (imgn.decision.needsReference || (target.kind === 'video' && animateReference(prompt))) &&
+        target.via === 'local'
+      )
+        return warn(
+          'Local H3 cannot use that image as a first frame. Choose imgnAI or describe a text-only scene.',
+        )
+      if (plannerId) {
+        setWritingPlan(target)
+        link('imgn')
+        return
+      }
+      return askModel(target)
+    }
+
+    if (localKind && (files.length || imgn.decision.needsReference)) {
+      warn(
+        'Local models use text and installed character references. Remove attachments or choose an imgnAI model to use an uploaded image.',
+      )
+      return
+    }
+    if (route?.problem) {
+      warn(route.problem)
+      return
+    }
+    if (route?.draft || (route?.batch && !route.source)) return saveLocalDraft()
+    if (localKind) {
+      if (!disabled && !steering && prompt.trim()) {
+        warn('')
+        link('local')
+      }
+      return
+    }
+    if (imgnBusy) return
+    if (busy) return last?.team ? warn('Wait for the team or stop this run first.') : steer()
+    if (steering) return
+    if (disabled || !prompt.trim()) return
+    if (previewAction) return runPreviewAction()
+    if (imgn.checking) {
+      if (imgn.loading) warn('Checking imgnAI settings. Please try again in a moment.')
+      else link('imgn')
+      return
+    }
+    if (usingImgn) {
+      warn('')
+      link('imgn')
+      return
+    }
+    return askModel()
+  }
+  async function askModel(target?: MediaTarget, search = web) {
+    const cloud =
+      !spokenHandoff.current &&
+      !reviewOnly(prompt) &&
+      !privateBrief(prompt) &&
+      target?.via === 'imgn' &&
+      !files.length &&
+      !project &&
+      grants?.credits &&
+      imgn.settings
+        ? { credits: grants.credits, revision: imgn.settings.revision }
+        : undefined
+    if (submitting.current || disabled || !prompt.trim()) return
+    if (!ready) {
+      if (!connected && !isFortytwo) return showProviders()
+      link('setup')
+      return
+    }
+    submitting.current = true
+    setPending(true)
+    warn('')
+    try {
+      const result = await api<Conversation>('chat/send', {
+        id: id || undefined,
+        parent: last?.id,
+        prompt,
+        model: model.id,
+        effort,
+        mediaTarget: target,
+        auto:
+          !spokenHandoff.current &&
+          !reviewOnly(prompt) &&
+          !search &&
+          !audit &&
+          !privateBrief(prompt) &&
+          prompt !== skipTool &&
+          prompt !== skipPreview
+            ? target?.via === 'local' && grants?.renders
+              ? 'render'
+              : !target && current && grants?.edits === current.id && wantsEdit(prompt)
+                ? 'edit'
+                : undefined
+            : undefined,
+        allowWorkspace:
+          !target &&
+          !search &&
+          (!project || !wantsEdit(prompt)) &&
+          !audit &&
+          !files.length &&
+          prompt !== skipTool &&
+          prompt !== skipPreview,
+        allowBrief:
+          !target &&
+          prompt !== skipTool &&
+          prompt !== skipPreview &&
+          !!(prefs.music || prefs.image !== 'auto' || prefs.video !== 'auto' || imgn.enabled),
+        project: target ? undefined : project || undefined,
+        notes: target || search ? [] : memory.noteIds(),
+        audit: audit || undefined,
+        web: search,
+        attachments: files,
+      })
+      drafts.current.delete(id)
+      follow.current = true
+      incoming.current = result.turns.at(-1)?.id
+      paidRender.current = cloud && incoming.current ? { ...cloud, turn: incoming.current } : undefined
+      accept(result)
+      setProjectCard(undefined)
+      if (target || search) close()
+      imgn.select('fortytwo')
+      if (!target && !search) memory.sent()
+      pickNotes([])
+      setFiles([])
+      write('')
+      attachRun(undefined)
+      online(false)
+      showArrow(false)
+      void loadList()
+    } catch (e) {
+      warn((e as Error).message)
+    } finally {
+      submitting.current = false
+      setPending(false)
+      focus()
+    }
+  }
+  async function writeSong(idea: string) {
+    if (submitting.current || disabled || !ready || !idea.trim() || panel !== 'local') return
+    submitting.current = true
+    setPending(true)
+    try {
+      const result = await api<Conversation>('chat/send', {
+        id: id || undefined,
+        parent: last?.id,
+        prompt:
+          'Write an original song for local Music 3. Return only a plain text block with Caption: and Lyrics: including verse and chorus sections. Text draft only. Brief follows.\n' +
+          idea.trim(),
+        model: model.id,
+        effort,
+        web: false,
+        attachments: [],
+      })
+      drafts.current.delete(id)
+      follow.current = true
+      accept(result)
+      pickLocal(undefined)
+      imgn.select(undefined)
+      write('')
+      online(false)
+      close()
+      void loadList()
+    } catch (e) {
+      setError((e as Error).message)
+    } finally {
+      submitting.current = false
+      setPending(false)
+    }
+  }
+  async function manage(title?: string) {
+    try {
+      await api('chat/' + id + '/manage', title ? { title } : { remove: true })
+      if (title && chat) setChat({ ...chat, title })
+      else {
+        drafts.current.delete(id)
+        void openChat('', false)
+      }
+      close()
+      void loadList()
+    } catch (e) {
+      setError((e as Error).message)
+    }
+  }
+  function reuse(t: ChatTurn) {
+    pickLocal(undefined)
+    if (imgn.enabled) imgn.select(imgnChoice(t) ?? 'fortytwo')
+    write(t.team ? 'use ' + (t.team.steps.length - 1) + ' agents to ' + t.prompt : t.prompt)
+    setFiles(t.attachments)
+    attachRun(t.audit)
+    folder(latestCopy(chat)?.project ?? t.project ?? '')
+    online(false)
+    focus()
+  }
+  function selectFolder(p: string) {
+    closePreview()
+    pickNotes([])
+    folder(p)
+    if (p) online(false)
+    if (window.matchMedia('(max-width:960px)').matches) toggle(false)
+    close()
+    focus()
+  }
+  const exportChat = () => {
+    if (!chat) return
+    download(
+      'LaserLab-' + uid(id) + '.md',
+      '# ' +
+        chat.title +
+        '\n\n' +
+        chat.turns
+          .map(
+            (t) =>
+              '## You\n\n' +
+              t.prompt +
+              (t.steering || [])
+                .map(
+                  (u) =>
+                    '\n\n**' + (u.picked ? 'Picked up' : t.end ? 'Undelivered' : 'Queued') + '** · ' + u.text,
+                )
+                .join('') +
+              '\n\n' +
+              t.attachments.map((f) => f.name).join(' · ') +
+              '\n\n## ' +
+              t.model +
+              ' · ' +
+              t.effort +
+              '\n\n' +
+              t.answer +
+              (t.patch ? '\n\n~~~diff\n' + t.patch.diff + '\n~~~\n' + t.patch.state : '') +
+              '\n\n' +
+              t.sources.map((s) => s.url).join('\n'),
+          )
+          .join('\n\n'),
+    )
+    close()
+  }
+  const day = (value: number) => new Date(value).toDateString()
+  const today = new Date()
+  const yesterday = new Date(today)
+  yesterday.setDate(yesterday.getDate() - 1)
+  const group = (time: number) =>
+    day(time) === day(today.getTime())
+      ? 'Today'
+      : day(time) === day(yesterday.getTime())
+        ? 'Yesterday'
+        : time > Date.now() - 7 * 86400000
+          ? 'Past week'
+          : 'Older'
+  const history = (items: ChatList, grouped = false) =>
+    items.map((item, i) => (
+      <Fragment key={item.id}>
+        {grouped && (i === 0 || group(items[i - 1].updated) !== group(item.updated)) && (
+          <div className="llHistoryDate">{group(item.updated)}</div>
+        )}
+        <button
+          key={item.id}
+          className={'chatHistoryItem ' + (id === item.id ? 'selected' : '')}
+          onClick={() => openChat(item.id)}
+          aria-current={id === item.id ? 'page' : undefined}
+          title={item.title + ' · ' + date(item.updated)}
+        >
+          <span>{item.title}</span>
+          {item.running && <i className="runningDot" />}
+        </button>
+      </Fragment>
+    ))
+  const defaultTitle = guided
+    ? plannerId
+      ? (planner?.name ?? 'imgnAI')
+      : model.name
+    : asking
+      ? 'Choose provider'
+      : localKind
+        ? localModels[localKind].name
+        : usingImgn
+          ? (imgn.model?.name ?? 'imgnAI')
+          : model.name
+  const empty = !chat && !jobs.length && !loading && !projectCard
+  const updateSafe =
+    updateReady &&
+    !disabled &&
+    !prompt &&
+    !files.length &&
+    !notes.length &&
+    !audit &&
+    !web &&
+    !panel &&
+    !control &&
+    !library &&
+    !studioView &&
+    !projectCard &&
+    !preview &&
+    !startingPreview &&
+    !drag &&
+    !imgn.source &&
+    !steering &&
+    !discussing &&
+    !Array.from(drafts.current.entries()).some(
+      ([key, d]) => key !== id && (d.prompt || d.files.length || d.audit || d.web || d.project),
+    )
+  const idleReload =
+    updateSafe &&
+    empty &&
+    !id &&
+    !project &&
+    !drawerProps['aria-modal'] &&
+    !active &&
+    !state.batch &&
+    !notice &&
+    !formError &&
+    effort === 'medium' &&
+    !list.some((item) => item.running)
+  const newAudit = () => {
+    filter('')
+    link('audit')
+  }
+  const code = () => {
+    filter('')
+    link('folder')
+  }
+  const searchWeb = () => {
+    if (web) online(false)
+    else link('web')
+  }
+  const webBlocked =
+    files.length > 0 ||
+    !!audit ||
+    !!project ||
+    chat?.turns.some((t) => t.project || t.audit || t.attachments.length)
+  useTabDraft({
+    workspace: state.workspaceId,
+    id,
+    turn: last?.id ?? '',
+    model: model.id,
+    prompt,
+    write,
+    warn,
+    memory: drafts,
+    loading: loading || (!!id && id !== chat?.id),
+    blocked: !!(
+      pending ||
+      busy ||
+      steering ||
+      web ||
+      project ||
+      files.length ||
+      notes.length ||
+      audit ||
+      discussing ||
+      handoff ||
+      local ||
+      usingImgn ||
+      plannerId ||
+      prefs.chat === 'imgn' ||
+      imgn.source ||
+      imgn.manual ||
+      bypass ||
+      route ||
+      target ||
+      previewAction ||
+      action
+    ),
+  })
+  return (
+    <div
+      ref={rootRef}
+      data-idle-reload={idleReload ? '' : undefined}
+      className={'studio ' + (sidebar ? 'flipSide ' : '') + (empty ? 'emptyStudio' : '')}
+      onDragOver={(e) => {
+        e.preventDefault()
+        if (e.dataTransfer.types.includes('Files')) dragging(true)
+      }}
+      onDrop={(e) => {
+        e.preventDefault()
+        void attach([...e.dataTransfer.files])
+      }}
+      onDragLeave={(e) => {
+        if (!e.currentTarget.contains(e.relatedTarget as Node | null)) dragging(false)
+      }}
+    >
+      {sidebar && (
+        <button
+          tabIndex={-1}
+          className="shadeSide"
+          aria-label="Close sidebar"
+          onClick={() => toggle(false)}
+        />
+      )}
+      <aside {...drawerProps} className="chatSide">
+        <div className="chatBrand spread">
+          <Brand />
+          <button className="quiet" aria-label="Hide sidebar" onClick={() => toggle(!sidebar)}>
+            <PanelLeft />
+          </button>
+        </div>
+        <div className="chatShortcuts">
+          <button className="composeNew" onClick={fresh}>
+            <SquarePen />
+            New chat<kbd>Ctrl ⇧ O</kbd>
+          </button>
+          <button
+            className="llFindChat"
+            aria-label="Search chats"
+            title="Search chats (Ctrl K)"
+            onClick={() => {
+              filter('')
+              link('search')
+            }}
+          >
+            <Search />
+            <span>Search chats</span>
+            <kbd>Ctrl K</kbd>
+          </button>
+          <div className="llAppLinks">
+            <button onClick={code}>
+              <FolderOpen />
+              Open folder
+            </button>
+            <ImgnEntry />
+            <button aria-haspopup="dialog" onClick={() => openLibrary()}>
+              <Library /> Local library
+            </button>
+            <button
+              aria-label="Browser & computer"
+              aria-haspopup="dialog"
+              onClick={() => openControl({ project })}
+            >
+              <MonitorPlay />
+              <span className="ctlName">Browser &amp; computer</span>
+              <span className="ctlShort" aria-hidden="true">
+                Control
+              </span>
+            </button>
+            <button onClick={() => studio()}>
+              <GitBranch />
+              Task studio
+            </button>
+            <button onClick={() => studio(false, true)}>
+              <CalendarClock />
+              Routines
+            </button>
+            <button onClick={() => navigate('New task')}>
+              <FlaskConical />
+              Audit lab{active && <i className="runningDot" />}
+            </button>
+            {state.ecosystem.length > 0 && (
+              <button onClick={() => navigate('Ecosystem')}>
+                <Orbit />
+                Ecosystem
+              </button>
+            )}
+          </div>
+        </div>
+        <div className="sideLabel">
+          Conversations<span>{list.length || ''}</span>
+        </div>
+        <div className="threads">
+          {history(list, true)}
+          {!list.length && <small>Chats you start on this computer will appear here.</small>}
+        </div>
+        <div className="chatFoot">
+          {updateReady && (
+            <button className="uiUpdate" disabled={!updateSafe} onClick={() => location.reload()}>
+              <RefreshCw />
+              <span>
+                Update ready<small>{updateSafe ? 'Refresh this tab' : 'Waiting for a safe refresh'}</small>
+              </span>
+            </button>
+          )}
+          {active && (
+            <button
+              onClick={() => {
+                saveDraft()
+                select(active.project.id, active.id, 'Live lab')
+              }}
+            >
+              <Activity />
+              Live audit
+            </button>
+          )}
+          <button onClick={() => navigate('Settings')}>
+            <Settings2 />
+            <span>
+              Settings
+              <small>
+                {state.localOnly
+                  ? 'Local chat only'
+                  : !isFortytwo
+                    ? providerName
+                    : state.ready
+                      ? 'Fortytwo key set'
+                      : 'Set up Fortytwo'}
+              </small>
+            </span>
+          </button>
+          <Publisher />
+        </div>
+      </aside>
+      <div className="studioMain">
+        <div className="chatHead">
+          <button
+            {...triggerProps}
+            aria-label="Open navigation"
+            className="showSide quiet"
+            onClick={() => toggle(!sidebar)}
+          >
+            <PanelLeft />
+          </button>
+          <button className="modelButton" onClick={() => link('models')} aria-label="Choose model">
+            {localKind ? <Cpu /> : <img src={usingImgn ? '/imgnai-mark.png' : '/mark.svg'} alt="" />}
+            <span>{defaultTitle}</span>
+            <ChevronDown />
+          </button>
+          <span className="headTitle">{chat?.title}</span>
+          <div className="chatHeadActions">
+            <PermissionButton active={!!grants} open={() => link('permissions')} />
+            {!state.projects.length && (
+              <div className="titlebar">
+                <button className="quiet" onClick={() => modal('new')}>
+                  <Plus />
+                  Add project
+                </button>
+              </div>
+            )}
+            <button
+              className="quiet toolIndex"
+              aria-label="Tools"
+              title="Tools"
+              disabled={disabled}
+              onClick={() => link('tools')}
+            >
+              <LayoutGrid />
+              <span>Tools</span>
+            </button>
+            {chat && (
+              <button className="quiet" aria-label="Conversation options" onClick={() => link('options')}>
+                <MoreHorizontal />
+              </button>
+            )}
+            <button className="quiet" aria-label="New conversation" title="New conversation" onClick={fresh}>
+              <SquarePen />
+            </button>
+          </div>
+        </div>
+        {loading ? (
+          <div className="opening">
+            <LoaderCircle />
+            Opening chat
+          </div>
+        ) : (
+          <>
+            {(chat || jobs.length > 0 || projectCard) && (
+              <div
+                className="transcript"
+                ref={feed}
+                onScroll={(e) => {
+                  const el = e.currentTarget
+                  // A scroll event may arrive after an earlier photo has decoded and
+                  // grown the feed. Only stop following if the reader moved up.
+                  const gap = el.scrollHeight - el.clientHeight - el.scrollTop
+                  if (gap < 68) follow.current = true
+                  else if (el.scrollTop < feedTop.current) follow.current = false
+                  feedTop.current = el.scrollTop
+                  showArrow(!follow.current)
+                }}
+              >
+                <div className="threadInner">
+                  {transcript.map((t) =>
+                    Array.isArray(t) ? (
+                      <ImageGrid key={t[0].id + '-images'} jobs={t} library={openLibrary} update={setJobs} />
+                    ) : 'created' in t ? (
+                      <LocalTurn
+                        key={'job-' + t.id}
+                        initial={t}
+                        onStatus={(latest) =>
+                          setJobs((prev) => prev.map((j) => (j.id === latest.id ? { ...j, ...latest } : j)))
+                        }
+                        prepared={chat?.turns.some((turn) => turn.id === t.id && !!turn.mediaPlan)}
+                        library={openLibrary}
+                        routine={routineFromJob}
+                      />
+                    ) : t.localDraft ? (
+                      <DraftTurn
+                        key={t.id}
+                        turn={t}
+                        disabled={disabled}
+                        review={() => {
+                          selectReview({
+                            kind: t.localDraft!.kind,
+                            source: 'draft',
+                            saved: t.localDraft,
+                            batch: t.localDraft!.batch,
+                            brief: t.answer,
+                          })
+                          link('local')
+                        }}
+                      />
+                    ) : (
+                      <Fragment key={t.id}>
+                        <Turn
+                          t={t}
+                          id={id}
+                          busy={disabled}
+                          onPreview={
+                            t.project && t.project === previous && !startingPreview
+                              ? launchPreview
+                              : undefined
+                          }
+                          onChange={changedProject}
+                          onReuse={reuse}
+                          onRoutine={
+                            !t.mediaPlan && choices.some((m) => m.id === t.model)
+                              ? routineFromChat
+                              : undefined
+                          }
+                          onAnimate={imgn.enabled && !localKind ? animate : undefined}
+                        />
+                        {t.team && <TeamProgress turn={t} />}
+                        {t.auto && <TaskReceipt turn={t} jobs={jobs} />}
+                        {t.workspaceTool && t.end && !t.error && (
+                          <section className="lcRecover" aria-label="Selected tool">
+                            <div>
+                              <strong>{tools[t.workspaceTool]}</strong>
+                              <span>Open for review</span>
+                            </div>
+                            <button
+                              disabled={disabled}
+                              onClick={() => dispatchAction(t.workspaceTool!, t.prompt)}
+                            >
+                              <ArrowUpRight />
+                              Open {tools[t.workspaceTool]}
+                            </button>
+                          </section>
+                        )}
+                        {t.mediaPlan && needsReview(t, chat?.turns ?? [], jobs) && (
+                          <section className="lcRecover" aria-label="Creative brief">
+                            <div>
+                              <strong>
+                                {t.mediaPlan.count > 1
+                                  ? t.mediaPlan.count + ' images'
+                                  : t.mediaPlan.via === 'local'
+                                    ? localModels[t.mediaPlan.kind].name
+                                    : t.mediaPlan.kind === 'video'
+                                      ? 'Video'
+                                      : 'Image'}{' '}
+                                · Brief ready
+                              </strong>
+                              <span>
+                                {t.mediaPlan.via === 'ask'
+                                  ? 'Choose a provider'
+                                  : t.mediaPlan.via === 'local'
+                                    ? 'On this computer'
+                                    : 'imgnAI · Review credits'}
+                                {t.mediaPlan.seconds
+                                  ? ' · ' +
+                                    t.mediaPlan.seconds +
+                                    's · ' +
+                                    (t.mediaPlan.montage ? 'Montage' : 'One take')
+                                  : ''}
+                              </span>
+                            </div>
+                            <button disabled={disabled} onClick={() => reviewBrief(t)}>
+                              <ArrowUpRight />
+                              Review {t.mediaPlan.kind}
+                            </button>
+                          </section>
+                        )}
+                      </Fragment>
+                    ),
+                  )}
+                  {recentBatch && !!remaining && (
+                    <section className="lcRecover" aria-label="Local image prompts">
+                      <div>
+                        <strong>{recentBatch.length} image prompts</strong>
+                        <span>H3 Image on your PC · {remaining} left to queue</span>
+                      </div>
+                      <button
+                        disabled={disabled}
+                        onClick={() => {
+                          selectReview({ kind: 'image', batch: recentBatch, source: 'draft' })
+                          link('local')
+                        }}
+                      >
+                        <Cpu />
+                        Review images
+                      </button>
+                    </section>
+                  )}
+                  {!last?.mediaPlan &&
+                    songDraft &&
+                    !jobs.some(
+                      (j) =>
+                        j.kind === 'music' &&
+                        j.created >= (last?.start ?? 0) &&
+                        !['failed', 'cancelled'].includes(j.status),
+                    ) && (
+                      <section className="lcRecover lcSongDraft" aria-label="Song ready for Music 3">
+                        <div>
+                          <strong>Song ready for review</strong>
+                          <span>Music 3 · Vocals and lyrics on your PC</span>
+                        </div>
+                        <button
+                          disabled={disabled}
+                          onClick={() => {
+                            selectReview({ kind: 'music', source: 'script', brief: songDraft })
+                            link('local')
+                          }}
+                        >
+                          <Cpu />
+                          Review song
+                        </button>
+                      </section>
+                    )}
+                  {recovered?.source === 'original' && (
+                    <section className="lcRecover" aria-label="Recover local brief">
+                      <div>
+                        <strong>Original brief available</strong>
+                        <span>{recovered.brief}</span>
+                      </div>
+                      <button
+                        disabled={disabled}
+                        onClick={() => {
+                          selectReview(recovered)
+                          link('local')
+                        }}
+                      >
+                        <Cpu />
+                        Review with H3
+                      </button>
+                    </section>
+                  )}
+                  {projectCard && (
+                    <ProjectAction
+                      key={id + project + projectCard + cardRev}
+                      action={projectCard}
+                      automatic={runChecks && !!grants?.checks}
+                      project={current}
+                      chatId={id}
+                      disabled={disabled}
+                      turns={chat?.turns}
+                      onChange={changedProject}
+                      onClose={() => setProjectCard(undefined)}
+                      onOpen={openProjectAction}
+                      onPrompt={(text) => {
+                        write((prev) => (prev.trim() ? prev + '\n' + text : text))
+                        focus()
+                      }}
+                    />
+                  )}
+                </div>
+              </div>
+            )}
+            <div className="composeArea">
+              {empty && (
+                <div className="introChat">
+                  <Optics />
+                  <h1>
+                    {localKind
+                      ? 'What should we create?'
+                      : usingImgn
+                        ? imgn.kind === 'text'
+                          ? 'What’s on your mind?'
+                          : 'What should we create?'
+                        : current
+                          ? 'What should we build?'
+                          : evidence
+                            ? 'Let’s look at the findings.'
+                            : 'What’s on your mind?'}
+                  </h1>
+                  <p>
+                    {localKind ? (
+                      <>
+                        Run <b>{defaultTitle}</b> on this computer. No cloud credits needed.
+                      </>
+                    ) : usingImgn ? (
+                      <>
+                        Review your prompt and imgnAI credits before using <b>{defaultTitle}</b>.
+                      </>
+                    ) : current ? (
+                      current.name +
+                      (grants?.edits === current.id
+                        ? ' · Checked edits apply automatically.'
+                        : ' · Review every change before it lands.')
+                    ) : evidence ? (
+                      evidence.project.name + ' · ' + evidence.issues + ' measured findings'
+                    ) : (
+                      <>
+                        Ask <b>{defaultTitle}</b> to build, research, create or schedule.
+                      </>
+                    )}
+                  </p>
+                </div>
+              )}
+              <div className="composeWidth">
+                {(chat || jobs.length > 0) && toLatest && (
+                  <button
+                    className="jumpDown"
+                    aria-label="Scroll to latest"
+                    onClick={() => {
+                      follow.current = true
+                      showArrow(false)
+                      if (feed.current) anchorFeed(feed.current)
+                    }}
+                  >
+                    <ArrowDown />
+                  </button>
+                )}
+                {notice && (
+                  <div className="chatNotice" role="alert">
+                    {notice}
+                    <button className="quiet" aria-label="Dismiss" onClick={() => warn('')}>
+                      <X />
+                    </button>
+                  </div>
+                )}
+                {previewAction && (
+                  <div className="previewShortcut">
+                    <button type="button" disabled={startingPreview} onClick={runPreviewAction}>
+                      {startingPreview ? <LoaderCircle /> : <MonitorPlay />}
+                      {previewLabel}
+                    </button>
+                    <button
+                      type="button"
+                      className="quiet"
+                      onClick={() => {
+                        setSkipPreview(prompt)
+                        setSkipTool(prompt)
+                        focus()
+                      }}
+                    >
+                      Use chat
+                    </button>
+                  </div>
+                )}
+                {action && !previewAction && (
+                  <div className="previewShortcut">
+                    <button type="button" onClick={() => dispatchAction(action, prompt, true)}>
+                      <ArrowUpRight /> {tools[action]}
+                      {autoSteps
+                        ? ' · up to $' + (autoSteps * browserStepCap).toFixed(2)
+                        : action === 'web' &&
+                            grants?.web &&
+                            !webBlocked &&
+                            !privateBrief(prompt) &&
+                            !reviewOnly(prompt)
+                          ? ' · up to $0.032 extra'
+                          : action === 'checks' && grants?.checks && current
+                            ? ' · Run now'
+                            : ''}
+                    </button>
+                    <button
+                      type="button"
+                      className="quiet"
+                      onClick={() => {
+                        setSkipTool(prompt)
+                        focus()
+                      }}
+                    >
+                      Use chat
+                    </button>
+                  </div>
+                )}
+                {usingImgn && !busy && !imgn.settings?.configured && (
+                  <button className="setupHint" onClick={() => navigate('Settings')}>
+                    <KeyRound /> Connect imgnAI in Settings <ArrowUpRight />
+                  </button>
+                )}
+                {!previewAction && !generating && !ready && !busy && (!!chat || !jobs.length || !!prompt) && (
+                  <button
+                    className="setupHint"
+                    onClick={() => (!connected && !isFortytwo ? showProviders() : link('setup'))}
+                  >
+                    <KeyRound />
+                    {!connected
+                      ? isFortytwo
+                        ? 'Connect Fortytwo'
+                        : 'Connect a provider'
+                      : state.settings.perRun === 0
+                        ? 'Raise your per-turn limit'
+                        : 'Set a spending limit'}{' '}
+                    {imgn.enabled && imgn.settings?.configured ? 'for ' + model.name : 'to start chatting'}{' '}
+                    <ArrowUpRight />
+                  </button>
+                )}
+                <div className={'composer ' + (busy && !imgnBusy ? 'responding' : '')}>
+                  {(files.length > 0 ||
+                    current ||
+                    evidence ||
+                    (web && !generating) ||
+                    (!localKind && imgn.source)) && (
+                    <div className="attached">
+                      {!localKind && imgn.source && imgn.model && (
+                        <span>
+                          <ImagePlus /> Reference {imgn.source.video ? 'video' : 'image'}
+                          <button aria-label="Remove reference" onClick={imgn.removeSource}>
+                            <X />
+                          </button>
+                        </span>
+                      )}
+                      {current && (
+                        <span title={current.target}>
+                          <button
+                            type="button"
+                            onClick={() => link('files')}
+                            title="Project files and notes"
+                            className="folderName"
+                          >
+                            <FolderGit2 />
+                            {current.name} <ChevronDown />
+                          </button>
+                          <button aria-label="Detach folder" onClick={() => selectFolder('')}>
+                            <X />
+                          </button>
+                        </span>
+                      )}
+                      {current && !busy && !action && !previewAction && (
+                        <MemoryBadge memory={memory} open={() => link('files')} />
+                      )}
+                      {evidence && (
+                        <span>
+                          <Activity />
+                          {evidence.project.name} · {uid(evidence.id)}
+                          <button aria-label="Detach audit" onClick={() => attachRun(undefined)}>
+                            <X />
+                          </button>
+                        </span>
+                      )}
+                      {web && !generating && (
+                        <span>
+                          <Globe2 />
+                          Web · up to 4 searches
+                          <button aria-label="Turn off Web" onClick={() => online(false)}>
+                            <X />
+                          </button>
+                        </span>
+                      )}
+                      {files.map((a, i) => (
+                        <span key={i}>
+                          {a.image ? <img src={a.image} alt="" /> : <FileText />}
+                          {a.name}
+                          <button
+                            aria-label={'Remove ' + a.name}
+                            onClick={() => setFiles(files.filter((_, n) => i !== n))}
+                          >
+                            <X />
+                          </button>
+                        </span>
+                      ))}
+                    </div>
+                  )}
+                  <textarea
+                    aria-label="Message"
+                    ref={textarea}
+                    value={prompt}
+                    maxLength={50000}
+                    rows={1}
+                    placeholder={
+                      imgnBusy
+                        ? 'Waiting for imgnAI…'
+                        : busy
+                          ? last.team
+                            ? 'Draft a follow-up while the team works…'
+                            : 'Steer this run with a new instruction…'
+                          : localKind
+                            ? 'Describe your ' + localKind + '…'
+                            : usingImgn
+                              ? imgn.kind === 'text'
+                                ? 'Ask imgnAI…'
+                                : 'Describe your ' + imgn.kind + '…'
+                              : current
+                                ? 'Ask about the code or describe a change…'
+                                : 'Ask anything…'
+                    }
+                    onChange={(e) => {
+                      setSkipPreview('')
+                      write(e.target.value)
+                    }}
+                    onPaste={(e) => {
+                      if (e.clipboardData.files.length) {
+                        e.preventDefault()
+                        void attach([...e.clipboardData.files])
+                      }
+                    }}
+                    onKeyDown={(e) => {
+                      if (
+                        e.key === 'Enter' &&
+                        !e.shiftKey &&
+                        !e.nativeEvent.isComposing &&
+                        !matchMedia('(pointer:coarse)').matches
+                      ) {
+                        e.preventDefault()
+                        void send()
+                      }
+                    }}
+                  />
+                  <div className="composerTools">
+                    <input
+                      type="file"
+                      ref={picker}
+                      hidden
+                      accept={usingImgn ? 'image/png,image/jpeg,image/webp' : undefined}
+                      multiple={!usingImgn}
+                      onChange={(e) => {
+                        void attach([...(e.target.files ?? [])])
+                        e.target.value = ''
+                      }}
+                    />
+                    <button
+                      className="quiet"
+                      aria-label="Attach files"
+                      title={
+                        localKind
+                          ? 'Local generation uses text only'
+                          : usingImgn
+                            ? 'Attach one reference image'
+                            : 'Attach images, PDF, text or code'
+                      }
+                      disabled={!!localKind}
+                      onClick={() => picker.current?.click()}
+                    >
+                      <Paperclip />
+                    </button>
+                    {!generating && (
+                      <>
+                        <button
+                          className="quiet"
+                          aria-label="Choose project folder"
+                          title="Choose project folder"
+                          aria-pressed={!!current}
+                          onClick={code}
+                        >
+                          <FolderOpen />
+                        </button>
+                        <button
+                          className="quiet"
+                          aria-label="Attach audit"
+                          title="Attach audit"
+                          onClick={newAudit}
+                        >
+                          <FlaskConical />
+                        </button>
+                      </>
+                    )}
+                    <button
+                      className="quiet"
+                      aria-label="Web search"
+                      title={
+                        generating || !isFortytwo ? 'Choose a Fortytwo model for Web search' : 'Web search'
+                      }
+                      aria-pressed={web && !generating}
+                      disabled={generating || imgnBusy || !isFortytwo}
+                      onClick={searchWeb}
+                    >
+                      <Globe2 />
+                      <span>Web</span>
+                    </button>
+                    {asking ? (
+                      <button type="button" className="quiet lcPicker" onClick={() => link('provider')}>
+                        Choose <ChevronDown />
+                      </button>
+                    ) : localKind ? (
+                      <button type="button" className="quiet lcPicker" onClick={() => link('models')}>
+                        <Cpu /> Local <ChevronDown />
+                      </button>
+                    ) : usingImgn ? (
+                      <button type="button" className="quiet imcRoute" onClick={() => link('models')}>
+                        <img src="/imgnai-mark.png" width="19" height="19" alt="" />
+                        {imgn.kind === 'image' ? 'Image' : imgn.kind === 'video' ? 'Video' : 'Chat'}{' '}
+                        <ChevronDown />
+                      </button>
+                    ) : isFortytwo ? (
+                      <button
+                        className="quiet effort"
+                        title="Reasoning effort"
+                        aria-label="Reasoning effort"
+                        onClick={() => link('effort')}
+                      >
+                        <SlidersHorizontal />
+                        <span>{mode[1]}</span>
+                        <ChevronDown />
+                      </button>
+                    ) : null}
+                    <button
+                      className="voiceLaunch quiet"
+                      title="Dictation and live voice (Alt+V)"
+                      aria-label="Voice"
+                      onClick={openVoice}
+                      disabled={pending || steering || loading}
+                    >
+                      <Mic />
+                    </button>
+                    {imgnBusy ? (
+                      <button className="sendChat" disabled aria-label="Waiting for imgnAI">
+                        <LoaderCircle />
+                      </button>
+                    ) : busy ? (
+                      <>
+                        {!last.team && last.auto?.stage !== 'checking' && (
+                          <button
+                            className="steerButton"
+                            title="Send a text instruction at the next model request"
+                            aria-label="Steer"
+                            disabled={
+                              steering ||
+                              pending ||
+                              !!localKind ||
+                              !!asking ||
+                              !!imgn.decision.imgn ||
+                              !prompt.trim()
+                            }
+                            onClick={steer}
+                          >
+                            {steering ? <LoaderCircle /> : <CornerDownLeft />}Steer
+                          </button>
+                        )}
+                        <button
+                          className="sendChat stopping"
+                          aria-label="Stop reply"
+                          onClick={() =>
+                            api('chat/' + id + '/stop', { turn: last.id }).catch((e) => error(e.message))
+                          }
+                        >
+                          <Square fill="currentColor" />
+                        </button>
+                      </>
+                    ) : (
+                      <button
+                        className="sendChat"
+                        aria-label={previewAction ? previewLabel + ' from message' : 'Send message'}
+                        title={
+                          previewAction
+                            ? previewLabel
+                            : asking
+                              ? 'Choose provider'
+                              : guided
+                                ? 'Prepare a brief with ' + defaultTitle
+                                : localKind
+                                  ? route?.draft
+                                    ? 'Prepare a local prompt'
+                                    : 'Review local generation'
+                                  : usingImgn
+                                    ? 'Review imgnAI request'
+                                    : 'Send message'
+                        }
+                        disabled={!prompt.trim() || pending || (!!previewAction && startingPreview)}
+                        onClick={send}
+                      >
+                        {pending || (previewAction && startingPreview) ? (
+                          <LoaderCircle />
+                        ) : previewAction ? (
+                          <MonitorPlay />
+                        ) : (
+                          <ArrowUp />
+                        )}
+                      </button>
+                    )}
+                  </div>
+                </div>
+                {!action && target && (
+                  <div className="lcNote">
+                    <span>
+                      {defaultTitle} prepares the brief ·{' '}
+                      {plannerId ? 'Review imgnAI credits' : providerName + ' chat usage'}
+                      {files.length ? ' · Includes your image' : ''} ·{' '}
+                      {target.via === 'local'
+                        ? localModels[target.kind].name +
+                          ' on PC' +
+                          (grants?.renders && !reviewOnly(prompt) && !plannerId ? ' · Auto-render' : '')
+                        : target.via === 'ask'
+                          ? 'Choose provider'
+                          : grants?.credits && !files.length && !plannerId && !reviewOnly(prompt)
+                            ? 'imgnAI · Auto up to ' + grants.credits + ' credits'
+                            : 'imgnAI review'}
+                    </span>
+                    {target.via === 'local' && (
+                      <button className="quiet" onClick={() => setBypass(prompt)}>
+                        Keep private <Cpu />
+                      </button>
+                    )}
+                  </div>
+                )}
+                {!action && localKind && (
+                  <div className="lcNote">
+                    <span>
+                      {route?.batch
+                        ? route.batch.length + ' images · Local review'
+                        : route?.draft
+                          ? 'Draft only · No GPU or cloud'
+                          : route?.source === 'draft'
+                            ? 'Saved draft · Review locally'
+                            : 'Text prompt only · Runs locally'}
+                    </span>
+                    <button className="quiet" onClick={() => openLibrary()}>
+                      Open library <ArrowUpRight />
+                    </button>
+                  </div>
+                )}
+                {!action && !guided && usingImgn && !imgnBusy && (
+                  <div className="imcChatNote">
+                    <small>
+                      imgnAI ·{' '}
+                      {project || audit || notes.length
+                        ? 'Project context excluded'
+                        : 'Review before spending credits'}
+                    </small>
+                    <button type="button" className="quiet" onClick={useFortytwo}>
+                      Use Fortytwo instead
+                    </button>
+                  </div>
+                )}
+                {empty && !generating && (
+                  <div className="starterRow">
+                    <button
+                      onClick={() => {
+                        write('Review this for usability and visual design. What should I change first?')
+                        picker.current?.click()
+                      }}
+                    >
+                      <ImagePlus />
+                      Review a file
+                    </button>
+                    <button onClick={code}>
+                      <Code2 />
+                      Work in code
+                    </button>
+                    {!project && !web && isFortytwo && (
+                      <button
+                        onClick={() => {
+                          if (!prompt.trim()) {
+                            warn('Write a prompt first, then choose Compare models.')
+                            focus()
+                          } else {
+                            warn('')
+                            link(ready ? 'compare' : 'setup')
+                          }
+                        }}
+                      >
+                        <Scale />
+                        Compare models
+                      </button>
+                    )}
+                    <button onClick={newAudit}>
+                      <ScanLine />
+                      Explore an audit
+                    </button>
+                  </div>
+                )}
+                {current && !generating && (
+                  <small className="sendNote">
+                    <button
+                      className="quiet"
+                      onClick={() => link('files')}
+                      title="Browse project files, images and notes"
+                      aria-label="Project files & notes"
+                    >
+                      Project map & notes{notes.length ? ' · ' + notes.length + ' selected' : ''}
+                    </button>
+                    <span> · </span>
+                    <button className="quiet" onClick={() => studio(true)}>
+                      Run checks
+                    </button>
+                    <span> · </span>
+                    <button
+                      className="quiet"
+                      disabled={startingPreview}
+                      title="Preview local static files in a split pane"
+                      onClick={() => launchPreview()}
+                    >
+                      {startingPreview ? 'Preparing…' : preview ? 'Refresh from disk' : 'Start preview'}
+                    </button>
+                    <span className="disclosure">
+                      {' '}
+                      · Eligible source goes to {providerName}.{' '}
+                      {grants?.edits === project
+                        ? 'Checked edits apply automatically.'
+                        : 'Apply after review.'}
+                    </span>
+                  </small>
+                )}
+                {files.length > 0 && !generating && (
+                  <small className="sendNote">
+                    Files go to {providerName} with this chat. PDFs send extracted text only.
+                  </small>
+                )}
+              </div>
+            </div>
+          </>
+        )}
+      </div>
+      {preview && (
+        <Preview
+          key={preview.id}
+          pinpoint={preview.pinpoint}
+          data={preview}
+          onClose={closePreview}
+          onAnnotate={annotate}
+          onControl={
+            preview.project ? (reveal) => openControl({ project: preview.project, reveal }) : undefined
+          }
+        />
+      )}
+      {library && (
+        <Suspense
+          fallback={
+            <div className="dropPanel">
+              <LoaderCircle /> Opening local library…
+            </div>
+          }
+        >
+          <LocalLibrary
+            jobId={library.jobId}
+            onClose={() => showLibrary(undefined)}
+            onChat={pending || steering || busy ? undefined : (key) => void openChat(key)}
+            onRoutine={routineFromJob}
+          />
+        </Suspense>
+      )}
+      {studioView && (
+        <ImgnDialog
+          settings={false}
+          initialGallery={studioView === 'gallery'}
+          close={() => setStudioView(undefined)}
+        />
+      )}
+      {control && (
+        <ControlDialog
+          request={control.request}
+          handsFree={control.handsFree}
+          targetKind={control.targetKind}
+          project={control.project}
+          prompt={localKind ? '' : prompt}
+          close={() => setControl(undefined)}
+          onAttach={attachControl}
+        />
+      )}
+      {drag && (
+        <div className="dropPanel">
+          <Paperclip />
+          Drop images, PDFs, code or text
+        </div>
+      )}
+
+      {panel && (
+        <Sheet
+          key={panel}
+          close={close}
+          locked={(panel === 'imgn' || panel === 'local') && pending}
+          title={
+            (
+              {
+                tools: 'Tools',
+                permissions: 'Permissions',
+                team: 'Agent team',
+                usage: 'Usage and limits',
+                voice: 'Voice',
+                files: 'Project files & notes',
+                compare: 'Compare models',
+                models: 'Choose a model',
+                provider: 'Choose a provider',
+                local: 'Review local generation',
+                imgn: 'Review imgnAI request',
+                search: 'Search chats',
+                folder: 'Work in a folder',
+                audit: 'Attach audit findings',
+                options: 'Conversation',
+                web: 'Search the web',
+                rename: 'Rename conversation',
+                remove: 'Delete conversation?',
+                effort: 'Reasoning effort',
+                setup: 'Welcome to LaserLab',
+                add: 'Connect a folder',
+              } as Record<string, string>
+            )[panel]
+          }
+        >
+          {panel === 'usage' && (
+            <Usage
+              imgn={imgn.settings}
+              includeBalance={balanceRequest}
+              settings={() => navigate('Settings')}
+            />
+          )}
+          {panel === 'permissions' && (
+            <PermissionSheet
+              mode={grants}
+              project={current}
+              cloud={!!imgn.enabled}
+              save={(next) => {
+                grant(next)
+                paidRender.current = undefined
+                close()
+              }}
+            />
+          )}
+          {panel === 'team' && (
+            <Team
+              prompt={teamPrompt}
+              initialSize={teamSize}
+              chat={chat}
+              model={model.id}
+              effort={effort}
+              open={(key) => {
+                drafts.current.delete(id)
+                write('')
+                close()
+                void openChat(key, false)
+                void loadList()
+              }}
+            />
+          )}
+          {panel === 'tools' && (
+            <ToolMenu
+              choose={(key) => {
+                close()
+                dispatchAction(key, '')
+              }}
+              insert={(s) => {
+                write((prev) => (prev.trim() ? prev + '\n' + s : s))
+                close()
+                focus()
+              }}
+            />
+          )}
+          {panel === 'voice' && (
+            <VoicePanel
+              onInsert={useTranscript}
+              blocked={liveBlocked}
+              model={defaultTitle}
+              project={current?.name}
+              send={liveSend}
+              last={last}
+              close={close}
+              stop={async (turn) => {
+                if (id && last?.id === turn && !last.end) await api('chat/' + id + '/stop', { turn })
+              }}
+            />
+          )}
+          {panel === 'compare' && (
+            <CompareChat
+              prompt={comparePrompt || prompt}
+              attachments={files}
+              effort={effort}
+              audit={audit}
+              open={(key) => {
+                drafts.current.delete('')
+                void openChat(key, false)
+              }}
+              started={loadList}
+            />
+          )}
+          {panel === 'provider' && plan && reviewing && (
+            <>
+              <button className="pickLine" onClick={() => reviewBrief(reviewing, 'local')}>
+                Review on this computer
+              </button>
+              <button className="pickLine" onClick={() => reviewBrief(reviewing, 'imgn')}>
+                Review imgnAI credits
+              </button>
+            </>
+          )}
+          {panel === 'provider' && asking && !plan && (
+            <>
+              <p>Choose where to make this {asking}. Review the prompt before starting.</p>
+              <button
+                className="pickLine"
+                disabled={!!files.length || !!imgn.reference}
+                onClick={() => {
+                  chooseOnce('local')
+                  if (guided) {
+                    popup('')
+                    warn('Local selected. Send to prepare the brief, or choose Keep private.')
+                  } else link('local')
+                }}
+              >
+                <Cpu />
+                <span>
+                  {localModels[asking].name}
+                  <small>
+                    {files.length || imgn.reference
+                      ? 'Remove the reference to use local generation.'
+                      : 'On your PC · No API credits'}
+                  </small>
+                </span>
+              </button>
+              <button
+                className="pickLine"
+                onClick={() => {
+                  chooseOnce('imgn')
+                  if (guided) {
+                    popup('')
+                    warn('imgnAI selected. Send to prepare the brief before reviewing credits.')
+                  } else link('imgn')
+                }}
+              >
+                <img width="22" height="22" src="/imgnai-mark.png" alt="" />
+                <span>
+                  imgnAI
+                  <small>
+                    {imgn.models.find((m) => m.kind === asking && m.id === imgn.settings?.defaults[asking])
+                      ?.name ?? 'Configure in Settings'}{' '}
+                    · API credits
+                  </small>
+                </span>
+              </button>
+            </>
+          )}
+          {panel === 'local' && reviewRoute?.batch && (
+            <ImageReview
+              key={reviewing?.id}
+              approvalId={reviewing?.id}
+              batch={reviewRoute.batch}
+              jobs={jobs}
+              pending={pending}
+              submit={sendImages}
+              library={() => openLibrary()}
+            />
+          )}
+          {panel === 'local' && reviewKind && !reviewRoute?.batch && (
+            <LocalReview
+              key={reviewing?.id ?? reviewKind}
+              approvalId={reviewing?.id}
+              planned={plan}
+              priorStills={priorStills}
+              suggestStill={!!reviewing && suggestPriorStill(reviewing.prompt)}
+              kind={reviewKind}
+              draftSong={
+                ready && !project && !audit && !notes.length && !files.length && !reviewItem
+                  ? writeSong
+                  : undefined
+              }
+              writer={model.name}
+              origin={reviewRoute?.source}
+              saved={reviewRoute?.saved}
+              requested={
+                (plan?.seconds === 15 ? undefined : plan?.seconds) ??
+                (reviewItem ? undefined : durationInText(prompt)) ??
+                reviewRoute?.saved?.seconds ??
+                durationInText(reviewPrompt) ??
+                prefs.seconds
+              }
+              prompt={reviewPrompt}
+              pending={pending}
+              submit={sendLocal}
+              library={() => openLibrary()}
+            />
+          )}
+          {panel === 'imgn' &&
+            (imgn.enabled && reviewModel && imgn.settings && !reviewWarning ? (
+              <ImgnReview
+                autoCredits={creditGrant}
+                consumeGrant={() => setCreditGrant(undefined)}
+                settings={imgn.settings}
+                models={imgn.models}
+                model={reviewModel}
+                plan={plan}
+                approvalId={reviewing && cloudApprovalId(reviewing.id)}
+                prompt={
+                  plan?.brief ?? (writingPlan ? directorMessage(prompt.trim(), writingPlan) : imgn.prompt)
+                }
+                reference={plan ? planReference : writingPlan ? undefined : imgn.reference}
+                history={imgnHistory(chat)}
+                submit={sendImgn}
+                busy={pending}
+                change={(next) => {
+                  setError('')
+                  if (plan || writingPlan) setCloudModel(next)
+                  else imgn.choose(next)
+                }}
+              />
+            ) : (
+              <>
+                <p role="alert">
+                  {imgn.problem || reviewWarning || 'imgnAI is disabled. Check Settings to enable it.'}
+                </p>
+                {(!imgn.enabled || !imgn.settings?.configured) && (
+                  <button onClick={() => navigate('Settings')}>Open settings</button>
+                )}
+                {imgn.problem && <button onClick={imgn.retry}>Retry catalog</button>}
+                <button onClick={useFortytwo}>Use Fortytwo instead</button>
+              </>
+            ))}
+          {panel === 'models' && (
+            <>
+              <div className="imcFortytwo">
+                <button
+                  type="button"
+                  className="pickLine"
+                  aria-label="Manage providers"
+                  onClick={showProviders}
+                >
+                  <Settings2 />
+                  <span>
+                    Manage providers
+                    <small>
+                      {state.localOnly ? 'Local-only mode' : 'Connect a model or change privacy settings'}
+                    </small>
+                  </span>
+                </button>
+                {choices.length > 0 && <p>Chat models · prices per million tokens</p>}
+                {choices.map((c) => (
+                  <button
+                    className="pickLine"
+                    key={c.id}
+                    onClick={() => {
+                      if (explicitLocal && !isLocalChat(c.id)) {
+                        setError(
+                          'This draft requests local generation. Remove that instruction before selecting an online model.',
+                        )
+                        return
+                      }
+                      choose(c)
+                      if (chatProvider(c.id) !== 'Fortytwo') online(false)
+                      localStorage.setItem('laserlab.model', c.id)
+                      useFortytwo()
+                    }}
+                  >
+                    <span>
+                      {c.name}
+                      <small>
+                        {isLocalChat(c.id)
+                          ? 'On this PC · text only'
+                          : c.id === 'codex/chatgpt'
+                            ? 'Signed-in plan · text only'
+                            : chatProvider(c.id) + ' · $' + c.input + ' input · $' + c.output + ' output'}
+                      </small>
+                    </span>
+                    {!generating && model.id === c.id && <Check />}
+                  </button>
+                ))}
+                <small>
+                  The selected provider receives eligible chat context and attachments. Local chat turns stay
+                  off hosted models.
+                </small>
+                <LocalModels active={localKind} choose={chooseLocal} />
+                {imgn.enabled && imgn.problem && (
+                  <>
+                    <small className="amber" role="alert">
+                      {imgn.problem}
+                    </small>
+                    <button onClick={imgn.retry}>Retry imgnAI catalog</button>
+                  </>
+                )}
+              </div>
+              {imgn.enabled && (
+                <ImgnModels
+                  models={imgn.models}
+                  chosen={localKind ? undefined : imgn.model}
+                  choose={chooseImgn}
+                />
+              )}
+            </>
+          )}
+          {panel === 'effort' && (
+            <>
+              {modes.map(([id, name, why]) => (
+                <button
+                  key={id}
+                  className="pickLine"
+                  onClick={() => {
+                    reason(id)
+                    close()
+                    focus()
+                  }}
+                >
+                  <span>
+                    {name}
+                    <small>{why}</small>
+                  </span>
+                  {effort === id && <Check />}
+                </button>
+              ))}
+              <small>Reasoning counts toward output cost. Maximum uses xhigh.</small>
+            </>
+          )}
+          {panel === 'search' && (
+            <>
+              <input
+                autoFocus
+                placeholder="Find a conversation by title"
+                aria-label="Search titles"
+                value={query}
+                onChange={(e) => filter(e.target.value)}
+              />
+              <div className="choiceList">
+                {history(list.filter((t) => t.title.toLowerCase().includes(query.toLowerCase())))}
+              </div>
+            </>
+          )}
+          {panel === 'options' && chat && (
+            <>
+              <small>
+                {chat.turns.length} turns · ${chat.turns.reduce((acc, t) => acc + t.usage.cost, 0).toFixed(6)}{' '}
+                estimated · Saved on this computer
+              </small>
+              <button disabled={busy} onClick={() => link('rename')}>
+                <Pencil />
+                Rename
+              </button>
+              <button onClick={exportChat}>
+                <Download />
+                Export Markdown
+              </button>
+              <button disabled={busy} className="red" onClick={() => link('remove')}>
+                <Trash2 />
+                Delete chat
+              </button>
+            </>
+          )}
+          {panel === 'rename' && (
+            <form
+              onSubmit={(e) => {
+                e.preventDefault()
+                const title = String(new FormData(e.currentTarget).get('title')).trim()
+                if (title) void manage(title)
+              }}
+            >
+              <input
+                autoFocus
+                aria-label="Title"
+                name="title"
+                required
+                maxLength={100}
+                defaultValue={chat?.title}
+              />
+              <button className="primary">Save</button>
+            </form>
+          )}
+          {panel === 'remove' && (
+            <>
+              <p>
+                This removes your local transcript, attachments and undo history. Applied edits and usage
+                totals stay in place.
+              </p>
+              <button className="red" onClick={() => manage()}>
+                Delete permanently
+              </button>
+            </>
+          )}
+          {panel === 'web' &&
+            (webBlocked ? (
+              <>
+                <p>
+                  Use a text-only chat for web research. This keeps project evidence and uploads out of search
+                  queries.
+                </p>
+                <button onClick={fresh}>New chat</button>
+              </>
+            ) : (
+              <>
+                <p>
+                  For this reply, the model can send up to four search queries to an external provider. Leave
+                  out private information. Search requires a supported Fortytwo model and key.
+                </p>
+                <small>
+                  Up to $0.032 extra at list rates. Queries leave Fortytwo’s zero-retention scope.
+                </small>
+                {webRequest && webRequest === prompt ? (
+                  <>
+                    <div className="comparePrompt">{webRequest}</div>
+                    <button className="primary" disabled={disabled} onClick={() => askModel(undefined, true)}>
+                      Search with {model.name}
+                    </button>
+                  </>
+                ) : (
+                  <button
+                    className="primary"
+                    onClick={() => {
+                      online(true)
+                      close()
+                      focus()
+                    }}
+                  >
+                    Enable for this reply
+                  </button>
+                )}
+              </>
+            ))}
+          {panel === 'folder' && (
+            <>
+              {previewAction ? (
+                <p>
+                  Choose a folder with an index.html file. Your message stays here while you choose. No model
+                  request has been sent.
+                </p>
+              ) : (
+                <p>
+                  Let the model read eligible source and propose a diff. In-memory checks run before you
+                  decide what to apply.
+                </p>
+              )}
+              {previous ? (
+                <button onClick={fresh}>Start a new chat to change folders</button>
+              ) : (
+                <button onClick={() => link('add')}>
+                  <Plus />
+                  Connect a folder
+                </button>
+              )}
+              {repos.length > 4 && (
+                <input
+                  placeholder="Filter projects"
+                  aria-label="Filter projects"
+                  value={query}
+                  onChange={(e) => filter(e.target.value)}
+                />
+              )}
+              <div className="choiceList">
+                {repos
+                  .filter(
+                    (p) =>
+                      (!previous || previous === p.id) && p.name.toLowerCase().includes(query.toLowerCase()),
+                  )
+                  .map((p) => (
+                    <button className="pickLine" key={p.id} onClick={() => selectFolder(p.id)}>
+                      <FolderOpen />
+                      <span>
+                        {p.name}
+                        <small>{p.target}</small>
+                      </span>
+                      {p.id === project && <Check />}
+                    </button>
+                  ))}
+              </div>
+              {project && <button onClick={() => selectFolder('')}>Detach folder</button>}
+            </>
+          )}
+          {panel === 'files' && current && (
+            <ProjectFiles
+              key={project}
+              project={current.id}
+              memory={memory}
+              switchTo={async (copy) => {
+                await openChat('')
+                refresh()
+                selectFolder(copy)
+              }}
+              image={(a) => {
+                if (files.length >= 8) {
+                  warn('Eight files per message.')
+                  close()
+                  return
+                }
+                setFiles([...files, a])
+                close()
+              }}
+              prompt={(s) => {
+                write((text) => (text.trim() ? text.trimEnd() + '\n' + s : s))
+                close()
+                focus()
+              }}
+            />
+          )}
+          {panel === 'add' && (
+            <form
+              onSubmit={async (e) => {
+                e.preventDefault()
+                const form = new FormData(e.currentTarget),
+                  target = String(form.get('target')).trim().replace(/^"|"$/g, '')
+                try {
+                  const id =
+                    repos.find((p) => p.target === target)?.id ??
+                    (
+                      await api('project', {
+                        name: target.split(/[\\/]/).filter(Boolean).at(-1)?.slice(0, 80),
+                        kind: 'repository',
+                        environment: 'Repository',
+                        adapter: 'web',
+                        target,
+                        goals: '',
+                        authorized: true,
+                        allowEmpty: true,
+                      })
+                    ).id
+                  refresh()
+                  selectFolder(id)
+                } catch (e) {
+                  setError((e as Error).message)
+                }
+              }}
+            >
+              <label>
+                Local repository path
+                <input name="target" required autoFocus placeholder="D:\projects\my-app" />
+              </label>
+              <small>
+                Copy the full path from your file manager. Choose a source folder or an empty directory for a
+                new project.
+              </small>
+              <label className="chatPermission">
+                <input type="checkbox" required />I have permission to share selected source with{' '}
+                {providerName}.
+              </label>
+              <button className="primary">Connect folder</button>
+            </form>
+          )}
+          {panel === 'audit' && (
+            <>
+              <p>
+                Include measured findings and checks from a finished audit. Screenshots and source files stay
+                out of the summary.
+              </p>
+              <button onClick={() => navigate('New task')}>
+                <Plus />
+                New audit
+              </button>
+              <input
+                placeholder="Filter audits"
+                aria-label="Filter audits"
+                value={query}
+                onChange={(e) => filter(e.target.value)}
+              />
+              <div className="choiceList">
+                {state.history
+                  .filter(
+                    (r) =>
+                      r.end &&
+                      !r.plan.rollup &&
+                      (r.project.name + uid(r.id)).toLowerCase().includes(query.toLowerCase()),
+                  )
+                  .map((r) => (
+                    <button
+                      key={r.id}
+                      className="pickLine"
+                      onClick={() => {
+                        attachRun(r.id)
+                        online(false)
+                        if (!prompt)
+                          write(
+                            'What are the most important findings in this audit and how should I verify them?',
+                          )
+                        close()
+                        focus()
+                      }}
+                    >
+                      <ScanLine />
+                      <span>
+                        {r.project.name}
+                        <small>
+                          {date(r.start)} · {r.issues} findings · {uid(r.id)}
+                        </small>
+                      </span>
+                    </button>
+                  ))}
+              </div>
+            </>
+          )}
+          {panel === 'setup' && (
+            <>
+              <p>Connect a hosted account, run a local model, or try the browser checks without a key.</p>
+              <button onClick={showProviders}>Manage providers</button>
+              <a className="link" href="https://platform.fortytwo.network" target="_blank" rel="noreferrer">
+                Get a Fortytwo API key <ArrowUpRight />
+              </a>
+              <p>
+                On Windows, run <b>Set LaserLab Key.cmd</b> and restart LaserLab. On other systems set{' '}
+                <code>FORTYTWO_API_KEY</code> before starting. Keep your key out of chat.
+              </p>
+              <small>
+                {workspaceFunds(state)} ·{' '}
+                {state.settings.perRun === 0
+                  ? 'Your per-turn limit is $0. Raise it in Settings to allow a model request.'
+                  : 'Start with a $1 limit for model calls.'}{' '}
+                Local checks are free.
+              </small>
+              {state.ready && state.settings.budget === 0 && (
+                <button
+                  className="primary"
+                  onClick={async () => {
+                    try {
+                      await api('settings', { ...state.settings, budget: 1 })
+                      refresh()
+                      close()
+                      focus()
+                    } catch (e) {
+                      setError((e as Error).message)
+                    }
+                  }}
+                >
+                  Set $1 workspace limit
+                </button>
+              )}
+              <button onClick={() => navigate('Settings')}>Open spending settings</button>
+              <button
+                onClick={async () => {
+                  try {
+                    const demo = await api('sample', {})
+                    saveDraft()
+                    select(demo.project, demo.id, 'Live lab')
+                  } catch (e) {
+                    setError((e as Error).message)
+                  }
+                }}
+              >
+                <FlaskConical />
+                Try a local sample audit
+              </button>
+            </>
+          )}
+          {formError && (
+            <small role="alert" className="red">
+              {formError}
+            </small>
+          )}
+        </Sheet>
+      )}
+      {providers && <Providers close={() => manageProviders(false)} refresh={refresh} />}
+    </div>
+  )
+}

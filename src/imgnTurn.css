@@ -1,0 +1,405 @@
+.imgnTurn {
+  container-type: inline-size;
+  position: relative;
+  border: 1px solid #493449;
+  border-radius: 19px;
+  overflow: hidden;
+  background:
+    radial-gradient(ellipse 340px 170px at 8% -50px, #f472b727, transparent),
+    linear-gradient(152deg, #16151f, #10141d 65%);
+  box-shadow:
+    inset 0 1px #ffffff09,
+    0 14px 36px #01050b42;
+  margin: 12px 0;
+}
+.igTurnHead,
+.igMediaTools,
+.igCharged {
+  display: flex;
+  align-items: center;
+}
+.igTurnHead {
+  gap: 10px;
+  padding: 13px 16px;
+  font-size: 12px;
+  color: #c3b8ca;
+  line-height: 1.35;
+  flex-wrap: wrap;
+}
+.igTurnHead img {
+  border-radius: 50%;
+  box-shadow:
+    0 0 0 1px #f472b766,
+    0 0 22px #f472b721;
+}
+.igTurnHead strong {
+  color: #fff3fa;
+  font-size: 14px;
+  font-weight: 570;
+  min-width: 0;
+}
+.igTurnHead .igCharged {
+  margin-left: auto;
+  color: #ffb3d7;
+  gap: 6px;
+  font-variant-numeric: tabular-nums;
+}
+.igCharged svg.lucide {
+  width: 14px;
+  height: 14px;
+}
+.igTurnFrame {
+  position: relative;
+  display: grid;
+  place-items: center;
+  isolation: isolate;
+  min-width: 0;
+  overflow: hidden;
+  background: radial-gradient(ellipse at center, #231c27, #0b0c12 85%);
+}
+.igTurnFrame > img,
+.igTurnFrame > video {
+  display: block;
+  width: 100%;
+  height: auto;
+  max-height: min(61dvh, 640px);
+  object-fit: contain;
+  margin: 0;
+}
+.igTurnFrame > img {
+  cursor: zoom-in;
+}
+.igTurnFrame > video {
+  background: #06080d;
+}
+.igMediaLoading {
+  min-height: clamp(130px, 32cqw, 240px);
+  background: linear-gradient(108deg, #141522 12%, #2c2134 48%, #171727 80%);
+  background-size: 240% 100%;
+}
+.igMediaLoading > img {
+  opacity: 0;
+}
+.igMediaTools {
+  padding: 10px 13px;
+  gap: 7px;
+  border-top: 1px solid #ffffff0a;
+  flex-wrap: wrap;
+}
+.igMediaTools small {
+  color: #adadc3;
+  padding-inline: 5px;
+  font: 11px/1.5 var(--mono);
+}
+.igMediaTools a:first-of-type {
+  margin-left: auto;
+}
+.igMediaTools a,
+.igMediaTools button,
+.igMissing button {
+  display: inline-flex;
+  justify-content: center;
+  align-items: center;
+  gap: 7px;
+  font-size: 12px;
+  padding: 7px 10px;
+  color: #d8d8e9;
+  border: 1px solid transparent;
+  border-radius: 10px;
+  background: transparent;
+  min-height: 35px;
+  min-width: 35px;
+}
+.igMediaTools a:hover,
+.igMediaTools button:not(:disabled):hover {
+  background: #ffffff0d;
+  color: white;
+  text-decoration: none;
+}
+.igMediaTools svg.lucide {
+  width: 16px;
+  height: 16px;
+}
+.studio .igMediaTools button.igRework,
+.igMissing button {
+  border-color: #814564;
+  background: linear-gradient(155deg, #492639, #311e32);
+  color: #ffc4e4;
+  padding-inline: 13px;
+}
+.studio .igMediaTools button.igRework:not(:disabled):hover,
+.igMissing button:not(:disabled):hover {
+  background: #5d2e49;
+  border-color: #d0679d;
+  color: #fff0f7;
+}
+.studio .igTurnFrame button.igExpand {
+  position: absolute;
+  top: 11px;
+  right: 11px;
+  width: 38px;
+  height: 38px;
+  padding: 0;
+  color: #f8f8ff;
+  border: 1px solid #ffffff38;
+  background: #070917ba;
+  border-radius: 11px;
+  backdrop-filter: blur(16px);
+  box-shadow: 0 2px 15px #0003;
+}
+.studio .igTurnFrame button.igExpand:hover {
+  background: #181729ed;
+  border-color: #ffffff76;
+}
+.igExpand span {
+  display: flex;
+}
+.igTurnText,
+.igTurnNote {
+  padding: 12px 17px 17px;
+}
+.imgnTurn .igTurnText .markdown > :last-child {
+  margin-bottom: 0;
+}
+.igTurnNote {
+  line-height: 1.6;
+}
+.igMaking,
+.igMissing {
+  display: grid;
+  align-content: center;
+  justify-items: center;
+  gap: 8px;
+  text-align: center;
+  padding: 24px;
+  min-height: 190px;
+  font-size: 14px;
+  color: #f4e7f1;
+  position: relative;
+}
+.igMaking {
+  min-height: clamp(165px, 33cqw, 240px);
+  background:
+    radial-gradient(circle, #b669a530 1px, transparent 1px) 50% 50%/17px 17px,
+    radial-gradient(ellipse at 50% 20%, #4f2748, #161423 48%, #0e101b 80%);
+  isolation: isolate;
+  overflow: hidden;
+}
+.igMaking small,
+.igMissing small {
+  font-size: 12px;
+  line-height: 1.5;
+  color: #cebfd4;
+}
+.igMissing small {
+  max-width: 335px;
+}
+.igMissing > svg.lucide {
+  width: 25px;
+  height: 25px;
+  color: #f1a4cf;
+}
+.igMissing button {
+  margin-top: 8px;
+}
+.igPulse {
+  position: relative;
+  display: grid;
+  place-items: center;
+  border-radius: 14px;
+  height: 50px;
+  width: 50px;
+  margin-bottom: 10px;
+  background: linear-gradient(158deg, #62395b, #29253b);
+  box-shadow:
+    inset 0 1px 0 #ffd3ec91,
+    0 7px 27px #0004,
+    0 0 29px #f472b733;
+}
+.igPulse svg.lucide {
+  width: 24px;
+  height: 24px;
+  color: #ffd5ed;
+}
+.igPulse span {
+  position: absolute;
+  z-index: -1;
+  inset: -5px;
+  transform: rotate(-15deg);
+  border: 1px solid #f171b2af;
+  border-radius: 18px;
+}
+.igPulse span + span {
+  transform: rotate(15deg);
+  border-color: #9c8effbd;
+}
+.igProgress {
+  margin-top: 10px;
+  width: min(190px, 90%);
+  height: 3px;
+  border-radius: 4px;
+  overflow: hidden;
+  background: #453348;
+}
+.igProgress::before {
+  content: '';
+  display: block;
+  height: 100%;
+  background: linear-gradient(90deg, transparent, #f472b7, #ffdaf0, #b592ff, transparent);
+}
+dialog.igViewer[open] {
+  position: fixed;
+  inset: 0;
+  width: 100vw;
+  height: 100dvh;
+  max-width: none;
+  max-height: none;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: #04040af7;
+  color: white;
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+  justify-items: center;
+  align-items: center;
+  overflow: hidden;
+  overscroll-behavior: contain;
+}
+.igViewer .igMediaTools {
+  width: 100%;
+  padding: max(10px, env(safe-area-inset-top)) max(12px, env(safe-area-inset-right)) 10px
+    max(14px, env(safe-area-inset-left));
+  border-bottom: 1px solid #ffffff17;
+  background: #13111ae8;
+}
+.igViewer > img,
+.igViewer > video {
+  min-width: 0;
+  min-height: 0;
+  max-width: 100%;
+  max-height: 100%;
+  object-fit: contain;
+  padding-bottom: env(safe-area-inset-bottom);
+}
+.igViewer > video {
+  width: 100%;
+  height: 100%;
+}
+.igViewer .igMediaTools button {
+  margin-left: 6px;
+  background: #ffffff10;
+}
+.igViewer .igMediaTools > img {
+  height: auto;
+}
+:is(.igViewer, .imgnTurn) :is(a, button):focus-visible {
+  outline: 2px solid #ff93d2;
+  outline-offset: 1px;
+}
+@container (width <530px) {
+  .igMediaTools a span {
+    display: none;
+  }
+  .igMediaTools {
+    gap: 4px;
+    padding: 8px 10px;
+  }
+  .igMediaTools a {
+    width: 40px;
+  }
+  .igTurnHead {
+    padding: 12px;
+    gap: 7px;
+  }
+  .igTurnHead strong {
+    flex: 1;
+  }
+  .igTurnHead > span:not(.igCharged) {
+    display: none;
+  }
+}
+@container (width <390px) {
+  .igMediaTools small {
+    display: none;
+  }
+}
+@media (max-width: 640px) {
+  .igViewer .igMediaTools a span,
+  .igViewer .igMediaTools small {
+    display: none;
+  }
+  .igViewer .igMediaTools {
+    gap: 4px;
+  }
+  .igTurnFrame > img,
+  .igTurnFrame > video {
+    max-height: 53dvh;
+  }
+  .igMediaTools :is(a, button) {
+    min-width: 42px;
+    min-height: 42px;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .igMaking::before {
+    position: absolute;
+    content: '';
+    inset: 0;
+    background: linear-gradient(107deg, transparent 35%, #e899c714 53%, transparent 67%);
+    animation: igScan 3.6s ease-in-out infinite;
+    z-index: -1;
+  }
+  .igProgress::before {
+    animation: igScan 2s ease-in-out infinite;
+  }
+  .igPulse span {
+    animation: igPulseCards 3.1s ease-in-out infinite alternate;
+  }
+  .igPulse span + span {
+    animation-direction: alternate-reverse;
+  }
+  .igMediaLoading {
+    animation: igLoading 1.6s ease infinite alternate;
+  }
+  .igTurnFrame:not(.igMediaLoading) > img,
+  .igViewer[open] {
+    animation: igAppear 0.32s ease-out;
+  }
+  .igMediaTools a {
+    transition:
+      background 0.2s,
+      color 0.2s;
+  }
+  @keyframes igScan {
+    from {
+      transform: translateX(-105%);
+    }
+    to {
+      transform: translateX(105%);
+    }
+  }
+  @keyframes igLoading {
+    from {
+      background-position: 0 0;
+    }
+    to {
+      background-position: 100% 0;
+    }
+  }
+  @keyframes igPulseCards {
+    from {
+      transform: rotate(-14deg) scale(0.98);
+    }
+    to {
+      transform: rotate(12deg) scale(1.04);
+    }
+  }
+  @keyframes igAppear {
+    from {
+      opacity: 0.1;
+      transform: scale(0.987);
+    }
+  }
+}

@@ -1,0 +1,42 @@
+.workbench .checkModes {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.workbench .checkModes button {
+  flex: 1 1 190px;
+  min-height: 44px;
+}
+.workbench .hostWarning {
+  padding: 14px;
+  border: 1px solid #765234;
+  border-radius: 12px;
+  background: #302219;
+  color: #f4cfaa;
+  font-size: 13px;
+  line-height: 1.6;
+}
+.workbench .hostWarning strong {
+  color: #ffe0b8;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 3px;
+  font-size: 14px;
+}
+.workbench .hostSelect {
+  align-items: flex-end;
+}
+.workbench .hostSelect button {
+  min-height: 43px;
+}
+.workbench .hostTrust {
+  overflow-wrap: anywhere;
+}
+.workbench .hostLog {
+  max-height: min(420px, 42dvh);
+  color: #cbe0d8;
+}
+#root .workbench .studioCard summary:has(> svg)::after {
+  content: none;
+}

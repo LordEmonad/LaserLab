@@ -1,0 +1,162 @@
+import assert from 'node:assert/strict'
+import { execFileSync } from 'node:child_process'
+import {
+  existsSync,
+  linkSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  readdirSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs'
+import { tmpdir } from 'node:os'
+import { basename, dirname, join, relative, resolve } from 'node:path'
+import { test, type TestContext } from 'node:test'
+
+function disposable(t: TestContext) {
+  // The project may be on removable media without hard-link support.
+  const base = resolve(tmpdir())
+  mkdirSync(base, { recursive: true })
+  const root = mkdtempSync(join(base, 'export-check-'))
+  t.after(() => {
+    assert.equal(dirname(root), base)
+    assert.match(basename(root), /^export-check-[a-z0-9]{6}$/i)
+    rmSync(root, { recursive: true, force: true })
+  })
+  return root
+}
+
+test('launcher detects a missing direct dependency, incomplete bundle or stale cache file', async (t) => {
+  const moduleName = '../tools/build-inputs.mjs'
+  const { bundlePresent, dependenciesPresent } = await import(moduleName)
+  const root = disposable(t)
+  const deps = { tsx: '1', zod: '1' }
+  mkdirSync(join(root, 'tsx/dist'), { recursive: true })
+  writeFileSync(join(root, 'tsx/package.json'), '{}')
+  writeFileSync(join(root, 'tsx/dist/cli.mjs'), '')
+  assert.equal(dependenciesPresent(deps, root), false)
+  mkdirSync(join(root, 'zod'))
+  writeFileSync(join(root, 'zod/package.json'), '{}')
+  assert.equal(dependenciesPresent(deps, root), true)
+
+  const manifest = JSON.stringify({ 'index.html': 2, 'assets/chat.js': 3 })
+  writeFileSync(join(root, 'index.html'), 'OK')
+  assert.equal(bundlePresent(manifest, root), false)
+  mkdirSync(join(root, 'assets'))
+  writeFileSync(join(root, 'assets/chat.js'), 'OK')
+  assert.equal(bundlePresent(manifest, root), false)
+  writeFileSync(join(root, 'assets/chat.js'), 'OK!')
+  writeFileSync(join(root, 'assets/previous.js'), 'Older tab')
+  assert.equal(bundlePresent(manifest, root), true)
+  for (const invalid of ['', '{', '{}', '{"index.html":2,"../old.js":3}'])
+    assert.equal(bundlePresent(invalid, root), false)
+})
+
+test('source exports are self-contained, private and never overwrite existing work', (t) => {
+  const root = disposable(t)
+  function stage(cwd: string, destination: string) {
+    execFileSync(process.execPath, ['release.mjs', destination], { cwd, stdio: 'pipe', windowsHide: true })
+  }
+  const first = join(root, 'first')
+  const second = join(root, 'second')
+  stage(process.cwd(), first)
+  const files = (directory: string) =>
+    readdirSync(directory, { recursive: true, withFileTypes: true })
+      .filter((entry) => entry.isFile())
+      .map((entry) => relative(directory, join(entry.parentPath, entry.name)).replaceAll('\\', '/'))
+      .sort()
+  const shipped = files(first)
+  // A checkout without a workspace must be able to re-export. A concurrent
+  // test's checkout or extra files beside a demo must never be included.
+  mkdirSync(join(first, 'tests/fixtures/localqa-demo/.git'), { recursive: true })
+  writeFileSync(join(first, 'tests/fixtures/localqa-demo/.git/config'), 'private')
+  writeFileSync(join(first, 'tests/fixtures/localqa-demo/index.html'), 'private')
+  writeFileSync(join(first, 'tests/fixtures/game/temporary.js'), 'private')
+  for (const name of [
+    'server/localNotes.ts',
+    'src/scratch.tsx',
+    'tests/private.test.ts',
+    'public/private.png',
+    '.env',
+  ]) {
+    writeFileSync(join(first, name), 'private')
+  }
+  stage(first, second)
+  assert.deepEqual(files(second), shipped)
+  for (const name of [
+    ...readdirSync('.').filter((file) => file.endsWith('.ts') || file.endsWith('.cmd')),
+    ...readdirSync('public').map((file) => 'public/' + file),
+    'README.md',
+    'CONTRIBUTING.md',
+    'docs/phone.png',
+    'docs/signal.jpg',
+    'docs/signal.mp4',
+    'docs/Providers.md',
+    'src/Providers.tsx',
+    'chatRouting.ts',
+    '.github/workflows/ci.yml',
+    'server/ecosystemMap.ts',
+    'phone.mjs',
+    'phone-preview.mjs',
+    'tools/build-ui.mjs',
+    'server/previewCapture.js',
+    'server/transcribe.py',
+    'server/neuralVoice.py',
+    'docs/NeuralVoice.md',
+    'server/localh3/musicComfy.py',
+    'server/windowsUse.ps1',
+    'tests/testWorkspace.ts',
+    'tests/fixtures/inline-player.mp4',
+    'tests/fixtures/orbit-before/index.html',
+    'tests/fixtures/orbit-after/index.html',
+  ]) {
+    assert.ok(shipped.includes(name), 'Missing ' + name)
+  }
+  const manifest = JSON.parse(readFileSync(join(first, 'tools/release-files.json'), 'utf8'))
+  assert.equal(manifest.layout, 'public')
+  assert.deepEqual(shipped, manifest.files)
+  assert.match(readFileSync(join(first, 'server/ecosystemMap.ts'), 'utf8'), /Bundled examples/)
+  assert.match(readFileSync(join(first, 'README.md'), 'utf8'), /Try a replay/)
+  assert.match(readFileSync(join(first, 'h3Prompt.ts'), 'utf8'), /Sol wears a saffron flight jacket/)
+  assert.match(readFileSync(join(first, 'server/ecosystemLinks.ts'), 'utf8'), /example\.invalid/)
+  assert.ok(!shipped.some((name) => name.startsWith('tools/public-files/')))
+  for (const name of shipped) {
+    assert.ok(readFileSync(join(second, name)).equals(readFileSync(join(first, name))), 'Changed ' + name)
+    assert.doesNotMatch(name, /voiceSamples|public-files|Trailer|\.mp3$|\.wav$/)
+    assert.doesNotMatch(name, /(^|\/)(?:\.data|\.env|dist|node_modules|access\.txt)|\.(?:dpapi|sqlite|log)/)
+    if (!name.endsWith('.md')) continue
+    const text = readFileSync(join(second, name), 'utf8')
+    for (const [, link] of text.matchAll(/\]\(([^)]+)\)/g)) {
+      if (/^(?:https?:|#)/.test(link)) continue
+      const target = join(dirname(name), link.split('#')[0]).replaceAll('\\', '/')
+      assert.ok(shipped.includes(target), 'Missing link from ' + name + ' to ' + target)
+    }
+  }
+
+  const blocked = join(root, 'blocked')
+  function rejected(reason: RegExp) {
+    assert.throws(() => stage(second, blocked), reason)
+    assert.equal(existsSync(blocked), false)
+  }
+  const readme = join(second, 'README.md')
+  const original = readFileSync(readme)
+  const canary = 'private' + 'x'.repeat(36)
+  writeFileSync(readme, 'FORTYTWO_API_KEY=' + canary)
+  rejected(/private content in README.md/)
+  assert.throws(
+    () => stage(second, blocked),
+    (err: Error) => !err.message.includes(canary),
+  )
+  writeFileSync(readme, original)
+  const icon = join(second, 'public/icon-192.png')
+  const bytes = readFileSync(icon)
+  writeFileSync(icon, 'changed')
+  rejected(/Review changed asset/)
+  writeFileSync(icon, bytes)
+  linkSync(readme, join(root, 'link'))
+  rejected(/Linked or invalid source/)
+  writeFileSync(join(first, 'README.md'), 'Keep this edit')
+  assert.throws(() => stage(process.cwd(), first), /Choose a new destination/)
+  assert.equal(readFileSync(join(first, 'README.md'), 'utf8'), 'Keep this edit')
+})

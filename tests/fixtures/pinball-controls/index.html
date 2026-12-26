@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="en">
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Demo Pinball</title>
+  <body>
+    <main>
+      <h1>Pinball input test fixture</h1>
+      <button data-a="play">Play</button>
+      <div class="ctl" hidden>
+        <button class="pull">Plunger</button>
+        <button class="half l">Left</button>
+        <button class="half r">Right</button>
+      </div>
+    </main>
+    <script>
+      // Synthetic control states for browser tests only.
+      const ball = { id: 1, x: 0, y: 0 }
+      const state = {
+        phase: 'title',
+        pull: 0,
+        flippers: [
+          { side: 'L', pressed: false },
+          { side: 'R', pressed: false },
+        ],
+      }
+      window.__pb = { state: () => state, balls: () => (state.phase === 'play' ? [ball] : []) }
+      document.querySelector('[data-a="play"]').onclick = () => {
+        state.phase = 'play'
+        document.querySelector('.ctl').hidden = false
+      }
+      const launcher = document.querySelector('.pull')
+      launcher.onpointerdown = () => (state.pull = 0.9)
+      launcher.onpointerup = () => {
+        if (state.pull) ball.y += 150
+        state.pull = 0
+      }
+      document.querySelectorAll('.half').forEach((el, i) => {
+        el.onpointerdown = () => (state.flippers[i].pressed = true)
+        el.onpointerup = () => (state.flippers[i].pressed = false)
+      })
+      for (let i = 0; i < 80; i++) fetch('/sound/' + i)
+    </script>
+  </body>
+</html>

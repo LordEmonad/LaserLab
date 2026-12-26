@@ -1,0 +1,468 @@
+/* Rendered in a portal so both Settings and the model menu share one dialog. */
+dialog.providerSheet {
+  --pv-line: #273445;
+  --pv-wash: #131c28;
+  --pv-muted: #a6b5c9;
+  --pv-gutter: 22px;
+  width: min(600px, calc(100vw - 32px));
+  max-height: min(920px, calc(var(--ll-height, 100dvh) - 48px));
+  color: #edf4ff;
+  background: #0d131d;
+  border: 1px solid #344154;
+  border-radius: 22px;
+  box-shadow:
+    0 24px 88px #02060c9e,
+    0 0 0 1px #0005;
+  padding: 0;
+  overflow: hidden;
+  color-scheme: dark;
+  overscroll-behavior: contain;
+}
+.providerSheet[open] {
+  display: flex;
+  flex-direction: column;
+}
+.providerSheet::backdrop {
+  background: #02060dc4;
+  backdrop-filter: blur(8px);
+}
+.providerSheet > header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 10px 12px 10px var(--pv-gutter);
+  flex: none;
+  border-bottom: 1px solid var(--pv-line);
+  background: linear-gradient(135deg, #19263a, #111a28);
+}
+.providerSheet h2 {
+  font-size: 19px;
+  font-weight: 610;
+  letter-spacing: -0.035em;
+}
+.providerSheet button,
+.providerSheet a {
+  min-height: 40px;
+  white-space: normal;
+  font-size: 13px;
+  line-height: 1.3;
+  border-radius: 11px;
+  font-weight: 540;
+  border-color: #344459;
+  background: #1b2839;
+  color: #e3ecfa;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+}
+.providerSheet > header button {
+  width: 42px;
+  height: 42px;
+  padding: 0;
+  background: transparent;
+  border: 0;
+  color: #b7c7df;
+}
+.providerSheet > header button svg {
+  width: 20px;
+  height: 20px;
+}
+.providerSheet button:not(:disabled):hover {
+  background: #25364a;
+}
+.providerSheet :is(input, select, button, a):focus-visible {
+  outline: 2px solid #6ec4ff;
+  outline-offset: 2px;
+}
+.providerSheet .pvBody {
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  padding: 18px var(--pv-gutter) 22px;
+  min-height: 0;
+  scroll-padding-block: 12px;
+}
+.providerSheet :is(p, small, label, .pvLogin span) {
+  color: var(--pv-muted);
+  font-size: 13px;
+  line-height: 1.48;
+  overflow-wrap: anywhere;
+}
+.providerSheet .pvInitial {
+  display: grid;
+  gap: 14px;
+  justify-items: start;
+  padding-block: 10px;
+}
+.providerSheet .pvPrivacy {
+  background: linear-gradient(110deg, #172940, #121f31);
+  border: 1px solid #2b4665;
+  padding: 5px 14px 12px;
+  border-radius: 15px;
+}
+.providerSheet .pvPrivacy[data-locked='true'] {
+  background: linear-gradient(110deg, #10332f, #102427);
+  border-color: #25675c;
+}
+.providerSheet .pvPrivacy button {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  padding: 0;
+  gap: 10px;
+  min-height: 44px;
+  font-size: 15px;
+  border: none;
+}
+.providerSheet .pvPrivacy button,
+.providerSheet .pvPrivacy button:not(:disabled):hover {
+  background: none;
+}
+.providerSheet b {
+  font-weight: 585;
+  letter-spacing: -0.012em;
+}
+.providerSheet .pvPrivacy svg {
+  width: 20px;
+  height: 20px;
+  color: #77baff;
+}
+.providerSheet .pvPrivacy p {
+  padding-left: 30px;
+  color: #b5c6db;
+}
+.providerSheet .pvPrivacy i {
+  flex: none;
+  margin-left: auto;
+  background: #47566d;
+  border-radius: 30px;
+  padding: 3px;
+  width: 42px;
+  height: 24px;
+}
+.providerSheet .pvPrivacy i::before {
+  display: block;
+  content: '';
+  background: #fff;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  box-shadow: 0 2px 6px #0005;
+  transition: transform 0.16s;
+}
+.providerSheet .pvPrivacy [aria-checked='true'] i {
+  background: #108371;
+}
+.providerSheet .pvPrivacy [aria-checked='true'] i::before {
+  transform: translateX(18px);
+}
+.providerSheet .pvPrivacy [aria-checked='true'] svg {
+  color: #79edce;
+}
+.providerSheet h3 {
+  margin: 20px 2px 8px;
+  text-transform: uppercase;
+  color: #96abc7;
+  letter-spacing: 0.09em;
+  font-size: 11px;
+  font-weight: 620;
+}
+.providerSheet .pvList,
+.providerSheet .pvDefault {
+  background: var(--pv-wash);
+  border-radius: 15px;
+  border: 1px solid var(--pv-line);
+}
+.providerSheet .pvItem + .pvItem {
+  border-top: 1px solid var(--pv-line);
+}
+.providerSheet .pvRow,
+.providerSheet .pvDefault {
+  display: flex;
+  align-items: center;
+  text-align: left;
+  gap: 12px;
+  width: 100%;
+  padding: 11px 14px;
+}
+.providerSheet .pvDefault > img {
+  margin-inline: 6px;
+}
+.providerSheet .pvGroup > p {
+  margin: 8px 2px 0;
+}
+.providerSheet .pvRow {
+  min-height: 62px;
+  border: none;
+  background: transparent;
+  border-radius: 0;
+}
+.providerSheet .pvItem:first-child .pvRow {
+  border-radius: 14px 14px 0 0;
+}
+.providerSheet .pvItem:last-child .pvRow[aria-expanded='false'] {
+  border-radius: 0 0 14px 14px;
+}
+.providerSheet .pvItem .pvRow:hover:not(:disabled),
+.providerSheet .pvRow[aria-expanded='true'] {
+  background: #1a293c;
+}
+.providerSheet .pvRow:focus-visible {
+  outline-offset: -3px;
+}
+.providerSheet .pvIcon {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 35px;
+  height: 35px;
+  border-radius: 11px;
+  background: #278dff21;
+  color: #85c2ff;
+}
+.providerSheet .pvIcon svg {
+  width: 19px;
+  height: 19px;
+}
+.providerSheet .pvIcon[data-provider='lmstudio'] {
+  color: #c9abff;
+  background: #ac77ff21;
+}
+.providerSheet .pvIcon[data-provider='openai'] {
+  color: #81e5c7;
+  background: #40d3a01d;
+}
+.providerSheet .pvIcon[data-provider='anthropic'] {
+  color: #ffb08e;
+  background: #ff8d6320;
+}
+.providerSheet .pvName {
+  display: grid;
+  flex: 1;
+  gap: 3px;
+  min-width: 0;
+  font-size: 14px;
+  line-height: 1.22;
+}
+.providerSheet .pvName small {
+  font-size: 12px;
+  line-height: 1.37;
+  font-weight: 420;
+}
+.providerSheet .pvRow .pvName small {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.providerSheet .pvState {
+  color: #adcaee;
+  font-size: 12px;
+  flex: none;
+  line-height: 1.3;
+}
+.providerSheet .pvState[data-ready='true'] {
+  color: #72e6bc;
+}
+.providerSheet .pvRow > svg {
+  color: #98afce;
+  transition: transform 0.16s;
+}
+.providerSheet .pvRow[aria-expanded='true'] > svg {
+  transform: rotate(180deg);
+}
+.providerSheet .pvFields,
+.providerSheet .pvFields form,
+.providerSheet .pvLogin {
+  display: grid;
+  gap: 11px;
+  grid-template-columns: minmax(0, 1fr);
+}
+.providerSheet .pvFields {
+  padding: 14px 16px 17px;
+}
+.providerSheet .pvFields label {
+  gap: 6px;
+  color: #dae7fb;
+  font-weight: 520;
+}
+.providerSheet .pvFields :is(input[type='password'], select) {
+  width: 100%;
+  max-width: 100%;
+  min-height: 42px;
+  border-radius: 10px;
+  color: #edf6ff;
+  background: #0b121c;
+  border-color: #38495e;
+  text-overflow: ellipsis;
+}
+.providerSheet .pvFields .pvCheck {
+  flex-direction: row;
+  align-items: center;
+  gap: 10px;
+  cursor: pointer;
+  min-height: 32px;
+}
+.providerSheet .pvCheck input {
+  width: 18px;
+  height: 18px;
+}
+.providerSheet :is(.pvActions, .pvManage) {
+  display: flex;
+  gap: 9px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+.providerSheet .pvManage {
+  padding-top: 12px;
+  border-top: 1px solid var(--pv-line);
+}
+.providerSheet .pvManage p {
+  flex-basis: 100%;
+}
+.providerSheet button.pvPrimary {
+  background: #1467d9;
+  color: #fff;
+  border-color: #418ff7;
+}
+.providerSheet button.pvPrimary:not(:disabled):hover {
+  background: #2175e9;
+}
+.providerSheet button.pvDanger {
+  color: #ff9b9e;
+  border-color: #713941;
+  background: #341f29;
+}
+.providerSheet button.pvDanger:not(:disabled):hover {
+  background: #502633;
+}
+.providerSheet .pvLogin {
+  border-radius: 12px;
+  padding: 12px;
+  background: #0b1420;
+  border: 1px solid #304f74;
+}
+.providerSheet .pvLogin a {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  justify-content: center;
+  background: #184574;
+}
+.providerSheet .pvLogin code {
+  user-select: all;
+  font: 15px var(--mono);
+  color: #eff7ff;
+  letter-spacing: 0.04em;
+}
+.providerSheet .pvMessage {
+  color: #c1d2eb;
+}
+.providerSheet .pvResult {
+  color: #79dfbf;
+}
+.providerSheet [role='alert'] {
+  color: #ffb39f;
+}
+.providerSheet .pvBody > [role='alert'] {
+  margin-top: 14px;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .providerSheet .pvState svg {
+    animation: pvSpin 1.2s linear infinite;
+  }
+  @keyframes pvSpin {
+    to {
+      transform: rotate(360deg);
+    }
+  }
+}
+@media (pointer: coarse), (max-width: 960px) {
+  .providerSheet :is(button, a, .pvFields input[type='password'], .pvFields select, .pvFields .pvCheck) {
+    min-height: 44px;
+  }
+  .providerSheet > header button {
+    width: 44px;
+    height: 44px;
+  }
+  .providerSheet .pvFields :is(input[type='password'], select) {
+    font-size: 16px;
+    scroll-margin-block: 18px;
+  }
+}
+@media (max-width: 640px), (max-height: 540px) and (pointer: coarse) and (max-width: 960px) {
+  dialog.providerSheet {
+    --pv-gutter: clamp(12px, 4vw, 18px);
+    position: fixed;
+    inset: auto 0 auto;
+    top: calc(var(--ll-top, 0px) + var(--ll-height, 100dvh));
+    margin: 0 auto;
+    width: min(100%, 650px);
+    max-width: 100%;
+    max-height: calc(var(--ll-height, 100dvh) - max(8px, env(safe-area-inset-top)));
+    border-radius: 22px 22px 0 0;
+    border-bottom: none;
+    transform: translateY(calc(-100% + var(--sheet-pull, 0px)));
+  }
+  .providerSheet > header {
+    position: relative;
+    touch-action: none;
+    user-select: none;
+    padding: 12px 9px 5px var(--pv-gutter);
+  }
+  .providerSheet > header::before {
+    position: absolute;
+    content: '';
+    top: 7px;
+    left: calc(50% - 18px);
+    height: 4px;
+    width: 36px;
+    border-radius: 6px;
+    background: #4a5b73;
+  }
+  .providerSheet .pvBody {
+    padding-block: 13px max(20px, calc(14px + env(safe-area-inset-bottom)));
+  }
+  .providerSheet .pvPrivacy p {
+    padding-left: 0;
+  }
+  .providerSheet .pvRow,
+  .providerSheet .pvDefault {
+    gap: 9px;
+    padding-inline: 11px;
+  }
+  .providerSheet .pvFields {
+    padding-inline: 12px;
+  }
+  .providerSheet :is(.pvActions, .pvManage) button {
+    flex: 1 1 auto;
+  }
+}
+@media (max-width: 370px) {
+  .providerSheet .pvRow,
+  .providerSheet .pvDefault {
+    gap: 7px;
+    padding-inline: 9px;
+  }
+  .providerSheet .pvName small {
+    white-space: normal;
+  }
+  .providerSheet .pvRow .pvName small {
+    white-space: normal;
+  }
+  .providerSheet .pvState {
+    font-size: 11px;
+  }
+  .providerSheet .pvIcon {
+    height: 31px;
+    width: 31px;
+  }
+  .providerSheet .pvDefault > img {
+    margin-inline: 4px;
+  }
+  .providerSheet .pvPrivacy {
+    padding-inline: 10px;
+  }
+  .providerSheet .pvPrivacy button {
+    gap: 6px;
+    font-size: 14px;
+  }
+}

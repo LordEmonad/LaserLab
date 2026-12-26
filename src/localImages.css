@@ -1,0 +1,181 @@
+.studio .liReview {
+  gap: 10px;
+}
+.liHeading,
+.liChoice,
+.liChoice label,
+.studio .liChoice button.quiet {
+  display: flex;
+  align-items: center;
+}
+.liHeading {
+  justify-content: space-between;
+  font-size: 14px;
+}
+.studio .liHeading button.quiet {
+  color: var(--lc-ink);
+  min-height: 42px;
+}
+.liChoices {
+  border: 1px solid var(--lc-line);
+  border-radius: 16px;
+  overflow: auto;
+  max-height: min(44dvh, 480px);
+  scrollbar-width: thin;
+  overscroll-behavior: contain;
+  background: #09131f;
+}
+.liRow + .liRow {
+  border-top: 1px solid #b4d8ff14;
+}
+.liRow[data-active='true'] {
+  background: #10232d;
+}
+.liChoice label {
+  min-width: 44px;
+  min-height: 46px;
+  justify-content: center;
+  cursor: pointer;
+}
+.studio .liChoice input[type='checkbox'] {
+  width: 18px;
+  height: 18px;
+  margin: 0;
+  accent-color: var(--lc-ink);
+  cursor: pointer;
+}
+.studio .liChoice button.quiet {
+  flex: 1;
+  gap: 10px;
+  min-width: 0;
+  min-height: 46px;
+  padding: 6px 12px 6px 0;
+  text-align: left;
+  white-space: normal;
+  color: #e8f3ff;
+  font-size: 14px;
+  justify-content: start;
+  line-height: 1.4;
+}
+.liChoice button span:first-child {
+  color: #78abbd;
+  font: 12px var(--mono, monospace);
+}
+.liChoice button span:nth-child(2) {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.studio .liChoice button small {
+  display: block;
+  font-size: 11px;
+  color: var(--lc-ink);
+}
+.liChoice button svg {
+  margin-left: auto;
+  flex-shrink: 0;
+}
+.liChoice button[aria-expanded='true'] svg {
+  transform: rotate(180deg);
+}
+.liRow .lcScript[hidden] {
+  display: none;
+}
+.liRow .lcScript {
+  padding: 0 10px 10px;
+}
+.liRow .lcScript small {
+  text-align: right;
+}
+.liGrid .lcCard {
+  gap: 0;
+}
+.liTiles {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(128px, 47%), 1fr));
+  gap: 7px;
+  padding: 12px;
+}
+.studio button.liTile {
+  position: relative;
+  padding: 0;
+  display: grid;
+  place-items: center;
+  width: 100%;
+  min-width: 0;
+  max-height: none;
+  height: auto;
+  aspect-ratio: 2/3;
+  border-radius: 11px;
+  overflow: hidden;
+  border: 1px solid #b6f2ff22;
+  background: #080f1b;
+}
+.studio button.liTile:hover {
+  border-color: #8cf5d7;
+}
+.studio .liTile img {
+  height: 100%;
+  max-height: none;
+  width: 100%;
+  position: absolute;
+  object-fit: contain;
+}
+.liCaption {
+  position: absolute;
+  display: flex;
+  bottom: 7px;
+  left: 7px;
+  padding: 3px 6px;
+  border-radius: 7px;
+  align-items: center;
+  gap: 3px;
+  background: #040911df;
+  color: white;
+  font: 11px var(--mono, monospace);
+}
+.studio .liCaption svg.lucide {
+  width: 12px;
+  height: 12px;
+  color: var(--lc-ink);
+}
+.liWait {
+  display: grid;
+  justify-items: center;
+  gap: 7px;
+  font-size: 12px;
+  color: #9db7d2;
+  text-transform: capitalize;
+}
+.liGrid .lcCard > small {
+  padding: 0 14px 15px;
+  line-height: 1.5;
+  color: #b7cadb;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .liWait .lucide-loader-circle {
+    animation: spinChat 1.2s linear infinite;
+  }
+}
+@media (max-width: 550px) {
+  .liTiles {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 5px;
+    padding: 8px;
+  }
+  .liWait {
+    font-size: 11px;
+  }
+  .liCaption {
+    left: 4px;
+    bottom: 4px;
+  }
+  .liGrid .lcCard > small {
+    font-size: 12px;
+    padding: 2px 10px 11px;
+  }
+}
+@media (max-width: 355px) {
+  .liTiles {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}

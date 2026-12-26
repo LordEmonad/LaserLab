@@ -1,0 +1,132 @@
+.llUsage,
+.llUsage section {
+  display: grid;
+  gap: 12px;
+}
+.llUsage section {
+  padding: 16px;
+  border: 1px solid #8daed12b;
+  border-radius: 14px;
+  background: #7eacdd08;
+}
+.llUsage section strong,
+.llToolFind {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.llUsage section strong svg,
+.llToolFind svg {
+  color: #8fbced;
+  width: 17px;
+}
+.llUsage section span {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 4px;
+  font-size: 13px;
+}
+.llUsage b {
+  font-variant-numeric: tabular-nums;
+}
+.app .chatSheet label.llToolFind {
+  display: flex;
+  align-items: center;
+  position: relative;
+  flex-flow: row nowrap;
+  gap: 0;
+  margin: 0;
+}
+.app .chatSheet .llToolFind svg {
+  position: absolute;
+  left: 13px;
+  pointer-events: none;
+  z-index: 1;
+}
+.app .chatSheet .llToolFind input {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  padding-left: 40px;
+  height: 44px;
+  border-radius: 12px;
+}
+.app .chatSheet[open]:has(.llTools) {
+  width: min(640px, 94vw);
+  max-width: 640px;
+  background: linear-gradient(160deg, #14233a, #101721 58%);
+}
+.app .chatSheet .llTools button {
+  border: 1px solid #8dbfff20;
+  background: #adcdf80a;
+  border-radius: 12px;
+  gap: 7px;
+}
+.app .chatSheet .llTools > button {
+  background: #265b9730;
+  border-color: #6baeff30;
+  color: #d6eaff;
+}
+.app .chatSheet .llTools button:hover {
+  background: #75a9ef20;
+  border-color: #80bfff70;
+}
+.app .chatSheet .llTools h3 {
+  color: #afc5df;
+  letter-spacing: 0.02em;
+}
+@media (max-width: 960px) {
+  .app .chatSheet[open]:has(.llTools) {
+    width: 100%;
+    max-width: none;
+  }
+  .app .chatSheet .llTools {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    max-height: min(60dvh, calc(var(--ll-height, 100dvh) - 190px));
+  }
+  .app .chatSheet .llTools button {
+    font-size: 13px;
+    padding: 10px;
+    min-height: 47px;
+  }
+}
+@media (max-width: 359px) {
+  .app .chatSheet .llTools button {
+    font-size: 12px;
+    padding: 9px 7px;
+  }
+}
+.llTools {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(160px, 100%), 1fr));
+  gap: 6px;
+  overflow-y: auto;
+  max-height: min(62dvh, 580px);
+  padding: 2px 5px 12px 2px;
+  overscroll-behavior: contain;
+}
+.llTools section {
+  display: contents;
+}
+.llTools h3,
+.llTools small {
+  grid-column: 1/-1;
+  font-size: 12px;
+  font-weight: 600;
+  margin: 13px 0 4px;
+  color: #9bb1c7;
+}
+.llTools button {
+  justify-content: space-between;
+  min-height: 42px;
+  text-align: left;
+  line-height: 1.35;
+  font-size: 13px;
+  padding: 10px 12px;
+}
+.llTools button svg {
+  width: 14px;
+  flex-shrink: 0;
+  color: #8daecf;
+}

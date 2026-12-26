@@ -1,0 +1,239 @@
+dialog.auditDialog {
+  width: min(548px, calc(100% - 24px));
+  overscroll-behavior: contain;
+}
+.auditBody {
+  padding: 18px 22px 16px;
+}
+.auditTarget,
+.auditScope,
+.auditFooter {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 14px;
+  flex-wrap: wrap;
+}
+.auditTarget h3 {
+  font-size: 16px;
+  overflow-wrap: anywhere;
+}
+.auditTarget > span,
+.auditScope,
+.auditCost small {
+  font-size: 12px;
+  color: #abb6c7;
+  overflow-wrap: anywhere;
+}
+.auditSetup fieldset {
+  padding: 0;
+  margin: 0;
+  border: none;
+  min-width: 0;
+}
+.auditSetup .auditPresets {
+  display: grid;
+  gap: 8px;
+  margin: 16px 0;
+}
+.auditPreset {
+  position: relative;
+  display: grid;
+  grid-template-columns: 36px minmax(0, 1fr) 18px;
+  gap: 13px;
+  align-items: center;
+  cursor: pointer;
+  padding: 12px 15px 12px 12px;
+  border: 1px solid #303744;
+  border-radius: 10px;
+  background: #141922;
+  transition:
+    background 0.14s,
+    border-color 0.14s;
+}
+.auditPreset:hover {
+  border-color: #495e7c;
+}
+.auditPreset:has(:checked) {
+  background: linear-gradient(105deg, #112a4c, #101f37);
+  border-color: #408ef1;
+  box-shadow: inset 0 0 0 1px #2e88ff24;
+}
+.auditPreset:has(:focus-visible) {
+  outline: 2px solid #8bc1ff;
+  outline-offset: 2px;
+}
+.auditPreset input {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  min-height: 0;
+  padding: 0;
+  margin: 0;
+  opacity: 0;
+}
+.presetIcon,
+.presetRadio {
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border-radius: 9px;
+  background: #202733;
+  color: #bbc8da;
+}
+.presetIcon svg.lucide {
+  width: 20px;
+  height: 20px;
+}
+.presetRadio {
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  border: 1px solid #475468;
+  background: #0a0e16;
+}
+.presetRadio svg.lucide {
+  width: 13px;
+  height: 13px;
+  stroke-width: 3;
+}
+.auditPreset input:checked ~ .presetIcon {
+  background: #1e447a;
+  color: #8dc6ff;
+}
+.auditPreset input:checked ~ .presetRadio {
+  background: #207bf5;
+  border-color: #559dfc;
+  color: white;
+}
+.presetCopy {
+  display: grid;
+  gap: 2px;
+}
+.presetCopy strong {
+  font-weight: 580;
+  letter-spacing: -0.2px;
+  color: #f3f7ff;
+  font-size: 14px;
+}
+.presetCopy small {
+  font-size: 12px;
+  color: #a8b5c8;
+  line-height: 1.45;
+}
+.auditPreset input:checked ~ .presetCopy small {
+  color: #c1d6f3;
+}
+.auditScope {
+  margin: 0 0 15px;
+  font-size: 12px;
+}
+.auditDevices,
+.auditDevices span,
+.auditCost span {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.auditDevices {
+  gap: 12px;
+  text-transform: capitalize;
+  color: #d8e0ed;
+}
+.auditDevices svg.lucide,
+.auditCost svg.lucide {
+  width: 15px;
+  height: 15px;
+  color: #95b1d3;
+}
+.auditOptions {
+  border-block: 1px solid var(--line);
+}
+.auditOptions summary {
+  min-height: 44px;
+  justify-content: flex-start;
+  gap: 9px;
+  font-size: 13px;
+  font-weight: 510;
+}
+.auditOptions summary > svg {
+  color: #a2b2ca;
+}
+.auditOptions summary > svg:last-child {
+  margin-left: auto;
+}
+.auditOptions summary small {
+  color: #86bfff;
+  font-weight: 450;
+}
+.auditOptions fieldset.stack {
+  gap: 14px;
+  padding: 4px 0 18px;
+}
+.auditOptions button.link {
+  align-self: flex-start;
+  font-size: 12px;
+}
+.auditBody > .auditNotice:not(:empty),
+.auditBody > p {
+  margin-top: 13px;
+}
+.auditNotice p {
+  font-size: 12px;
+  line-height: 1.55;
+  color: #acb6c7;
+}
+.auditFooter {
+  border-top: 1px solid var(--line);
+  padding: 16px 22px;
+  background: #10131a;
+}
+.auditCost {
+  display: grid;
+  gap: 4px;
+}
+.auditCost span {
+  font-size: 13px;
+  font-weight: 550;
+}
+.auditCost span svg.lucide {
+  color: var(--blue);
+}
+.auditFooter button.primary {
+  min-width: 165px;
+}
+@media (max-width: 520px) {
+  .auditBody {
+    padding: 14px;
+  }
+  .auditTarget {
+    gap: 4px;
+    align-items: flex-start;
+    flex-direction: column;
+  }
+  .auditPresets .auditPreset {
+    grid-template-columns: 30px minmax(0, 1fr) 18px;
+    gap: 10px;
+    padding: 10px;
+  }
+  .presetIcon {
+    width: 30px;
+    height: 30px;
+  }
+  .auditFooter {
+    padding: 14px;
+    gap: 12px;
+  }
+  .auditCost {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    flex-wrap: wrap;
+    width: 100%;
+  }
+  .auditFooter button.primary {
+    width: 100%;
+  }
+}

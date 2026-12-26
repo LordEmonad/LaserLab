@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>LaserLab game fixture</title>
+</head>
+<body>
+<main>
+<h1>Checkpoint fixture</h1>
+<canvas width="240" height="80" aria-label="Input and collision test" data-laserlab-checkpoint="fail"></canvas>
+</main>
+<script>
+const canvas = document.querySelector('canvas')
+const ctx = canvas.getContext('2d')
+let index = 0, x = 0, touched = false
+const script = ['Enter','ArrowRight','ArrowUp','Space']
+canvas.addEventListener('touchstart', ()=>{ touched = true })
+window.addEventListener('keydown', (event)=>{
+  if (event.code !== script[index]) return
+  index++
+  if (event.code === 'ArrowRight') x = Math.min(x + 48, 32)
+  ctx.fillRect(x, 12 * index, 12, 12)
+  if (index === script.length && x === 32 && touched) canvas.dataset.laserlabCheckpoint = 'pass'
+})
+</script>
+</body>
+</html>

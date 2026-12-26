@@ -1,0 +1,184 @@
+.steeringHistory {
+  display: grid;
+  justify-items: end;
+  gap: 8px;
+  margin: 12px 0;
+}
+.steerUpdate {
+  display: flex;
+  gap: 9px;
+  align-items: flex-start;
+  max-width: min(95%, 640px);
+  padding: 10px 6px 9px 12px;
+  border: 1px solid #254369;
+  border-radius: 15px 15px 4px 15px;
+  background: #112139;
+  color: #e1efff;
+  font-size: 13px;
+  line-height: 1.55;
+}
+.steerUpdate > svg {
+  margin-top: 2px;
+  color: #7ebdff;
+}
+.steerText {
+  white-space: pre-wrap;
+  overflow: auto;
+  max-height: 12em;
+}
+.steerUpdate small {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin-top: 4px;
+  color: #96caff;
+}
+.steerUpdate small svg.lucide {
+  width: 13px;
+  height: 13px;
+}
+.studio .steerUpdate button.quiet {
+  margin-top: -5px;
+}
+.finishReport,
+.priorDrafts {
+  line-height: 1.5;
+  container-type: inline-size;
+}
+.finishBrief,
+.finishHead,
+.finishReport .finishMark {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+}
+.finishBrief {
+  margin: 14px 0;
+  padding: 9px 13px;
+  border-left: 2px solid #385777;
+  background: #14213260;
+  border-radius: 0 9px 9px 0;
+  color: #c1d7f2;
+  font-size: 13px;
+}
+.studio .draftPatch.finishReport {
+  background: linear-gradient(135deg, #101d2f98, transparent 58%), #0c111a;
+  border-color: #283b56;
+  gap: 10px;
+}
+.finishReport .finishMark {
+  justify-content: center;
+  flex: none;
+  width: 34px;
+  height: 34px;
+  border-radius: 11px;
+  background: #afcffc0d;
+  border: 1px solid #b6deff1a;
+}
+.finishHead > .mono {
+  margin-left: auto;
+  white-space: nowrap;
+}
+.finishReport details,
+.priorDrafts details {
+  background: #080d1680;
+  border-radius: 9px;
+  border: 1px solid #ffffff10;
+  font-size: 12px;
+  color: #b4c5dd;
+}
+.finishReport details[open],
+.priorDrafts details[open] {
+  padding-bottom: 10px;
+}
+.finishReport summary,
+.priorDrafts summary {
+  color: #c7dcf3;
+  gap: 8px;
+  padding: 10px;
+  border-radius: 9px;
+}
+.finishReport summary:hover,
+.priorDrafts summary:hover {
+  background: #405b7c2b;
+}
+.finishReport summary > svg,
+.priorDrafts summary > svg {
+  width: 15px;
+  color: #88bcea;
+}
+.finishReport summary > svg:last-child,
+.priorDrafts summary > svg:last-child {
+  margin-left: auto;
+  transition: transform 0.15s;
+}
+.finishChecks summary > span,
+.finishCounts {
+  display: flex;
+  gap: 3px 10px;
+  flex-wrap: wrap;
+}
+.finishChecks summary > span {
+  flex: 1;
+  justify-content: space-between;
+}
+.finishCounts {
+  font-variant-numeric: tabular-nums;
+}
+.finishChecks > small,
+.finishChecks > .diagnostic,
+.priorDrafts details > small {
+  padding: 4px 12px;
+}
+.finishChanges .patchScroll {
+  border-radius: 0;
+}
+.studio .reviewActions button.playDraft {
+  background: #142c46;
+  color: #a3d4ff;
+  border-color: #285583;
+}
+.studio .reviewActions button.playDraft:hover {
+  border-color: #4e9ee5;
+  background: #1a3961;
+}
+.priorDrafts {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  margin: 12px 0;
+  gap: 6px;
+}
+.revisionGrid {
+  display: grid;
+  gap: 10px;
+  padding: 10px 10px 0;
+  grid-template-columns: repeat(auto-fit, minmax(min(280px, 100%), 1fr));
+}
+.revisionGrid > div {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: auto 1fr auto;
+  gap: 4px;
+}
+.revisionGrid .patchScroll {
+  height: 200px;
+  font-size: 12px;
+}
+@container (max-width: 350px) {
+  .finishReport .finishMark {
+    display: none;
+  }
+  .finishHead {
+    flex-wrap: wrap;
+    gap: 4px;
+  }
+  .finishReport .reviewActions button {
+    flex: 1;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .steerUpdate,
+  .finishReport {
+    animation: chatIn 0.22s ease-out;
+  }
+}

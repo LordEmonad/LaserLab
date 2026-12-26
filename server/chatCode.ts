@@ -1,0 +1,442 @@
+import { randomUUID } from 'node:crypto'
+import {
+  mkdirSync,
+  rmdirSync,
+  lstatSync,
+  readFileSync,
+  realpathSync,
+  renameSync,
+  unlinkSync,
+  writeFileSync,
+} from 'node:fs'
+import { dirname, join, relative, parse, sep } from 'node:path'
+import { z } from 'zod'
+import { createTwoFilesPatch } from 'diff'
+import { chatSource, generated, sensitiveText, validSegment } from './repoSource'
+import { runUnitTests } from './repoUnit'
+import { scanRepository } from './repoScan'
+import { ModelError } from './modelStream'
+import type { CodePatch } from '../chat'
+
+const edit = z.strictObject({
+  file: z.string().min(1).max(512),
+  before: z.string().max(100000),
+  after: z.string().max(100000),
+})
+const specs = {
+  read_source: [
+    'Read a range in one listed file, starting at a 1-based line.',
+    z.strictObject({ file: z.string(), line: z.number().int().positive() }),
+  ],
+  search_source: [
+    'Find a literal phrase across the eligible files.',
+    z.strictObject({ query: z.string().trim().min(2).max(160) }),
+  ],
+  propose_visual_upgrade: [
+    'For a visual upgrade to a static site or browser game, provide finished CSS and/or JavaScript. LaserLab writes them into new files linked at the ends of the head and body of index.html. JavaScript runs after the original script tags. Supply name for a separate test copy. Leave name empty to change the current folder. No markdown, examples, placeholders, duplicated source or external requests.',
+    z.strictObject({
+      name: z.string().trim().max(80),
+      css: z.string().max(90000),
+      javascript: z.string().max(90000),
+    }),
+  ],
+  repair_edit: [
+    'Repair one edit by 1-based index in the last draft. Provide only the corrected file path, before snippet, or after text. Omitted fields and the other edits are kept. The entire draft is checked again.',
+    z.strictObject({
+      index: z.number().int().min(1).max(32),
+      file: edit.shape.file.optional(),
+      before: edit.shape.before.optional(),
+      after: edit.shape.after.optional(),
+    }),
+  ],
+  propose_test_copy: [
+    'Propose a separate playable static test folder inside this project. Use when asked for a new version or copy. Automatically copies all eligible browser source, fonts, images and audio. Use original relative paths for edits. For just a copy, pass edits: []. No change to original files.',
+    z.strictObject({ name: z.string().trim().min(1).max(80), edits: z.array(edit).max(32) }),
+  ],
+  propose_edits: [
+    'Submit one coordinated patch for in-memory checks. Each before must match a unique exact string. Use an empty before for new files including files in new subdirectories. Never write or run shell commands.',
+    z.strictObject({ edits: z.array(edit).min(1).max(32) }),
+  ],
+} as const
+export type EditPlan = { name?: string; edits: z.infer<typeof edit>[] }
+export function visualPlan(files: Map<string, string>, args: unknown): EditPlan {
+  const { name, css, javascript } = specs.propose_visual_upgrade[1].parse(args)
+  const html = files.get('index.html')
+  if (!html || (!css.trim() && !javascript.trim()))
+    refuse('Provide actual CSS or JavaScript for a project with an index.html.')
+  const edits: EditPlan['edits'] = []
+  for (const [ext, body, tag] of [
+    ['css', css, 'head'],
+    ['js', javascript, 'body'],
+  ] as const) {
+    if (!body.trim()) continue
+    if (
+      /^```|^\s*(?:\/\/|\/\*)?\s*(?:TODO|PLACEHOLDER|\.\.\.)(?:\s|$)/i.test(body) ||
+      !body.replace(/\/\*[\s\S]*?\*\/|\/\/[^\n]*/g, '').trim()
+    )
+      refuse('Send working code without placeholder markers or Markdown.')
+    const marker = tag === 'head' ? /<\/head\s*>/i : /<\/body\s*>/i
+    const before = html.match(marker)?.[0]
+    if (!before)
+      refuse('The page needs an explicit closing ' + tag + ' tag. Use regular edits for this HTML structure.')
+    let i = 1,
+      file = 'laserlab-visual.' + ext
+    while (files.has(file)) {
+      file = 'laserlab-visual-' + ++i + '.' + ext
+    }
+    edits.push({ file, before: '', after: body.trim() + '\n' })
+    const markup =
+      ext === 'css' ? '<link rel="stylesheet" href="' + file + '">' : '<script src="' + file + '"></script>'
+    edits.push({ file: 'index.html', before, after: markup + '\n' + before })
+  }
+  return { edits, ...(name ? { name } : {}) }
+}
+export function editPlan(tool: string, input: unknown, previous?: EditPlan): EditPlan {
+  if (tool === 'propose_test_copy') return specs.propose_test_copy[1].parse(input)
+  if (tool === 'propose_edits') return specs.propose_edits[1].parse(input)
+  const fix = specs.repair_edit[1].parse(input)
+  if (!previous || fix.index > previous.edits.length)
+    refuse('There is no draft at this index. Submit a complete proposal first.')
+  if (fix.file === undefined && fix.before === undefined && fix.after === undefined)
+    refuse('Specify at least one corrected field from file, before or after.')
+  return {
+    ...previous,
+    edits: previous.edits.map((e, i) =>
+      i === fix.index - 1
+        ? { file: fix.file ?? e.file, before: fix.before ?? e.before, after: fix.after ?? e.after }
+        : e,
+    ),
+  }
+}
+export const codeTools = Object.entries(specs).map(([name, [description, shape]]) => {
+  const parameters = z.toJSONSchema(shape, { target: 'draft-7' })
+  delete parameters.$schema
+  return { type: 'function', function: { name, description, parameters } }
+})
+
+function refuse(message: string): never {
+  throw new ModelError(message)
+}
+// Paths can contain private names. Report the rule that failed without echoing the input.
+function fileProblem(file: string) {
+  const parts = file.split('/')
+  const bad = parts.find((p) => !validSegment(p) || generated.test(p))
+  if (bad !== undefined) {
+    if (bad === '.' || bad === '..' || !bad || /^[a-z]:/i.test(file) || file.includes('\\'))
+      return 'Use a project-relative path with forward slashes. Omit drive letters, leading slashes, ./, .. and duplicate separators.'
+    if (generated.test(bad))
+      return 'This path points to an excluded build, dependency or generated folder. Edit the source instead.'
+    if (bad.startsWith('.')) return 'Hidden paths are excluded. Choose a listed source file.'
+    if (bad.length > 200) return 'Each file or directory name must fit within 200 characters.'
+    return 'This path has a protected or invalid name. Use an eligible source path and leave protected files alone.'
+  }
+  if (!chatSource(parts.at(-1)!))
+    return 'This file type cannot be edited. Choose a supported text source file and reference binary assets by path.'
+  if (/\.(?:min|bundle|generated|g|designer|pb)\.[^.]+$/i.test(file))
+    return 'Generated and minified files are excluded. Edit the original source.'
+}
+function checkPath(root: string, file: string, expected: string | null, missing?: Set<string>) {
+  const problem = fileProblem(file)
+  if (problem) refuse(problem)
+  const path = join(root, file)
+  const changed = 'The folder or file changed. Review a fresh draft.'
+  for (let folder = dirname(path); folder !== parse(folder).root; folder = dirname(folder)) {
+    const st = lstatSync(folder, { throwIfNoEntry: false })
+    if (!st && missing && expected === null && folder !== root && folder.startsWith(root + sep)) {
+      missing.add(relative(root, folder))
+      continue
+    }
+    if (!st) refuse(changed)
+    if (st.isSymbolicLink() || !st.isDirectory() || relative(realpathSync.native(folder), folder) !== '')
+      refuse(changed)
+  }
+  const st = lstatSync(path, { throwIfNoEntry: false })
+  if (expected === null) {
+    if (st) refuse('A file already exists at this path.')
+  } else if (
+    !st ||
+    !st.isFile() ||
+    st.isSymbolicLink() ||
+    st.nlink !== 1 ||
+    st.size !== Buffer.byteLength(expected) ||
+    relative(realpathSync.native(path), path) !== '' ||
+    !readFileSync(path).equals(Buffer.from(expected))
+  )
+    refuse(changed)
+  return { path, mode: st?.mode ?? 0o600 }
+}
+function writeChecked(root: string, file: string, before: string | null, after: string | null) {
+  const { path, mode } = checkPath(root, file, before)
+  if (after === null) {
+    unlinkSync(path)
+    return
+  }
+  if (before === null) {
+    writeFileSync(path, after, { flag: 'wx', mode })
+    return
+  }
+  const temp = join(dirname(path), '.laserlab-' + randomUUID() + '.tmp')
+  writeFileSync(temp, after, { flag: 'wx', mode })
+  try {
+    checkPath(root, file, before)
+    renameSync(temp, path)
+  } catch (e) {
+    unlinkSync(temp)
+    throw e
+  }
+}
+// Synchronous commit keeps two local review requests from interleaving. Revalidate
+// every byte and parent before replacement, including on undo and rollback.
+export function commitPatch(root: string, patch: CodePatch, action: 'apply' | 'undo') {
+  const apply = action === 'apply'
+  if (
+    !patch.files?.length ||
+    patch.root !== root ||
+    patch.blocked ||
+    patch.state !== (apply ? 'pending' : 'applied')
+  )
+    refuse('This draft is no longer available.')
+  const files = patch.files.map((f) => (apply ? f : { file: f.file, before: f.after, after: f.before }))
+  const missing = new Set<string>()
+  for (const f of files) checkPath(root, f.file, f.before, apply ? missing : undefined)
+  if (apply && JSON.stringify([...missing].sort()) !== JSON.stringify([...(patch.directories ?? [])].sort()))
+    refuse('The folder changed. Review a fresh draft.')
+  const made: string[] = []
+  const changed: typeof files = []
+  try {
+    for (const dir of [...missing].sort((a, b) => a.length - b.length)) {
+      const path = join(root, dir)
+      if (relative(realpathSync.native(dirname(path)), dirname(path)) !== '') refuse('Folder changed.')
+      mkdirSync(path)
+      made.push(path)
+    }
+    for (const f of files) {
+      writeChecked(root, f.file, f.before, f.after)
+      changed.push(f)
+    }
+  } catch (error) {
+    let failed = false
+    for (const f of changed.reverse())
+      try {
+        writeChecked(root, f.file, f.after, f.before)
+      } catch {
+        failed = true
+      }
+    for (const path of made.reverse())
+      try {
+        rmdirSync(path)
+      } catch {
+        failed = true
+      }
+    if (failed)
+      refuse('The write was interrupted. Review the files against the saved diff before continuing.')
+    throw error
+  }
+  if (!apply)
+    for (const dir of [...(patch.directories ?? [])].sort((a, b) => b.length - a.length)) {
+      const path = join(root, dir)
+      try {
+        if (!relative(realpathSync.native(path), path)) rmdirSync(path)
+      } catch {
+        /* Keep nonempty directories. */
+      }
+    }
+  patch.state = apply ? 'applied' : 'undone'
+}
+export async function checks(files: Map<string, string>, signal: AbortSignal) {
+  const scan = await scanRepository(files, signal)
+  const units = await runUnitTests(files, signal)
+  return {
+    checks: [...scan.checks, ...units.checks],
+    findings: [...scan.findings, ...units.findings],
+    partial: scan.truncated || units.truncated,
+  }
+}
+export async function preparePatch(
+  root: string,
+  files: Map<string, string>,
+  args: unknown,
+  signal: AbortSignal,
+  copy = false,
+): Promise<CodePatch> {
+  const { edits } = specs.propose_edits[1].parse(args)
+  const missing = new Set<string>()
+  const next = new Map(files)
+  const paths = [...new Set(edits.map((e) => e.file))]
+  if (new Set(paths.map((p) => p.toLowerCase())).size !== paths.length) refuse('Conflicting paths.')
+  for (const [index, e] of edits.entries()) {
+    const label = 'Edit ' + (index + 1) + ' of ' + edits.length + ' was rejected. '
+    const repair = ' Use repair_edit with index ' + (index + 1)
+    const problem = fileProblem(e.file)
+    if (problem)
+      refuse(label + problem + repair + ' and only the corrected file field to retain the proposed text.')
+    const control = /[\u0000\u202a-\u202e\u2066-\u2069]/.exec(e.after)
+    if (control) {
+      const code = control[0].charCodeAt(0).toString(16).toUpperCase().padStart(4, '0')
+      const line = e.after.slice(0, control.index).split(/\r\n?|\n/).length
+      refuse(
+        label +
+          'Remove the invisible control U+' +
+          code +
+          ' on line ' +
+          line +
+          ' of the replacement.' +
+          repair +
+          ' and the corrected after text.',
+      )
+    }
+    let original = next.get(e.file)
+    if (original === undefined) {
+      if (e.before)
+        refuse(
+          label +
+            'No eligible source matches this file field.' +
+            repair +
+            ' and the exact relative file from the list. Leave before empty only for new files.',
+        )
+      if (!e.after.trim())
+        refuse(label + 'A new file needs content.' + repair + ' and a nonempty after field.')
+      checkPath(root, e.file, null, missing)
+      next.set(e.file, e.after)
+      continue
+    }
+    const ending = original.includes('\r\n') ? '\r\n' : '\n'
+    const before = e.before.replace(/\r?\n/g, ending),
+      after = e.after.replace(/\r?\n/g, ending)
+    if (before === '[[APPEND_TO_END]]' && !original.includes(before)) {
+      next.set(e.file, original + ending + after)
+      continue
+    }
+    if (
+      !before ||
+      original.indexOf(before) < 0 ||
+      original.indexOf(before) !== original.lastIndexOf(before)
+    ) {
+      const prefix =
+        before
+          .split(/\r?\n/)
+          .map((v) => v.trim())
+          .find((v) => v.length > 4)
+          ?.slice(0, 36) ?? ''
+      const line = original.split(/\r?\n/).findIndex((s) => prefix.length >= 4 && s.includes(prefix))
+      refuse(
+        label +
+          'Draft retained for this turn.' +
+          repair +
+          ' and an exact unique before. Omit after to reuse it, or replace both fields. The snippet for ' +
+          e.file +
+          ' must match exactly once. ' +
+          (line >= 0 ? 'Read around line ' + (line + 1) + '. ' : '') +
+          'Copy an exact, shorter unique substring from read_source. Preserve quotes and whitespace.',
+      )
+    }
+    next.set(
+      e.file,
+      original.replace(before, () => after),
+    )
+  }
+  const changes = paths.map((file) => ({ file, before: files.get(file) ?? null, after: next.get(file)! }))
+  for (const f of changes) {
+    if (
+      f.before === f.after ||
+      !f.after.trim() ||
+      sensitiveText(f.after) ||
+      Buffer.byteLength(f.after) > 2 * 1024 * 1024
+    )
+      refuse('Empty, sensitive, oversized or unchanged file.')
+    if (!copy) checkPath(root, f.file, f.before, missing)
+  }
+  const diffs = changes.map((f) =>
+    createTwoFilesPatch(
+      f.before === null ? '/dev/null' : 'a/' + f.file,
+      'b/' + f.file,
+      f.before ?? '',
+      f.after,
+      undefined,
+      undefined,
+      { context: 4, timeout: 1500 },
+    ),
+  )
+  if (diffs.some((part) => !part)) refuse('Unable to display the entire diff. Use a smaller change.')
+  const diff = diffs.join('\n')
+  if (!diff.trim() || diff.length > 200000) refuse('Use a smaller change.')
+  const a = await checks(files, signal),
+    b = await checks(next, signal)
+  const key = (f: (typeof a.findings)[number]) => JSON.stringify([f.code, f.file, f.title])
+  const previous = a.findings.map(key)
+  const added = b.findings.filter((f) => {
+    const i = previous.indexOf(key(f))
+    if (i < 0) return true
+    previous.splice(i, 1)
+    return false
+  })
+  const rows = b.checks.map((c) => ({
+    name: c.name,
+    before: a.checks.find((i) => i.name === c.name)?.status ?? 'absent',
+    after: c.status,
+    detail: c.detail,
+  }))
+  const worse =
+    added.length > 0 ||
+    rows.some((r) => r.after === 'failed' && r.before !== 'failed') ||
+    a.checks.some(
+      (c) => c.status === 'passed' && !b.checks.some((r) => r.name === c.name && r.status === 'passed'),
+    )
+  const notes = [
+    ...new Set([
+      ...(a.partial || b.partial ? ['Check coverage was partial.'] : []),
+      ...added.slice(0, 6).map((f) => f.file + ' · ' + f.line + ' · ' + f.title),
+    ]),
+  ]
+  return {
+    root,
+    directories: [...missing],
+    files: changes,
+    diff,
+    paths,
+    baseline: a.findings.length,
+    candidate: b.findings.length,
+    notes,
+    checks: rows,
+    blocked: worse ? 'New diagnostics or lost coverage. Ask for a revised draft.' : undefined,
+    state: 'pending',
+  }
+}
+export function lookup(files: Map<string, string>, name: string, args: unknown) {
+  if (name === 'read_source') {
+    const { file, line } = specs.read_source[1].parse(args)
+    const contents = files.get(file)
+    if (contents === undefined) refuse('This file is unavailable.')
+    const lines = contents.split('\n')
+    if (line > lines.length) refuse(file + ' ends at line ' + lines.length + '.')
+    let end = Math.min(lines.length, line + 999)
+    let data = lines.slice(line - 1, end).join('\n')
+    if (data.length > 65000) {
+      const offset = data.lastIndexOf('\n', 65000)
+      if (offset < 1) refuse('Single line is too long. Use search_source for a shorter excerpt.')
+      data = data.slice(0, offset)
+      end = line - 1 + data.split('\n').length
+    }
+    const label = 'Read ' + file + ' · lines ' + line + '–' + end + ' of ' + lines.length
+    return {
+      label,
+      text: label + (end < lines.length ? ' · continue at ' + (end + 1) : ' · end of file') + '\n' + data,
+    }
+  }
+  const { query } = specs.search_source[1].parse(args)
+  const hits: string[] = []
+  for (const [file, source] of files) {
+    let n = 0
+    for (const line of source.split('\n')) {
+      n++
+      const index = line.indexOf(query)
+      if (index !== -1) {
+        const start = Math.max(0, index - 110)
+        hits.push(file + ':' + n + ' ' + line.slice(start, start + Math.max(350, query.length + 150)))
+      }
+      if (hits.length === 40) break
+    }
+    if (hits.length === 40) break
+  }
+  return { label: 'Searched source · ' + hits.length + ' matches', text: hits.join('\n') || 'No matches' }
+}

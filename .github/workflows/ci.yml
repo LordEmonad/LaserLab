@@ -1,0 +1,61 @@
+name: Windows checks
+
+'on':
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: windows-checks-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-and-test:
+    runs-on: windows-2025
+    timeout-minutes: 15
+    steps:
+      - name: Check out source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '22.x'
+          package-manager-cache: false
+
+      - name: Install locked dependencies
+        run: npm ci --ignore-scripts --no-audit --no-fund
+
+      - name: Type-check and build the interface
+        run: npm run build
+
+      # Windows tests launch the msedge channel. The hosted image normally includes it.
+      - name: Ensure Microsoft Edge is available
+        shell: pwsh
+        run: |
+          $edge = 'Microsoft\Edge\Application\msedge.exe'
+          $x86 = Join-Path ${env:ProgramFiles(x86)} $edge
+          $x64 = Join-Path $env:ProgramFiles $edge
+          if (-not (Test-Path -LiteralPath $x86) -and -not (Test-Path -LiteralPath $x64)) {
+            node node_modules/playwright/cli.js install msedge
+          }
+
+      # Use disposable workspaces, synthetic providers and local browser fixtures.
+      - name: Test packaging, chat, media, projects and browser workflows
+        env:
+          LASERLAB_TEST: '1'
+        run: >-
+          node --import tsx --test --test-concurrency=1
+          tests/release.test.ts tests/workspaceTools.test.ts
+          tests/providerTransport.test.ts tests/providerPrivacy.test.ts
+          tests/providerChat.test.ts tests/providers.test.ts tests/providers-ui.test.ts tests/codexProvider.test.ts
+          tests/chatAliases.test.ts tests/chatAliasUi.test.ts
+          tests/steer.test.ts tests/team.test.ts
+          tests/mediaPlan.test.ts tests/mediaLanguage.test.ts
+          tests/localHandoff.test.ts tests/mediaChat.test.ts
+          tests/routineIntent.test.ts tests/preview.test.ts
+          tests/browserUse.test.ts tests/phoneLayout.test.ts

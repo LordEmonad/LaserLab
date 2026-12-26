@@ -1,0 +1,56 @@
+.studio .chatSheet:not(:has(.imcPicker)) .imcFortytwo {
+  display: contents;
+}
+.studio .composerTools .quiet.imcRoute {
+  margin-left: auto;
+  color: #f7d8ed;
+  gap: 6px;
+  font-size: 13px;
+}
+.studio .composerTools .imcRoute img {
+  object-fit: contain;
+}
+.studio .composerTools .imcRoute svg {
+  width: 14px;
+}
+.studio .imcChatNote {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 0 8px;
+  padding: 4px 0 0;
+}
+.studio .imcChatNote small {
+  color: #b9c5d7;
+  font-size: 12px;
+  line-height: 1.4;
+  text-align: center;
+}
+.studio .imcChatNote button.quiet {
+  color: #91cdff;
+  font-size: 12px;
+  min-height: 34px;
+  padding: 3px 7px;
+}
+.studio .chatSheet:has(.imcReview) > div:has(> .red) {
+  grid-template-rows: auto minmax(0, 1fr) auto;
+}
+.studio .chatSheet:has(.imcReview) > div > .red {
+  padding-bottom: 12px;
+  overflow-wrap: anywhere;
+}
+@media (max-width: 640px) {
+  .studio .imcChatNote {
+    flex-wrap: nowrap;
+    padding-top: 1px;
+  }
+  .studio .imcChatNote button.quiet {
+    min-height: 42px;
+    flex-shrink: 0;
+  }
+  .studio .imcChatNote small {
+    font-size: 11px;
+    text-wrap: balance;
+  }
+}

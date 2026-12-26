@@ -1,0 +1,142 @@
+.app .chatHeadActions .llPermission {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  border-radius: 10px;
+  min-width: 36px;
+  min-height: 36px;
+  font-size: 13px;
+  color: #acc3dc;
+}
+.app .llPermission[aria-pressed='true'] {
+  background: #153e38;
+  color: #90f7d3;
+  box-shadow: inset 0 0 0 1px #80face4a;
+}
+.llPermission svg,
+.llReceipt svg,
+.llModes svg {
+  width: 17px;
+  height: 17px;
+  flex: none;
+}
+@media (max-width: 820px) {
+  .app .llPermission span {
+    display: none;
+  }
+  .app .chatHeadActions .llPermission {
+    padding: 6px;
+    min-width: 32px;
+  }
+}
+.app .studio .llModes {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+}
+.app .studio .llModes h3 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 17px;
+  margin: 6px 0 0;
+  color: #97d8ff;
+}
+.app .studio .llModes p {
+  margin: 0;
+  color: #bbcee4;
+  font-size: 14px;
+}
+.app .studio .llModes small,
+.app .studio .llReceipt small {
+  display: block;
+  color: #aabfd7;
+  font-size: 13px;
+  font-weight: 400;
+  line-height: 1.45;
+  margin-top: 3px;
+  overflow-wrap: anywhere;
+}
+.app .studio .llModes b,
+.llReceipt b {
+  font-weight: 550;
+  font-size: 14px;
+  color: #edf6ff;
+}
+.app .studio .llModes .llReview,
+.app .studio .llModes .llGrant {
+  display: flex;
+  align-items: flex-start;
+  flex-direction: row;
+  gap: 11px;
+  justify-content: flex-start;
+  white-space: normal;
+  margin: 0;
+  text-align: left;
+  line-height: 1.3;
+  border: 1px solid #9dc5ff26;
+  background: #0a142266;
+  border-radius: 13px;
+  padding: 10px 12px;
+  cursor: pointer;
+}
+.app .studio .llModes .llGrant:has(input:checked) {
+  background: #1679dc12;
+  border-color: #479bf486;
+}
+.app .studio .llModes .llGrant:has(input:disabled) {
+  opacity: 0.62;
+  cursor: default;
+}
+.app .studio .llModes .llGrant input {
+  width: 18px;
+  height: 18px;
+  margin: 1px 0;
+  flex: none;
+  accent-color: #379bff;
+}
+.llModes .llCredit {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+.app .studio .llCredit input {
+  width: 110px;
+}
+.llReceipt {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  line-height: 1.3;
+  margin: 2px auto 16px;
+  padding: 12px 14px;
+  border: 1px solid #519bdf42;
+  background: #132a414f;
+  border-radius: 14px;
+  color: #8ecfff;
+}
+.llReceipt[data-stage='applied'],
+.llReceipt[data-stage='queued'] {
+  color: #70e7c1;
+  border-color: #29c79453;
+  background: #14856714;
+}
+.llReceipt[data-stage='interrupted'],
+.llReceipt[data-stage='review'] {
+  color: #ffce78;
+  border-color: #dda94166;
+}
+.app .studio .responding .composerTools:not(:has(.steerButton))::before {
+  content: none;
+}
+.app .studio .chatHead .modelButton {
+  flex-shrink: 1;
+}
+.app .studio .chatHead .chatHeadActions {
+  flex-shrink: 0;
+}
+.app .studio:has(.previewPane) .chatHeadActions .llPermission span {
+  display: none;
+}

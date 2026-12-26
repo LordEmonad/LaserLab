@@ -1,0 +1,450 @@
+/* Compare originals without resizing one to fit the other. The divider is a
+   native range control over the exact area occupied by the image pair. */
+.lvCanvas {
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  background: #040910;
+}
+.lvStage {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  place-items: center;
+  container-type: size;
+  background: radial-gradient(ellipse at center, #0b192b, transparent 75%);
+}
+.lvStage .lmState {
+  position: absolute;
+}
+.lvLoading {
+  position: absolute;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  color: var(--lmHint);
+}
+.lvPair {
+  position: relative;
+  width: min(100cqw, calc(100cqh * var(--aspect)));
+  aspect-ratio: var(--aspect);
+  isolation: isolate;
+  user-select: none;
+  overflow: hidden;
+  background: #03070d;
+}
+.lvPair img {
+  display: block;
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  pointer-events: none;
+}
+.lvLeft {
+  clip-path: inset(0 calc(100% - var(--split)) 0 0);
+}
+.lvRight {
+  clip-path: inset(0 0 0 var(--split));
+}
+.lvPair input[type='range'] {
+  appearance: none;
+  display: block;
+  direction: ltr;
+  position: absolute;
+  inset: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  opacity: 0;
+  width: 100%;
+  height: 100%;
+  touch-action: pan-y pinch-zoom;
+  cursor: ew-resize;
+}
+.lvPair input::-webkit-slider-thumb {
+  appearance: none;
+  width: 1px;
+  height: 100%;
+}
+.lvPair input::-moz-range-thumb {
+  border: 0;
+  width: 1px;
+  height: 100%;
+}
+.lvPair:has(input:focus-visible) {
+  outline: 3px solid #96cbff;
+  outline-offset: -3px;
+}
+.lvDivider {
+  position: absolute;
+  left: var(--split);
+  top: 0;
+  bottom: 0;
+  display: grid;
+  place-content: center;
+  width: 2px;
+  transform: translateX(-50%);
+  background: white;
+  pointer-events: none;
+  box-shadow:
+    0 0 4px #0009,
+    0 0 1px #000;
+}
+.lvDivider svg {
+  width: 44px;
+  height: 44px;
+  padding: 9px;
+  border-radius: 50%;
+  background: #08182cdc;
+  color: white;
+  border: 2px solid #fff;
+  box-shadow: 0 3px 18px #0005;
+}
+.lvBadge,
+.lvSource strong {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  color: white;
+  letter-spacing: 0.01em;
+}
+.lvBadge {
+  pointer-events: none;
+  position: absolute;
+  top: 12px;
+  padding: 5px 10px;
+  border: 1px solid #ffffff3b;
+  border-radius: 24px;
+  background: #091426cc;
+  backdrop-filter: blur(8px);
+}
+.lvBadge:first-of-type {
+  left: 12px;
+}
+.lvBadge:nth-of-type(2) {
+  right: 12px;
+}
+.lvBadge::before,
+.lvTabPhone[data-label]::before,
+.lvSource strong::before {
+  content: '';
+  display: block;
+  background: #ffd089;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+}
+.lvCompare [data-label='After']::before {
+  background: #84c1ff;
+}
+.lvControls,
+.lvControls [role='group'],
+.lvTabs,
+.lvActions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.lvControls {
+  padding: 10px 10px max(10px, env(safe-area-inset-bottom));
+  justify-content: center;
+}
+.lvControls [role='group'],
+.lvTabs {
+  gap: 2px;
+  background: #0c1525;
+  border-radius: 14px;
+  border: 1px solid var(--lmLine);
+  padding: 3px;
+}
+.lmLibrary .lvControls [role='group'] button,
+.lmLibrary .lvTabs button {
+  flex: 1 0 auto;
+  background: transparent;
+  color: #b8c9df;
+  border: none;
+  border-radius: 10px;
+  padding: 8px 14px;
+}
+.lmLibrary .lvControls button[aria-pressed='true'],
+.lmLibrary .lvTabs button[aria-pressed='true'] {
+  background: #193865;
+  color: #e8f4ff;
+  box-shadow: inset 0 0 0 1px #8cbcff33;
+}
+.lmLibrary .lvControls button:disabled {
+  opacity: 0.6;
+}
+.lvCompare .lmInfo.lvInfo {
+  gap: 14px;
+  scroll-padding-top: 60px;
+}
+.lvInfo .lvTabs {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+}
+.lvTabs .lvTabPhone {
+  display: none;
+}
+.lvVersion {
+  border-radius: 17px;
+  padding: 15px;
+  background: #0b1628;
+  border: 1px solid var(--lmLine);
+  display: grid;
+  gap: 10px;
+}
+.lvSource {
+  display: flex;
+  gap: 13px;
+  align-items: center;
+}
+.lvSource img {
+  width: 68px;
+  height: 92px;
+  flex: none;
+  object-fit: cover;
+  border-radius: 10px;
+  background: #06131f;
+}
+.lvSource > div {
+  display: grid;
+  gap: 2px;
+}
+.lvSource strong {
+  margin-bottom: 1px;
+  color: #dbe8ff;
+}
+.lvSource span,
+.lvReference strong {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-size: 15px;
+  font-weight: 590;
+}
+.lvVersion summary {
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 40px;
+  user-select: none;
+  font-size: 13px;
+  color: #dce8ff;
+  border-top: 1px solid var(--lmLine);
+}
+.lvVersion summary::-webkit-details-marker {
+  display: none;
+}
+.lvVersion summary svg {
+  width: 15px;
+  height: 15px;
+}
+.lvVersion details[open] svg {
+  transform: rotate(90deg);
+}
+.lvVersion p,
+.lvChanges p {
+  white-space: pre-wrap;
+  color: #c4d5eb;
+  line-height: 1.65;
+}
+.lvVersion p {
+  padding-bottom: 6px;
+  font-size: 13px;
+}
+.lvChanges > div {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 15px;
+}
+.lvChanges ins,
+.lvChanges del {
+  border-radius: 3px;
+  padding-inline: 2px;
+  color: #ffbcc5;
+  background: #922f464a;
+}
+.lvChanges ins {
+  color: #a7f6d7;
+  background: #1c876950;
+}
+.lvChanges > div > * {
+  font-size: 12px;
+  padding: 3px 8px;
+}
+.lmLibrary .lvActions button {
+  flex: auto;
+  padding: 7px 9px;
+  gap: 6px;
+  min-height: 44px;
+  font-size: 13px;
+  line-height: 1.3;
+}
+.lmLibrary .lvActions button:last-child,
+.lmLibrary button.lvCompareButton {
+  color: #d9ecff;
+  background: #183866;
+  border-color: #355e95;
+}
+.lvReference {
+  background: #102642;
+  border: 1px solid #345789;
+  padding: 10px;
+  border-radius: 14px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.lvReference > div {
+  display: grid;
+  gap: 3px;
+}
+.lvReference > .lmIcon {
+  margin-left: auto;
+}
+.lvReference > img,
+.lvReference > .lmPlaceholder {
+  width: 50px;
+  height: 64px;
+  position: static;
+  flex: none;
+  border-radius: 7px;
+  object-fit: cover;
+}
+.lmBulk small span {
+  display: block;
+}
+.lmBulk[data-compare='true'] .lvCompareButton {
+  margin-left: auto;
+}
+.lmBulk[data-compare='true'] .lmPrimary {
+  margin-left: 0;
+}
+@media (max-width: 1040px) {
+  .lmLibrary .lvActions button {
+    font-size: 12px;
+    padding-inline: 7px;
+  }
+  .lvVersion {
+    padding: 11px;
+  }
+}
+@media (max-width: 780px) {
+  .lvCanvas {
+    flex: 1;
+  }
+  .lmBulk[data-compare='true'] {
+    display: grid;
+    grid-template-columns: auto 1fr auto;
+  }
+  .lmBulk[data-compare='true'] small {
+    grid-row: 1;
+    grid-column: 1/-1;
+    text-align: center;
+  }
+  .lvCompare .lmInfo.lvInfo {
+    flex: none;
+    height: clamp(198px, 34%, 270px);
+    max-height: 46%;
+    padding: 10px 12px max(12px, env(safe-area-inset-bottom));
+    gap: 9px;
+  }
+  .lvControls {
+    padding: 6px;
+    gap: 3px;
+  }
+  .lmExpanded .lvControls {
+    padding-bottom: max(6px, env(safe-area-inset-bottom));
+  }
+  .lmLibrary .lvControls [role='group'] button {
+    padding: 6px 12px;
+  }
+  .lvVersion {
+    padding: 10px;
+    gap: 6px;
+  }
+  .lvTabs .lvTabWide,
+  .lvVersion[data-active='false'],
+  .lvSource strong {
+    display: none;
+  }
+  .lvTabs .lvTabPhone {
+    display: inline-flex;
+    gap: 6px;
+  }
+  .lmLibrary .lvTabs button {
+    padding-inline: 7px;
+  }
+  .lvSource {
+    gap: 10px;
+  }
+  .lvSource img {
+    width: 44px;
+    height: 60px;
+  }
+  .lvSource small {
+    font-size: 11px;
+  }
+  .lvVersion details {
+    order: 3;
+  }
+  .lvVersion summary {
+    min-height: 44px;
+  }
+  .lvVersion p {
+    font-size: 14px;
+  }
+  .lvBadge {
+    top: 9px;
+    font-size: 11px;
+    padding: 4px 7px;
+  }
+  .lvBadge:first-of-type {
+    left: 7px;
+  }
+  .lvBadge:nth-of-type(2) {
+    right: 7px;
+  }
+}
+@media (max-width: 390px) {
+  .lmLibrary .lmBulk[data-compare='true'] button {
+    gap: 4px;
+    padding-inline: 6px;
+  }
+  .lmLibrary .lmBulk[data-compare='true'] svg {
+    display: none;
+  }
+  .lmLibrary .lvActions button {
+    padding-inline: 6px;
+  }
+}
+@media (max-width: 355px) {
+  .lmLibrary .lvActions button svg {
+    display: none;
+  }
+  .lmLibrary .lvTabs button {
+    padding-inline: 4px;
+    font-size: 12px;
+  }
+}
+@media (max-height: 540px) and (orientation: landscape) {
+  .lvCompare .lmInfo.lvInfo {
+    height: 100%;
+    max-height: 100%;
+  }
+  .lvBadge {
+    font-size: 10px;
+    padding: 3px 5px;
+  }
+  .lvBadge::before {
+    display: none;
+  }
+}

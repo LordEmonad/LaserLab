@@ -1,0 +1,338 @@
+.studioPanel {
+  --studio-line: #26354c;
+  --studio-sub: #a0b1ca;
+  container: defaults / inline-size;
+  padding: clamp(14px, 2vw, 24px);
+  color: #edf4ff;
+  background: radial-gradient(ellipse at 0 0, #122347 0, transparent 460px), #0e1624;
+  border: 1px solid #2b4164;
+  border-radius: 18px;
+  min-width: 0;
+}
+.studioPanel :is(fieldset, h2, h3) {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.studioPanel fieldset {
+  display: block;
+}
+.studioPanel
+  :is(
+    h2,
+    h3,
+    .studioTileHeading,
+    .studioEngine,
+    .studioHead,
+    .studioActions,
+    .studioDuration,
+    .studioSwitch,
+    .studioActions > div
+  ) {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+.studioPanel :is(h2, h3, .studioTileHeading) {
+  font-weight: 610;
+  font-size: 16px;
+  letter-spacing: -0.025em;
+}
+.studioPanel h2 {
+  font-size: 20px;
+}
+.studioPanel :is(h2, h3, .studioTileHeading) svg {
+  color: #81b6ff;
+  width: 19px;
+  height: 19px;
+}
+.studioPanel small {
+  display: block;
+  color: var(--studio-sub);
+  line-height: 1.45;
+  font-size: 13px;
+  font-weight: 400;
+  letter-spacing: normal;
+  overflow-wrap: anywhere;
+}
+.studioPanel .studioHead,
+.studioPanel .studioActions,
+.studioPanel .studioDuration,
+.studioPanel .studioSwitch {
+  justify-content: space-between;
+}
+.studioHead {
+  margin-bottom: 20px;
+}
+.studioHead small {
+  margin-top: 5px;
+}
+.studioPanel .studioHead button {
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  background: #142138;
+}
+.preferenceGrid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+}
+.preferenceGrid > * {
+  min-width: 0;
+}
+.studioTile {
+  --accent: #8dbdff;
+  --active: #1b3e74;
+  display: grid;
+  align-content: start;
+  gap: 14px;
+  border-radius: 15px;
+  padding: 16px;
+  background: #101c2e;
+  border: 1px solid #2b4160;
+  min-width: 0;
+  grid-template-columns: minmax(0, 1fr);
+}
+.studioTile[data-route='local'] {
+  --accent: #7de9d4;
+  --active: #12463f;
+}
+.studioTile[data-route='imgn'] {
+  --accent: #ff9ed0;
+  --active: #542447;
+}
+.studioTileHeading small {
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+.studioTileHeading small img {
+  width: 18px;
+  height: 18px;
+}
+.studioTileHeading .studioReady,
+.studioTileHeading small:has(img) {
+  color: var(--accent);
+}
+.studioReady:before {
+  content: '';
+  background: currentColor;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+}
+.studioRoutes {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
+  gap: 3px;
+  border-radius: 12px;
+  background: #08111f;
+  border: 1px solid #22334b;
+  padding: 3px;
+}
+.studioPanel .studioRoutes button {
+  display: flex;
+  justify-content: center;
+  min-width: 0;
+  min-height: 42px;
+  background: transparent;
+  color: #b3c4de;
+  box-shadow: none;
+  border: 1px solid transparent;
+  border-radius: 9px;
+  font-weight: 560;
+  font-size: 14px;
+  padding: 0;
+  transition:
+    background 0.18s ease,
+    color 0.18s ease;
+}
+.studioPanel .studioRoutes button:hover {
+  background: #21314b;
+  color: white;
+}
+.studioPanel .studioRoutes button[aria-pressed='true'] {
+  background: var(--active, #1b3e74);
+  color: #fff;
+  border-color: color-mix(in srgb, var(--accent, #85b9ff) 52%, transparent);
+}
+.studioPanel .studioEngine,
+.studioPanel select {
+  border: 1px solid #314463;
+  background-color: #0b1525;
+  border-radius: 10px;
+  min-height: 45px;
+  min-width: 0;
+  width: 100%;
+  max-width: 100%;
+  padding: 9px 12px;
+  color: #e7efff;
+  font-size: 15px;
+  line-height: 1.3;
+  text-overflow: ellipsis;
+}
+.studioEngine svg {
+  color: var(--accent);
+}
+.studioPanel .studioNote {
+  margin-top: 12px;
+}
+.studioGroup {
+  border-top: 1px solid var(--studio-line);
+  padding-top: 20px;
+  margin-top: 20px;
+  font-size: 14px;
+}
+.studioGroup h3 {
+  margin-bottom: 12px;
+}
+.studioPanel .studioGroup label,
+.studioPanel .studioGroup .preferenceGrid > div {
+  display: grid;
+  gap: 8px;
+  grid-template-columns: minmax(0, 1fr);
+  align-content: start;
+  color: #b9c9e0;
+  font-size: 14px;
+}
+.studioDuration .studioRoutes {
+  width: 160px;
+}
+.studioPanel .studioSwitch {
+  background: transparent;
+  box-shadow: none;
+  border: none;
+  border-radius: 9px;
+  text-align: left;
+  padding: 10px 0;
+  font-size: 15px;
+  font-weight: 500;
+  width: 100%;
+  color: inherit;
+  white-space: normal;
+}
+.studioSwitch small {
+  margin-top: 3px;
+}
+.studioSwitch i {
+  flex-shrink: 0;
+  width: 46px;
+  height: 26px;
+  padding: 3px;
+  border-radius: 16px;
+  background: #35445b;
+  transition: background 0.2s;
+}
+.studioSwitch i:after {
+  content: '';
+  display: block;
+  border-radius: 50%;
+  width: 20px;
+  height: 20px;
+  background: white;
+  transition: transform 0.2s;
+}
+.studioSwitch[aria-checked='true'] i {
+  background: #2473ee;
+}
+.studioSwitch[aria-checked='true'] i:after {
+  transform: translateX(20px);
+}
+.studioPanel .studioActions {
+  margin-top: 14px;
+  border-top: 1px solid var(--studio-line);
+  padding-top: 16px;
+  flex-wrap: wrap;
+}
+.studioActions > div {
+  margin-left: auto;
+}
+.studioActions button {
+  min-height: 44px;
+}
+.studioPanel [role='alert'] {
+  color: #ffbe98;
+}
+@container defaults (max-width:665px) {
+  .preferenceGrid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .studioTile {
+    padding: 12px;
+    gap: 11px;
+  }
+  .studioPanel .studioActions > div {
+    width: 100%;
+  }
+  .studioActions button.primary {
+    flex: 1;
+  }
+  .studioPanel select {
+    font-size: 16px;
+  }
+  .studioPanel .studioHead h2 {
+    font-size: 18px;
+  }
+}
+@container defaults (max-width:305px) {
+  .studioTile {
+    padding: 9px;
+  }
+  .studioPanel .studioRoutes button {
+    font-size: 12px;
+  }
+  .studioDuration .studioRoutes {
+    width: 135px;
+  }
+}
+.studioPanel .studioActions[data-dirty='true'] {
+  position: sticky;
+  bottom: 0;
+  z-index: 3;
+  background: #101c2ef7;
+  padding: 12px;
+  margin: 14px -9px -9px;
+  border-radius: 14px;
+  border: 1px solid #354e72;
+  box-shadow: 0 -6px 20px #08122480;
+}
+@container defaults (max-width:665px) {
+  .studioActions[data-dirty='true'] {
+    padding-bottom: max(12px, env(safe-area-inset-bottom)) !important;
+  }
+}
+.studioPanel .studioPick {
+  gap: 7px;
+}
+.studioPanel .studioPick .igSelect {
+  font-size: 15px;
+  color: #eef4ff;
+  min-height: 45px;
+  background: #101427;
+  border-color: #513a59;
+}
+.studioPanel .studioPick .igSelect span {
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  overflow: hidden;
+}
+.studioPanel .studioPick .igChoices button {
+  min-height: 44px;
+}
+.studioPanel .studioPick .igChoices small {
+  font-size: 12px;
+}
+.studioPanel .studioPick .igSearch input {
+  font-size: 16px;
+  min-height: 44px;
+}
+.studioPanel .preferenceGrid:has(.igChoices) {
+  align-items: start;
+}
+.studioPanel .igChoices > div {
+  scroll-padding-bottom: 80px;
+}

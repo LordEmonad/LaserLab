@@ -1,0 +1,226 @@
+.workbench .lrHeader h2,
+.workbench .lrTitle,
+.workbench .lrActions,
+.workbench .lrReady {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+.workbench .lrHeader h2 svg,
+.workbench .lrTitle svg {
+  color: #86cdff;
+}
+.workbench .lrActions {
+  flex-wrap: wrap;
+}
+.workbench .lrActions :is(button, a) {
+  white-space: normal;
+  line-height: 1.45;
+}
+.workbench .lrActions .lrOpen {
+  color: #ade0ff;
+  background: #1975d420;
+  border-color: #408ce054;
+}
+.workbench .lrActions .lrOpen:hover {
+  background: #1a81db38;
+}
+.workbench .lrDraft,
+.workbench .lrConsent {
+  border-radius: 12px;
+  padding: 12px 14px;
+  background: linear-gradient(120deg, #16417454, #16447726);
+  border: 1px solid #5f9ffe4f;
+}
+.workbench .lrDraft strong {
+  color: #b9e0ff;
+  font-size: 14px;
+}
+.workbench .lrDraft small {
+  margin-top: 5px;
+  color: #b2c5dc;
+}
+.workbench .lrFields,
+.workbench .lrResult {
+  display: grid;
+  gap: 12px;
+  grid-template-columns: minmax(0, 1fr);
+}
+.workbench .lrFormats {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 9px;
+}
+.workbench .lrFormats button {
+  --tone: #79caff;
+  --glow: #1678ec47;
+  position: relative;
+  isolation: isolate;
+  flex-wrap: nowrap;
+  justify-content: start;
+  min-height: 74px;
+  overflow: hidden;
+  padding: 12px;
+  border-radius: 13px;
+  color: #d2dff2;
+  background: #0d1624;
+  border-color: #2b3a50;
+  gap: 10px;
+  text-align: left;
+}
+.workbench .lrFormats button:nth-child(2) {
+  --tone: #baa7ff;
+  --glow: #7a53ef42;
+}
+.workbench .lrFormats button:nth-child(3) {
+  --tone: #79e3d2;
+  --glow: #29c3bb33;
+}
+.workbench .lrFormats button::before {
+  content: '';
+  position: absolute;
+  z-index: -1;
+  inset: 0;
+  opacity: 0.38;
+  background: radial-gradient(ellipse at 8% 0%, var(--glow), transparent 80%);
+  transition: opacity 0.22s;
+}
+.workbench .lrFormats button:hover::before,
+.workbench .lrFormats button[aria-pressed='true']::before {
+  opacity: 1;
+}
+.workbench .lrFormats button[aria-pressed='true'] {
+  border-color: var(--tone);
+  color: #f7faff;
+}
+.workbench .lrFormats button svg {
+  color: var(--tone);
+  height: 20px;
+  width: 20px;
+}
+.workbench .lrFormats button svg:last-child {
+  position: absolute;
+  right: 8px;
+  top: 8px;
+  height: 14px;
+  width: 14px;
+}
+.workbench .lrFormats span {
+  font-weight: 575;
+}
+.workbench .lrFormats small {
+  font-size: 12px;
+  margin-top: 2px;
+  color: var(--tone);
+}
+.workbench .lrReady {
+  font-size: 13px;
+  color: #aec0d9;
+  line-height: 1.5;
+}
+.workbench .lrReady span {
+  flex: auto;
+}
+.workbench .lrReady.available svg {
+  color: #76ddbb;
+}
+.workbench .lrReady.missing {
+  color: #ffd08c;
+}
+.workbench .lrResult {
+  border: 1px solid #7eafe134;
+  background: #0a111dcc;
+  padding: 16px;
+  border-radius: 14px;
+}
+.workbench .lrResult :is(img, video, audio) {
+  display: block;
+  width: 100%;
+  max-height: 54dvh;
+  object-fit: contain;
+  border-radius: 10px;
+}
+.workbench .lrResult video {
+  background: #050910;
+}
+.workbench .lrTitle small {
+  margin-left: auto;
+}
+.workbench .lrResult a.btn {
+  background: #152538;
+  border: 1px solid #405268;
+  border-radius: 10px;
+}
+.workbench .lrResult a.btn:hover {
+  background: #1d364f;
+}
+.workbench .lrForm :is(input, textarea, select, button):focus-visible {
+  outline: 2px solid #79d5ff;
+  outline-offset: 2px;
+}
+.workbench .lrForm .toolRow label:has(input[type='datetime-local']) {
+  flex: 1.4;
+}
+@media (max-width: 565px), (min-width: 751px) and (max-width: 930px) {
+  .workbench .lrFormats {
+    gap: 6px;
+  }
+  .workbench .lrFormats button {
+    flex-direction: column;
+    gap: 6px;
+    justify-content: center;
+    text-align: center;
+    padding: 12px 3px;
+  }
+  .workbench .lrFormats button svg:last-child {
+    right: 5px;
+    top: 5px;
+  }
+  .workbench .lrActions :is(button, a) {
+    flex: 1;
+  }
+  .workbench .lrActions {
+    flex: 1 1 auto;
+  }
+}
+@media (max-width: 600px) {
+  .workbench .lrReady {
+    font-size: 14px;
+  }
+  .workbench .lrResult {
+    padding: 12px;
+  }
+  .workbench .lrResult a.btn {
+    font-size: 14px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .workbench .lrFormats button::before {
+    transition: none;
+  }
+}
+
+.workbench .lrForm .inlineCheck {
+  flex-direction: row;
+  cursor: pointer;
+}
+@media (min-width: 940px) {
+  .workbench .lrForm {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .workbench .lrForm > *:not(.lrBasics) {
+    grid-column: 1/-1;
+  }
+}
+
+@media (max-width: 600px) {
+  #root .lrForm .h3Direction summary::after {
+    content: none;
+  }
+  #root .lrForm .h3Direction :is(button, summary) {
+    font-size: 12px;
+  }
+  #root .lrForm .h3Direction summary {
+    flex-wrap: wrap;
+  }
+}

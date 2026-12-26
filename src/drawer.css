@@ -1,0 +1,68 @@
+.drawerClose {
+  display: none;
+}
+@media (max-width: 960px) {
+  /* Native history swipes inside the multi-line composer discard unsent text. */
+  #root .studio .composer textarea {
+    touch-action: pan-y pinch-zoom;
+  }
+  html:has(.app > #workspaceDrawer) {
+    overscroll-behavior-x: contain;
+  }
+  #root .app > #workspaceDrawer {
+    display: flex;
+    width: min(83vw, 328px);
+    visibility: hidden;
+    transform: translateX(-105%);
+    animation: none;
+    transition:
+      transform 0.2s cubic-bezier(0.2, 0.75, 0.35, 1),
+      visibility 0s 0.2s;
+    overscroll-behavior: contain;
+  }
+  #root .app > #workspaceDrawer.visible {
+    visibility: visible;
+    transform: none;
+    transition-delay: 0s;
+  }
+  #root .app > #workspaceDrawer .drawerClose {
+    display: grid;
+    place-items: center;
+    width: 44px;
+    height: 44px;
+    position: absolute;
+    right: 10px;
+    top: calc(10px + env(safe-area-inset-top, 0px));
+    padding: 0;
+    border: 0;
+    background: transparent;
+    color: #b5c6df;
+  }
+  #workspaceDrawer .drawerClose svg {
+    width: 20px;
+    height: 20px;
+  }
+  html:has(#workspaceDrawer.visible) {
+    overflow: hidden;
+  }
+  #root .app[data-drawer-drag] > #workspaceDrawer,
+  #root .studio[data-drawer-drag] > #chatDrawer {
+    visibility: visible;
+    transform: translateX(var(--drawer-x));
+    transition: none;
+    animation: none;
+    will-change: transform;
+  }
+  #root [data-drawer-drag] > :is(.dim, .shadeSide) {
+    opacity: 0;
+  }
+  #root [data-drawer-drag]::before {
+    content: '';
+    position: fixed;
+    inset: 0;
+    z-index: 4;
+    pointer-events: none;
+    background: #020714a1;
+    opacity: var(--drawer-dim, 0);
+  }
+}

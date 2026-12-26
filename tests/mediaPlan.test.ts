@@ -1,0 +1,233 @@
+import assert from 'node:assert/strict'
+import test from 'node:test'
+import { randomUUID } from 'node:crypto'
+import type { ChatTurn, Conversation } from '../chat'
+import { localRoute } from '../localHandoff'
+import { chatMedia, mediaDefaults } from '../src/mediaDefaults'
+import { studioDefaults } from '../shared'
+import { splitSong } from '../musicBrief'
+import {
+  creativeHint,
+  mediaTarget,
+  directBrief,
+  mediaReceipt,
+  needsReview,
+  cloudApprovalId,
+  imageApprovalId,
+  directorMessage,
+} from '../mediaPlan'
+import { testWorkspace } from './testWorkspace'
+
+const prefs = {
+  ...studioDefaults,
+  image: 'local',
+  video: 'local',
+  seconds: 10,
+  music: true,
+  montage: true,
+} as const
+const choose = (s: string, turns: ChatTurn[] = [], model = prefs) =>
+  chatMedia(s, model, {
+    decision: mediaDefaults(s, model, false, undefined, turns),
+    local: localRoute(s, turns),
+    manual: false,
+    online: true,
+    plannerReady: true,
+    turns,
+  })
+test('chat models prepare briefs without owning the GPU, provider, or default choices', () => {
+  assert.equal(choose('Make the poster for it. No text.').target?.kind, 'image')
+  assert.equal(
+    choose('Make another image, same ferry, closer to the water, keep the amber light.').target?.kind,
+    'image',
+  )
+  const motion = choose(
+    'Make a 5-second video of that scene. One continuous shot, just water and engine sounds.',
+  ).target
+  assert.deepEqual(motion, {
+    kind: 'video',
+    via: 'local',
+    seconds: 5,
+    count: 1,
+    montage: false,
+    consistency: true,
+  })
+  assert.equal(choose('Make a video of a ferry with a montage').target?.seconds, 10)
+  assert.equal(choose('make a fucking top tier edm and use minimax music 3 locally').target?.kind, 'music')
+  assert.equal(choose('Make an original instrumental for this ferry at night.').target?.kind, 'music')
+  for (const raw of [
+    'Make this image move',
+    'Make it move',
+    'Bring that photo to life',
+    'Turn this picture into a video',
+  ]) {
+    assert.equal(mediaDefaults(raw, prefs, true).needsReference, true, raw)
+    assert.equal(choose(raw).target?.kind, 'video', raw)
+  }
+  assert.equal(choose('Make 10 images of a ferry').target?.count, 10)
+  assert.equal(choose('Use imgnAI to make a 5-second video of waves').target?.via, 'imgn')
+  assert.equal(
+    chatMedia('Make a track of ocean music', studioDefaults, {
+      manual: false,
+      online: false,
+      decision: {},
+      plannerReady: true,
+    }).target,
+    undefined,
+  )
+  const ask = chatMedia(
+    'Make the poster for it.',
+    { ...prefs, image: 'ask' },
+    { manual: false, online: true, decision: {}, plannerReady: true },
+  )
+  assert.equal(ask.ask, 'image')
+  assert.equal(ask.target?.via, 'ask')
+})
+test('direct and private requests stay off the planning path, and negatives stay text', () => {
+  for (const s of [
+    'Make an image offline',
+    'Make an image locally, no cloud',
+    'Make a poster and keep it on this device only',
+    '/local image moon',
+    '/music waves',
+    'Make an image using this prompt verbatim',
+  ]) {
+    assert.equal(directBrief(s), true, s)
+    assert.equal(choose(s).target, undefined, s)
+  }
+  for (const s of [
+    'Fix the music player.',
+    'Write an image prompt only.',
+    'Do not generate yet.',
+    "Don't make a poster.",
+    'How do I trim a video?',
+    'Make an image carousel',
+    'Create a private TypeScript method called initialize',
+    '"Make an image of this"',
+    'Write a verse and chorus for Night Ferry.',
+  ]) {
+    assert.equal(creativeHint(s), undefined, s)
+    assert.equal(choose(s).target, undefined, s)
+  }
+})
+const turn = (prompt: string, answer = ''): ChatTurn => ({
+  id: randomUUID(),
+  prompt,
+  answer,
+  web: false,
+  model: 'fortytwo/laser-blue',
+  effort: 'medium',
+  actions: [],
+  attachments: [],
+  sources: [],
+  omitted: 0,
+  start: 1,
+  end: 2,
+  status: 'Complete',
+  usage: { cost: 0, hold: 0, calls: 1, input: 0, output: 0, cached: 0, searches: 0 },
+})
+const conversation = (...turns: ChatTurn[]): Conversation => ({
+  id: randomUUID(),
+  title: 'Test',
+  updated: 1,
+  turns,
+})
+const brief =
+  'Overhead view of a small ferry, a reflected amber stripe, dark water and high fog fading into pale gray.'
+test('validated output, exact lyric handoff, input and status isolation', async (t) => {
+  process.env.LASERLAB_TEST = '1'
+  const store = await import('../server/store')
+  testWorkspace(store.data)
+  t.after(() => store.close())
+  const { acceptBrief, prepareTool, targetSchema } = await import('../server/mediaDirector')
+  const prior = turn(
+    'Write a verse and chorus for the ferry',
+    '**Night Ferry**\n\n**[Verse]**\nThis is the first line\n\n**[Chorus]**\nKeep that light',
+  )
+  const music = turn('Perfect, use this and make the song on this computer.')
+  music.mediaTarget = mediaTarget('music', 'local', music.prompt, prefs)
+  const caption =
+    'Intimate ballad at 80 BPM. A felt piano opens, strings swell around the refrain and the final chord fades to silence.'
+  acceptBrief(conversation(prior, music), JSON.stringify({ kind: 'music', brief: caption, lyrics: 'wrong' }))
+  assert.deepEqual(splitSong(music.answer), {
+    caption,
+    lyrics: '[Verse]\nThis is the first line\n\n[Chorus]\nKeep that light',
+    marked: true,
+  })
+  const inst = turn('Make an original instrumental for this ferry at night.')
+  inst.mediaTarget = music.mediaTarget
+  acceptBrief(
+    conversation(inst),
+    JSON.stringify({ kind: 'music', brief: caption, lyrics: 'Spurious vocals' }),
+  )
+  assert.equal(splitSong(inst.answer).lyrics, '')
+  const img = turn('Make an image of a ferry.')
+  img.mediaTarget = mediaTarget('image', 'local', img.prompt, prefs)
+  assert.equal(prepareTool(img.mediaTarget).function.name, 'prepare_media')
+  assert.ok(!targetSchema.safeParse({ ...img.mediaTarget, count: 13 }).success)
+  for (const args of [
+    { kind: 'image', brief: img.prompt },
+    { kind: 'video', brief },
+    { kind: 'image', brief, provider: 'imgn' },
+    { kind: 'image', brief: brief + ' C:\\hidden\\avatar.png' },
+    { kind: 'image', brief: brief + ' https://example.test/' },
+    { kind: 'image', brief, workflow: {} },
+    { kind: 'image', brief, lyrics: 'bad' },
+  ]) {
+    assert.throws(() => acceptBrief(conversation(img), JSON.stringify(args)), /No media was submitted/)
+  }
+  acceptBrief(conversation(img), JSON.stringify({ kind: 'image', brief }))
+  assert.equal(img.answer, brief)
+  const unrelated = {
+    kind: 'image' as const,
+    status: 'failed' as const,
+    id: randomUUID(),
+    prompt: 'never share this',
+  }
+  const linked = { ...unrelated, id: img.id, status: 'complete' as const }
+  assert.equal(needsReview(img, [img], [unrelated]), true)
+  assert.equal(needsReview(img, [img], [linked]), false)
+  assert.match(mediaReceipt(img, [img], [unrelated, linked]), /image render status: complete/)
+  assert.doesNotMatch(mediaReceipt(img, [img], [unrelated, linked]), /failed|never share|[0-9a-f]{8}-/)
+  const paid = turn('separate prompt')
+  paid.id = cloudApprovalId(img.id)
+  paid.imgn = { kind: 'image', name: 'test', job: paid.id, urls: ['https://example.test/private'] }
+  assert.equal(needsReview(img, [img, paid], []), false)
+  assert.doesNotMatch(mediaReceipt(img, [img, paid], []), /private|separate prompt/)
+  const batch = turn('Make five images of harbor fog.')
+  batch.mediaTarget = mediaTarget('image', 'local', batch.prompt, prefs, 5)
+  const images = Array.from({ length: 5 }, (_, i) => ({ title: 'Take ' + i, prompt: brief + ' View ' + i }))
+  assert.throws(() =>
+    acceptBrief(conversation(batch), JSON.stringify({ kind: 'image', images: images.slice(1) })),
+  )
+  assert.throws(() =>
+    acceptBrief(conversation(batch), JSON.stringify({ kind: 'image', images: Array(5).fill(images[0]) })),
+  )
+  acceptBrief(conversation(batch), JSON.stringify({ kind: 'image', images }))
+  assert.equal(
+    needsReview(
+      batch,
+      [batch],
+      images.map((_, i) => ({ id: imageApprovalId(batch.id, i) })),
+    ),
+    false,
+  )
+  assert.equal(creativeHint('Make it closer', [batch]), 'image')
+  const { prepareChat, recordChat } = await import('../server/imgnChat')
+  const direction = { request: img.prompt, target: img.mediaTarget }
+  const task = {
+    id: randomUUID(),
+    kind: 'text' as const,
+    paid: true as const,
+    model: 'test',
+    prompt: directorMessage(img.prompt, img.mediaTarget),
+  }
+  assert.throws(() => prepareChat({ ...task, prompt: 'changed' }, { direction }, 'Chat'))
+  const c = prepareChat(task, { direction }, 'Chat')
+  store.writeChat(c)
+  recordChat({ ...task, chatId: c.id, status: 'complete', text: JSON.stringify({ kind: 'image', brief }) })
+  const saved = store.readChat(c.id)!.turns[0]
+  assert.equal(saved.prompt, img.prompt)
+  assert.equal(saved.mediaPlan?.brief, brief)
+  assert.equal(saved.model, 'imgnai/test')
+})

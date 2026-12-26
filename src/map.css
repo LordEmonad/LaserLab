@@ -1,0 +1,162 @@
+dialog.chatSheet:has(.projectMap) {
+  width: min(560px, 94vw);
+  max-width: 94vw;
+}
+.chatSheet .fileInspector:has(.projectMap) {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  max-height: min(74dvh, 820px);
+  scrollbar-width: thin;
+  padding-right: 4px;
+}
+.projectMap {
+  display: grid;
+  gap: 8px;
+  grid-template-columns: minmax(0, 1fr);
+  padding: 12px;
+  background: linear-gradient(150deg, #142235, #0c121b 65%);
+  border-radius: 14px;
+  border: 1px solid #28384c;
+}
+.projectMap header {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+.projectMap header > svg {
+  color: var(--cyan);
+}
+.projectMap small {
+  color: #9baec6;
+  font-size: 11px;
+}
+.projectMap header small {
+  margin-left: auto;
+  font-variant-numeric: tabular-nums;
+}
+.mapSearch {
+  position: relative;
+}
+.mapSearch svg {
+  position: absolute;
+  left: 11px;
+  top: calc(50% - 8px);
+  color: #91a4bc;
+  pointer-events: none;
+}
+.chatSheet .mapSearch input {
+  width: 100%;
+  margin: 0;
+  background: #0b1019;
+  border: 1px solid #314157;
+  padding: 9px 10px 9px 35px;
+  font-size: 13px;
+  border-radius: 9px;
+}
+.mapList {
+  max-height: min(32dvh, 320px);
+  overflow: auto;
+  scrollbar-width: thin;
+}
+.projectMap .mapList summary {
+  display: flex;
+  gap: 6px;
+  justify-content: flex-start;
+  padding: 7px 6px 7px 2px;
+  border-radius: 7px;
+  color: #d2dfef;
+  line-height: 1.45;
+  font-size: 12px;
+  list-style: none;
+}
+.mapList summary b,
+.mapSymbols b {
+  font-family: var(--mono);
+  font-weight: 400;
+  font-size: 12px;
+}
+.mapList em {
+  font-style: normal;
+  color: #f2bc7e;
+}
+.mapList summary > svg {
+  color: #92b6d8;
+}
+.mapList details[open] > summary > svg {
+  transform: rotate(90deg);
+}
+.mapCount {
+  margin-left: auto;
+  padding: 2px 7px;
+  border-radius: 6px;
+  background: #213651;
+  color: #a4d6ff;
+  font-size: 11px;
+}
+.mapSymbols {
+  border-left: 1px solid #2e4058;
+  padding-left: 6px;
+  margin: 1px 0 5px 10px;
+}
+.chatSheet .mapSymbols button {
+  min-height: 32px;
+  padding: 5px 6px;
+  border-radius: 6px;
+  border: none;
+  background: transparent;
+  font-size: 12px;
+  color: #aecef2;
+  white-space: normal;
+  justify-content: flex-start;
+  width: 100%;
+}
+.mapSymbols button b {
+  color: #e6effc;
+}
+.mapSymbols small {
+  margin-left: auto;
+}
+.mapSymbols button:first-child > svg:last-child {
+  margin-left: auto;
+}
+.mapSymbols button svg.lucide {
+  width: 14px;
+  height: 14px;
+}
+.mapSymbols .mapLine {
+  font: 11px var(--mono);
+  min-width: 3.4ch;
+  color: #8fb9e8;
+}
+.mapList summary:hover,
+.chatSheet .mapSymbols button:hover {
+  background: #203854;
+}
+.projectMap .mapCoverage {
+  border-top: 1px solid #27384c;
+}
+.projectMap .mapCoverage summary {
+  padding: 8px 0 0;
+  font-size: 12px;
+  justify-content: flex-start;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .mapList summary > svg {
+    transition: transform 0.17s ease;
+  }
+  .mapSymbols {
+    animation: chatIn 0.16s ease;
+  }
+}
+
+.projectMap .mapCoverage summary {
+  gap: 5px;
+}
+.projectMap .mapCoverage summary svg {
+  width: 14px;
+  height: 14px;
+}
+.projectMap .mapCoverage[open] summary svg {
+  transform: rotate(90deg);
+}

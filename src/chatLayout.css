@@ -1,0 +1,373 @@
+.app .studio {
+  --rail: 268px;
+  --hairline: #819bc122;
+  --ink: #dceaff;
+  --sky: #79bcff;
+}
+.app .studio .chatSide {
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  background: linear-gradient(175deg, #101722, #0b1019 55%, #0a1019);
+  border-right-color: var(--hairline);
+  scrollbar-width: thin;
+}
+.app .chatSide :is(.chatBrand, .sideLabel, .chatShortcuts, .chatFoot) {
+  flex: none;
+}
+.app .studio .chatBrand {
+  padding: 0 14px 0 20px;
+  height: 64px;
+}
+.app .studio .chatShortcuts {
+  display: grid;
+  grid-template-columns: 1fr 44px;
+  align-items: center;
+  gap: 6px;
+}
+.app .studio .chatShortcuts > button {
+  margin: 0;
+  min-height: 43px;
+}
+.app .studio .chatShortcuts button.composeNew {
+  border-color: #589fff4d;
+  background: linear-gradient(115deg, #18375f, #122646);
+  color: #daecff;
+  box-shadow: inset 0 1px #c6dfff0b;
+}
+.app .studio .chatShortcuts button.composeNew:hover {
+  background: #1a4272;
+}
+.app .studio .chatShortcuts .llFindChat {
+  justify-content: center;
+  background: #9bbcff0a;
+  border: 1px solid var(--hairline);
+  padding: 0;
+}
+.app .studio .llFindChat :is(kbd, span),
+.ctlShort {
+  display: none;
+}
+.llAppLinks {
+  grid-column: 1/-1;
+  display: grid;
+  row-gap: 1px;
+  margin: 7px 0 4px;
+}
+.app .studio .llAppLinks button {
+  font-weight: 480;
+  min-height: 36px;
+  gap: 10px;
+  margin: 0;
+  color: #c0cee2;
+  white-space: nowrap;
+  font-size: 13px;
+  padding: 6px 10px;
+  line-height: 1.32;
+}
+.app .studio .llAppLinks button :is(svg.lucide, img) {
+  width: 17px;
+  height: 17px;
+  flex: none;
+  color: #90a6c2;
+}
+.app .studio .llAppLinks button:hover,
+.app .studio .llFindChat:hover {
+  background: #b1d3ff0d;
+  color: #fff;
+}
+.app .studio .chatSide .sideLabel {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  border-top: 1px solid var(--hairline);
+  margin: 9px 16px 1px;
+  padding: 15px 5px 4px;
+  color: #d6e2f0;
+  font-size: 13px;
+  letter-spacing: -0.01em;
+}
+.app .studio .sideLabel span {
+  font: 11px var(--mono);
+  color: #93a7c2;
+}
+.app .studio .threads {
+  min-height: 130px;
+  overscroll-behavior: auto;
+  scrollbar-gutter: stable;
+}
+.llHistoryDate {
+  padding: 13px 10px 6px;
+  color: #8598b1;
+  font-weight: 520;
+  font-size: 11px;
+  letter-spacing: 0.015em;
+}
+.app .studio .threads button {
+  min-height: 35px;
+  position: relative;
+  padding: 7px 10px;
+  color: #aebfd4;
+}
+.app .studio .threads button.selected {
+  background: #2649775e;
+  color: #e5f2ff;
+  font-weight: 530;
+}
+.threads .selected:before {
+  content: '';
+  position: absolute;
+  left: 0;
+  width: 3px;
+  background: #64b6ff;
+  height: 14px;
+  border-radius: 4px;
+  box-shadow: 0 0 12px #409aff4d;
+}
+.app .studio .chatFoot {
+  padding: 8px 12px max(10px, env(safe-area-inset-bottom));
+  border-top: 1px solid var(--hairline);
+}
+.app .studio .chatFoot .publisher {
+  margin: 4px 6px 0;
+  padding: 7px 5px 0;
+  min-height: 45px;
+}
+.app .studio .chatFoot button:not(.uiUpdate) span {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.app .studio .chatFoot button:not(.uiUpdate) small {
+  margin: 0;
+  color: #92a7c2;
+  font-size: 11px;
+}
+.app .studio .chatHead .toolIndex {
+  font-size: 13px;
+  gap: 7px;
+  padding: 6px 10px;
+}
+.app .studio .chatHead {
+  border-bottom-color: #7895b51f;
+}
+.app .studio .chatHead .toolIndex svg {
+  width: 17px;
+}
+.app .studio .modelButton {
+  border-color: #759cd432;
+  box-shadow: inset 0 1px #bedcff08;
+}
+.app .studio:not(.emptyStudio) .studioMain {
+  background: linear-gradient(#0d1421a3, transparent 190px), #090d14;
+}
+.app .studio .chatHead button:focus-visible,
+.app .studio .chatSide button:focus-visible {
+  outline: 2px solid #83c4ff;
+  outline-offset: -2px;
+}
+.app .studio .previewShortcut {
+  border-color: #5798ea38;
+  background: linear-gradient(110deg, #132746, #101a29);
+  border-radius: 15px;
+  margin-bottom: 10px;
+}
+.app .studio .previewShortcut button:first-child {
+  color: #c2e4ff;
+}
+.app .studio .chatHead .titlebar button {
+  flex-shrink: 0;
+}
+@media (min-width: 961px) {
+  .app .studio.emptyStudio .studioMain {
+    background: radial-gradient(ellipse 90% 65% at 50% 40%, #0e2545 0%, #0b1423 48%, #090d15 90%);
+  }
+  .app .studio.emptyStudio .starterRow button {
+    border-radius: 14px;
+    min-height: 40px;
+    border-color: #86aff729;
+    background: #abcfff06;
+  }
+  .app .studio.emptyStudio .starterRow button:hover {
+    background: #78baff11;
+    border-color: #6ab2ff50;
+  }
+  .app .studio .composer {
+    box-shadow:
+      inset 0 1px #d2edff08,
+      0 14px 44px #0205105c;
+  }
+  .app .studio .composer:focus-within {
+    box-shadow:
+      0 0 0 3px #438dff12,
+      0 14px 44px #0205105c;
+  }
+  .app .studio .chatHead button.quiet {
+    min-height: 36px;
+    min-width: 36px;
+  }
+}
+@media (max-width: 960px), (max-height: 795px) {
+  .app .studio .llAppLinks {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 4px;
+    margin: 6px 0;
+  }
+  .app .studio .llAppLinks .ctlName {
+    display: none;
+  }
+  .app .studio .llAppLinks .ctlShort {
+    display: inline;
+  }
+  .app .studio .llAppLinks button {
+    min-height: 38px;
+    padding: 6px 7px;
+    gap: 6px;
+    font-size: 12px;
+    letter-spacing: -0.015em;
+  }
+  .app .studio .llAppLinks button svg.lucide {
+    width: 16px;
+    height: 16px;
+  }
+}
+@media (max-width: 960px) {
+  .app .studio {
+    --rail: min(88vw, 356px);
+  }
+  .app .studio .chatSide {
+    padding: env(safe-area-inset-top, 0px) 0 0 env(safe-area-inset-left, 0px);
+    background: linear-gradient(170deg, #132036, #0e1725 47%, #0a101a);
+  }
+  .app .studio .chatSide .chatBrand {
+    height: 63px;
+  }
+  .app .studio .chatShortcuts > button {
+    min-height: 46px;
+    font-size: 15px;
+  }
+  .app .studio .llAppLinks button {
+    min-height: 44px;
+    font-size: clamp(12px, 3.45vw, 14px);
+    padding: 6px 8px;
+    gap: 8px;
+    background: #87b6f406;
+    border: 1px solid #a7cafa10;
+    border-radius: 13px;
+  }
+  .app .studio .llAppLinks button :is(svg.lucide, img) {
+    width: 17px;
+    height: 17px;
+    color: #85beff;
+  }
+  .app .studio .llAppLinks button:nth-child(3) svg,
+  .app .studio .llAppLinks button:nth-child(6) svg {
+    color: #6ad8c7;
+  }
+  .app .studio .llAppLinks button:nth-child(4) svg,
+  .app .studio .llAppLinks button:nth-child(7) svg {
+    color: #b2a3ff;
+  }
+  .app .studio .threads {
+    min-height: 150px;
+  }
+  .app .studio .threads button {
+    min-height: 43px;
+    font-size: 14px;
+  }
+  .app .studio .chatSide .sideLabel {
+    margin-top: 5px;
+    padding-top: 13px;
+    font-size: 14px;
+  }
+  .app .studio .chatFoot button {
+    min-height: 42px;
+    margin: 0;
+  }
+  .app .studio .chatHead .toolIndex span {
+    display: none;
+  }
+  .app .studio .chatHead .toolIndex svg {
+    width: 20px;
+  }
+  .app .studio .chatHead .toolIndex {
+    padding: 5px;
+  }
+  .app .studio .chatHeadActions {
+    flex: none;
+  }
+  .app .studio .chatHead .titlebar button {
+    font-size: 0;
+    padding: 0;
+  }
+  .app .studio .chatHead .titlebar button svg.lucide {
+    display: block;
+  }
+  .app .studio .chatHead .titlebar button {
+    gap: 0;
+  }
+  .app .studio .chatHead button.modelButton {
+    flex-shrink: 1;
+    min-width: 0;
+  }
+  .app .studio .previewShortcut {
+    padding: 4px 7px;
+  }
+  .app .studio .previewShortcut button {
+    min-height: 41px;
+  }
+  .app .studio .previewShortcut button:first-child {
+    text-align: left;
+  }
+  .chatSheet[open] [data-sheet-handle],
+  .katanaSheet[open] [data-sheet-handle] {
+    touch-action: none;
+    cursor: grab;
+    user-select: none;
+    -webkit-user-select: none;
+  }
+  .app .studio .chatSheet[open] > div > [data-sheet-handle]:first-child,
+  .katanaSheet[open] > header[data-sheet-handle] {
+    position: sticky;
+    top: 0;
+    padding-top: 20px;
+    z-index: 4;
+  }
+  .katanaSheet[open] > header[data-sheet-handle]:after,
+  .chatSheet [data-sheet-handle]:before {
+    content: '';
+    position: absolute;
+    left: 50%;
+    top: 8px;
+    transform: translateX(-50%);
+    width: 38px;
+    height: 4px;
+    border-radius: 9px;
+    background: #a7bfd65c;
+  }
+  dialog:is(.chatSheet, .katanaSheet)[open] {
+    translate: 0 var(--sheet-pull, 0px);
+    transition: translate 0.16s cubic-bezier(0.2, 0.7, 0.26, 1);
+  }
+  dialog:is(.chatSheet, .katanaSheet)[data-dragging] {
+    transition: none;
+  }
+}
+@media (max-width: 359px) {
+  .app .studio .llAppLinks button {
+    padding-inline: 6px;
+    gap: 6px;
+  }
+  .app .studio .chatHead button.quiet {
+    min-width: 38px;
+  }
+  .app .studio .chatHead {
+    gap: 2px;
+    padding-inline: 6px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  dialog:is(.chatSheet, .katanaSheet)[open] {
+    transition: none;
+  }
+}

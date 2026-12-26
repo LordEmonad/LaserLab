@@ -1,0 +1,782 @@
+import './activity.css'
+import './finish.css'
+import { chatProvider, exemptChat, isLocalChat } from '../chatRouting'
+import { ImgnTurn } from './ImgnTurn'
+import { useEffect, useMemo, useState, useRef, type ReactNode } from 'react'
+import {
+  Check,
+  CircleAlert,
+  CircleCheck,
+  Clock3,
+  CornerDownRight,
+  History,
+  ListChecks,
+  Play,
+  ChevronDown,
+  Copy,
+  FileText,
+  FileCode2,
+  RotateCcw,
+  ArrowUpRight,
+  Globe2,
+  LoaderCircle,
+  FolderGit2,
+  MessageSquareDiff,
+  CalendarClock,
+  PencilLine,
+  Download,
+} from 'lucide-react'
+import Markdown from 'react-markdown'
+import gfm from 'remark-gfm'
+import type { ChatTurn, Conversation, CodePatch } from '../chat'
+import { api, useLab } from './context'
+
+export function download(name: string, content: string) {
+  const href = URL.createObjectURL(new Blob([content], { type: 'text/plain;charset=utf-8' }))
+  const a = document.createElement('a')
+  a.href = href
+  a.download = name
+  a.click()
+  setTimeout(() => URL.revokeObjectURL(href), 3000)
+}
+function CopyButton({ get, label }: { get: () => string; label: string }) {
+  const [done, set] = useState(false)
+  const { error } = useLab()
+  return (
+    <button
+      className="quiet"
+      title={label}
+      aria-label={label}
+      onClick={async () => {
+        try {
+          await navigator.clipboard.writeText(get())
+          set(true)
+          setTimeout(() => set(false), 1600)
+        } catch {
+          error('Clipboard unavailable. Select and copy the text.')
+        }
+      }}
+    >
+      {done ? <Check /> : <Copy />}
+    </button>
+  )
+}
+function Snippet({ children }: { children: ReactNode }) {
+  const ref = useRef<HTMLPreElement>(null)
+  return (
+    <div className="snippet">
+      <CopyButton label="Copy code" get={() => ref.current?.textContent ?? ''} />
+      <pre ref={ref}>{children}</pre>
+    </div>
+  )
+}
+function fileCount(count: number) {
+  return count + (count === 1 ? ' file' : ' files')
+}
+
+// An interrupted stream can lack final usage even after showing real output.
+export function estimatedCharge(usage: ChatTurn['usage']) {
+  if (usage.hold && !usage.cost) return 'Cost unknown'
+  return '$' + usage.cost.toFixed(6) + (usage.hold ? ' est. so far' : ' est.')
+}
+
+function Steering({ t }: { t: ChatTurn }) {
+  return (
+    <div className="steeringHistory" role="log" aria-label="Steering instructions">
+      {t.steering?.map((s) => {
+        const status = s.picked ? 'Picked up' : t.end ? 'Undelivered' : 'Queued'
+        return (
+          <div className="steerUpdate" key={s.id}>
+            <CornerDownRight />
+            <div>
+              <div className="steerText">{s.text}</div>
+              <small className={s.picked ? 'green' : t.end ? 'amber' : ''}>
+                {s.picked ? <Check /> : t.end ? <CircleAlert /> : <Clock3 />}
+                <span>{status}</span>
+                {s.picked
+                  ? s.call
+                    ? ' · Request ' + s.call
+                    : ''
+                  : t.end
+                    ? ' · Reply ended before delivery'
+                    : ' · Next request'}
+              </small>
+            </div>
+            <CopyButton label="Copy steering instruction" get={() => s.text} />
+          </div>
+        )
+      })}
+    </div>
+  )
+}
+
+type Draft = Pick<CodePatch, 'diff' | 'paths'>
+
+function patchLines(diff: string) {
+  let plus = 0,
+    minus = 0
+  const groups: { style: string; text: string }[] = []
+  for (const line of diff.split('\n')) {
+    let style = ''
+    if (/^(?:--- |\+\+\+ |@@)/.test(line)) style = 'hunk'
+    else if (line.startsWith('+')) {
+      plus++
+      style = 'added'
+    } else if (line.startsWith('-')) {
+      minus++
+      style = 'removed'
+    }
+    const prev = groups.at(-1)
+    if (prev?.style === style) prev.text += '\n' + line
+    else groups.push({ style, text: line })
+  }
+  return { plus, minus, groups }
+}
+
+function DiffView({ label, lines }: { label: string; lines: ReturnType<typeof patchLines> }) {
+  return (
+    <div className="patchScroll" tabIndex={0} role="region" aria-label={label}>
+      {lines.groups.map((group, i) => (
+        <pre key={i} className={group.style}>
+          {group.text || ' '}
+        </pre>
+      ))}
+    </div>
+  )
+}
+
+function EarlierDraft({ previous, index, current }: { previous: Draft; index: number; current?: Draft }) {
+  const [open, setOpen] = useState(false)
+  return (
+    <details onToggle={(e) => setOpen(e.currentTarget.open)}>
+      <summary>
+        <History />
+        <span>
+          {current ? 'Compare earlier draft ' : 'Earlier draft '}
+          {index + 1} · {previous.paths.length ? fileCount(previous.paths.length) : 'Copy only'}
+        </span>
+        <ChevronDown />
+      </summary>
+      {open && (
+        <>
+          <small>The earlier draft was set aside after steering. It was never applied.</small>
+          <div className="revisionGrid">
+            {[previous, current].map(
+              (d, i) =>
+                d && (
+                  <div key={i}>
+                    <b>{i ? 'Latest draft' : 'Earlier draft'}</b>
+                    <div className="mono">{d.paths.join(' · ')}</div>
+                    <DiffView lines={patchLines(d.diff)} label={i ? 'Latest diff' : 'Earlier diff'} />
+                  </div>
+                ),
+            )}
+          </div>
+        </>
+      )}
+    </details>
+  )
+}
+
+function NoDraft({ t }: { t: ChatTurn }) {
+  const attempted = t.status === 'No draft created' || !!t.priorDrafts?.length
+  return (
+    <div className="finishReport finishBrief" role="group" aria-label="Finish report">
+      <FileText />
+      <div>
+        <strong>{t.error ? t.status : attempted ? 'No draft created' : 'Read only'}</strong>
+        <small>
+          No files written · {t.priorDrafts?.length ? 'Earlier drafts set aside' : 'No draft checks run'}
+        </small>
+      </div>
+    </div>
+  )
+}
+
+function DraftChecks({ patch }: { patch: CodePatch }) {
+  if (!patch.checks.length) return <small className="amber">No draft checks run</small>
+  const count = (status: string) => patch.checks.filter((r) => r.after === status).length
+  const passed = count('passed'),
+    failed = count('failed'),
+    skipped = count('skipped')
+  return (
+    <details className="finishChecks">
+      <summary>
+        <ListChecks />
+        <span>
+          Local checks
+          <span className="finishCounts">
+            {passed > 0 && <span className="green">{passed} passed</span>}
+            {failed > 0 && <span className="red">{failed} failed</span>}
+            {skipped > 0 && <span className="amber">{skipped} skipped</span>}
+          </span>
+        </span>
+        <ChevronDown />
+      </summary>
+      <small>
+        In-memory findings · {patch.baseline} before → {patch.candidate} in the draft
+      </small>
+      {patch.checks.map((r, i) => (
+        <div key={i} className="diagnostic">
+          <b>{r.name}</b> · {r.before} → {r.after}
+          <small>{r.detail}</small>
+        </div>
+      ))}
+    </details>
+  )
+}
+
+function outcomeLabel(patch: CodePatch) {
+  if (patch.blocked) return 'Draft blocked'
+  if (patch.state === 'undone') return 'Undone'
+  if (patch.state === 'applied') return patch.copy ? 'Copy created' : 'Applied'
+  if (patch.copy && !patch.paths.length) return 'Copy only · no code changes'
+  return patch.copy ? 'Proposed changes in a test copy' : 'Proposed changes'
+}
+
+export function Review({
+  patch,
+  apply,
+  root,
+  disabled,
+  onPreview,
+  request,
+}: {
+  patch: CodePatch
+  apply: () => void
+  root?: string
+  disabled: boolean
+  onPreview?: () => void
+  request?: 'apply' | 'undo' | 'diff'
+}) {
+  const [open, set] = useState(request === 'apply' || request === 'undo')
+  const copyOnly = !!patch.copy && !patch.paths.length
+  const applied = patch.state === 'applied'
+  const undone = patch.state === 'undone'
+  const label = applied ? 'Undo changes' : patch.copy ? 'Create test copy' : 'Apply changes'
+  const { error, refresh } = useLab()
+  const [url, setUrl] = useState('')
+  const lines = useMemo(() => patchLines(patch.diff), [patch.diff])
+  const previewable =
+    !!patch.copy ||
+    (patch.previewable !== false &&
+      patch.paths.every((p) => /\.(?:html?|css|[mc]?js|svg|json|webmanifest)$/i.test(p)))
+  const play = previewable && patch.state === 'pending' && onPreview
+  const count = fileCount(patch.paths.length)
+  const outcome = outcomeLabel(patch)
+  const summary = copyOnly
+    ? applied
+      ? 'Copy only · No code changes'
+      : 'No files written'
+    : undone
+      ? 'Original state restored for ' + count
+      : applied
+        ? count + ' changed' + (patch.copy ? ' in the copy' : '')
+        : count + ' in draft · No files written'
+  return (
+    <div className="draftPatch finishReport" role="group" aria-label="Finish report">
+      <div className="finishHead">
+        <div className={'finishMark ' + (patch.blocked ? 'amber' : applied ? 'green' : 'cyan')}>
+          {patch.blocked ? (
+            <CircleAlert />
+          ) : applied ? (
+            <CircleCheck />
+          ) : undone ? (
+            <RotateCcw />
+          ) : copyOnly ? (
+            <Copy />
+          ) : (
+            <FileCode2 />
+          )}
+        </div>
+        <div>
+          <strong>{outcome}</strong>
+          <small>{summary}</small>
+        </div>
+        {!copyOnly && (
+          <span className="mono">
+            <span className="green">+{lines.plus}</span> <span className="red">−{lines.minus}</span>
+          </span>
+        )}
+      </div>
+      {patch.copy && (
+        <div className="copyInfo">
+          <strong>{patch.copy.name}</strong>
+          <small>
+            {root
+              ? root + (root.includes('\\') ? '\\' : '/') + patch.copy.name
+              : 'Original project unavailable'}
+          </small>
+          <small>
+            {patch.copy.count} static files · {patch.copy.assets} assets ·{' '}
+            {(patch.copy.bytes / 1048576).toFixed(2)} MiB
+          </small>
+          {!!patch.copy.masked.length && (
+            <small>
+              Credentials removed from {patch.copy.masked.join(', ')}. Online features may be unavailable.
+            </small>
+          )}
+          {!!patch.copy.omitted.length && (
+            <details>
+              <summary>
+                Excluded files <ChevronDown />
+              </summary>
+              <small>{patch.copy.omitted.join(', ')}</small>
+            </details>
+          )}
+          <small>Original files stay in place. Delete the independent copy manually when finished.</small>
+          {applied && patch.copy.project && (
+            <div className="reviewActions">
+              {url ? (
+                <a href={url} target="_blank" rel="noreferrer">
+                  Open preview ↗
+                </a>
+              ) : (
+                <button
+                  onClick={() =>
+                    api('chat/project/' + patch.copy!.project + '/preview', {})
+                      .then(({ url }) => setUrl(url))
+                      .catch((e) => error(e.message))
+                  }
+                >
+                  Start 15 min preview
+                </button>
+              )}
+              <button
+                className="primary"
+                onClick={() => {
+                  refresh()
+                  sessionStorage.setItem('llHandoff', JSON.stringify({ project: patch.copy!.project }))
+                  sessionStorage.removeItem('laserlab.conversation')
+                  location.reload()
+                }}
+              >
+                New chat in copy
+              </button>
+            </div>
+          )}
+        </div>
+      )}
+      {!patch.copy && !!patch.directories?.length && (
+        <small>New folders · {patch.directories.join(', ')}</small>
+      )}
+      {!copyOnly && (
+        <details
+          className="finishChanges"
+          open={!!request || (lines.plus + lines.minus <= 10 && patch.diff.length < 1400)}
+        >
+          <summary>
+            <FileCode2 />
+            <span className="mono">{patch.paths.join(' · ')}</span>
+            <ChevronDown />
+          </summary>
+          <DiffView lines={lines} label="Proposed diff" />
+        </details>
+      )}
+      <DraftChecks patch={patch} />
+      {!undone && !patch.blocked && (
+        <small className="finishNext">
+          {copyOnly
+            ? 'Check that the copy loads and its assets work.'
+            : play
+              ? 'Play the draft before approving. In-memory checks can’t verify the browser experience.'
+              : 'Verify the behavior in the full project. Local checks run in memory.'}
+        </small>
+      )}
+      {patch.notes.map((n) => (
+        <small className="amber" key={n}>
+          {n}
+        </small>
+      ))}
+      {patch.blocked ? (
+        <p className="amber">{patch.blocked}</p>
+      ) : (
+        patch.state !== 'undone' &&
+        !(patch.copy && applied) && (
+          <div className="reviewActions">
+            {!open ? (
+              <>
+                {play && (
+                  <button className="playDraft" disabled={disabled || !root} onClick={play}>
+                    <Play />
+                    Play draft
+                  </button>
+                )}
+                <button
+                  disabled={disabled || !root}
+                  onClick={() => set(true)}
+                  className={applied ? '' : 'primary'}
+                >
+                  {applied ? <RotateCcw /> : <Check />}
+                  {label}
+                </button>
+                {!copyOnly && (
+                  <button className="quiet" onClick={() => download('laserlab.patch', patch.diff)}>
+                    <Download />
+                    Diff
+                  </button>
+                )}
+              </>
+            ) : (
+              <>
+                <small>
+                  {patch.copy
+                    ? 'Create this new test folder under'
+                    : applied
+                      ? 'Restore the original files in'
+                      : 'Write the changes to'}{' '}
+                  {root}? {applied ? 'This removes files created by the draft.' : ''}
+                </small>
+                <button onClick={() => set(false)}>Cancel</button>
+                <button
+                  disabled={disabled}
+                  className="primary"
+                  onClick={() => {
+                    set(false)
+                    apply()
+                  }}
+                >
+                  Confirm {applied ? 'undo' : 'apply'}
+                </button>
+              </>
+            )}
+          </div>
+        )
+      )}
+    </div>
+  )
+}
+export function Answer({ text }: { text: string }) {
+  return (
+    <div className="markdown">
+      <Markdown
+        remarkPlugins={[gfm]}
+        skipHtml
+        components={{
+          img: ({ alt }) => <em>{alt}</em>,
+          pre: ({ children }) => <Snippet>{children}</Snippet>,
+          a: ({ href, children }) =>
+            href && /^https?:\/\//i.test(href) ? (
+              <a target="_blank" rel="noreferrer" href={href}>
+                {children}
+              </a>
+            ) : (
+              <span>{children}</span>
+            ),
+        }}
+      >
+        {text}
+      </Markdown>
+    </div>
+  )
+}
+function Timeline({ t }: { t: ChatTurn }) {
+  const [now, tick] = useState(Date.now)
+  const scroll = useRef<HTMLDivElement>(null),
+    follow = useRef(true)
+  useEffect(() => {
+    const el = scroll.current
+    if (el && follow.current && !t.end) el.scrollTop = el.scrollHeight
+  }, [t])
+  useEffect(() => {
+    if (t.end) return
+    const timer = window.setInterval(() => tick(Date.now()), 500)
+    return () => clearInterval(timer)
+  }, [t.end])
+  const events = t.activity ?? []
+  const span = (at: number) => (Math.max(0, at - t.start) / 1000).toFixed(1) + 's'
+  const latest = events.at(-1)
+  const status = t.patch && t.patch.state !== 'pending' ? outcomeLabel(t.patch) : t.status
+  const provider = chatProvider(t.model)
+  return (
+    <details className="trace">
+      <summary>
+        <span className={t.end ? '' : 'liveDot'} />
+        <b>{t.end ? (t.status === 'Complete' ? 'Activity' : 'Activity · ' + status) : t.status}</b>
+        <span>
+          {events.length} events · {span(t.end ?? now)}
+        </span>
+        <ChevronDown />
+      </summary>
+      <div
+        className="traceBody"
+        ref={scroll}
+        onScroll={(e) => {
+          const el = e.currentTarget
+          follow.current = el.scrollHeight - el.clientHeight - el.scrollTop < 36
+        }}
+      >
+        <div className="traceIntro">
+          {t.imgn
+            ? 'Local activity and imgnAI status updates.'
+            : 'Local activity and ' + provider + ' updates. Private model reasoning is unavailable.'}
+        </div>
+        {events.map((row, i) => (
+          <div key={i} className={'traceRow' + (row.problem ? ' problem' : '')}>
+            <time title={new Date(row.at).toLocaleString()}>{span(row.at)}</time>
+            <div>
+              <b>{row.label}</b>
+              {row.detail && <small>{row.detail}</small>}
+            </div>
+          </div>
+        ))}
+        {!t.end && latest && now - latest.at > 3000 && (
+          <small>
+            {t.imgn
+              ? 'Waiting for imgnAI to report the next update…'
+              : t.status === 'Waiting for output'
+                ? provider +
+                  ' has not returned text or a tool call yet. ' +
+                  (t.lastPacket
+                    ? 'Last stream packet ' + Math.max(0, Math.floor((now - t.lastPacket) / 1000)) + 's ago.'
+                    : '')
+                : t.status === 'Connecting'
+                  ? 'Contacting ' + provider + '…'
+                  : t.status.includes('Checking')
+                    ? 'Running local checks…'
+                    : 'Waiting for another update…'}
+          </small>
+        )}
+        {t.end && t.status === 'Interrupted' && <small>Interrupted · Check usage before retrying.</small>}
+      </div>
+    </details>
+  )
+}
+export function Turn({
+  t,
+  id,
+  onChange,
+  onReuse,
+  onPreview,
+  onAnimate,
+  onRoutine,
+  busy,
+}: {
+  t: ChatTurn
+  id: string
+  onChange: (chat: Conversation) => void
+  onReuse: (t: ChatTurn) => void
+  onPreview?: (turn: string) => void
+  onAnimate?: (url: string, video: boolean) => void
+  onRoutine?: (t: ChatTurn) => void
+  busy: boolean
+}) {
+  const { state, error, select, refresh } = useLab()
+  const [saving, setSaving] = useState(false)
+  const project = state.projects.find((p) => p.id === t.project)
+  const audit = state.history.find((h) => h.id === t.audit)
+  const u = t.usage
+  async function review() {
+    setSaving(true)
+    try {
+      onChange(
+        await api('chat/' + id + '/review', {
+          turn: t.id,
+          action: t.patch?.state === 'applied' ? 'undo' : 'apply',
+        }),
+      )
+      refresh()
+    } catch (e) {
+      error((e as Error).message)
+    } finally {
+      setSaving(false)
+    }
+  }
+  return (
+    <article className="turn">
+      <div className="userLine">
+        {t.attachments.length > 0 && (
+          <div className="fileRow">
+            {t.attachments.map((f, i) =>
+              f.image ? (
+                <img key={i} alt={f.name} src={f.image} />
+              ) : (
+                <span key={i}>
+                  <FileText />
+                  {f.name}
+                </span>
+              ),
+            )}
+          </div>
+        )}
+        <div className="question">{t.prompt}</div>
+        <div className="turnTools">
+          {project && (
+            <span>
+              <FolderGit2 />
+              {project.name}
+            </span>
+          )}
+          {audit && (
+            <button className="quiet" onClick={() => select(audit.project.id, audit.id, 'Findings')}>
+              Audit {audit.id.slice(0, 8)} <ArrowUpRight />
+            </button>
+          )}
+          {t.web && (
+            <span>
+              <Globe2 />
+              Web
+            </span>
+          )}
+          <button
+            className="quiet"
+            aria-label="Reuse prompt"
+            title="Reuse prompt"
+            disabled={busy}
+            onClick={() => onReuse(t)}
+          >
+            <PencilLine />
+          </button>
+          <CopyButton label="Copy prompt" get={() => t.prompt} />
+        </div>
+      </div>
+      <div className="response">
+        {t.imgn ? (
+          <ImgnTurn t={t} busy={busy} onAnimate={onAnimate}>
+            {t.answer && <Answer text={t.answer} />}
+          </ImgnTurn>
+        ) : (
+          <div className="responseHead">
+            <img src="/mark.svg" alt="" />
+            <strong>
+              {(state.chatCatalog ?? state.catalog).find((c) => c.id === t.model)?.name ??
+                state.catalog.find((c) => c.id === t.model)?.name ??
+                t.model}
+            </strong>
+            {state.catalog.some((c) => c.id === t.model) && <span>{t.effort}</span>}
+            {!t.end && !t.activity && (
+              <span className="pulseLabel">
+                <LoaderCircle />
+                {t.status}
+              </span>
+            )}
+          </div>
+        )}
+        {!!t.omitted && (
+          <small>
+            {t.omitted} earlier or unfinished {t.omitted === 1 ? 'turn' : 'turns'} excluded from context
+          </small>
+        )}
+        {t.activity ? (
+          <Timeline t={t} />
+        ) : (
+          t.actions.length > 0 && (
+            <details className="actions" open={!t.end}>
+              <summary>
+                {t.actions.length} project steps
+                <ChevronDown />
+              </summary>
+              {t.actions.map((v, i) => (
+                <small key={i}>{v}</small>
+              ))}
+            </details>
+          )
+        )}
+        {!t.imgn &&
+          t.answer &&
+          (t.mediaPlan ? (
+            <details className="preparedBrief">
+              <summary>
+                {t.mediaPlan.kind === 'music'
+                  ? 'Music direction'
+                  : t.mediaPlan.kind === 'video'
+                    ? 'Shot direction'
+                    : 'Art direction'}{' '}
+                · View full brief
+              </summary>
+              <Answer text={t.answer} />
+            </details>
+          ) : (
+            <Answer text={t.answer} />
+          ))}
+        {t.sources.length > 0 && (
+          <div className="chatSources">
+            {t.sources.map((s) => (
+              <a key={s.url} href={s.url} target="_blank" rel="noreferrer">
+                <Globe2 />
+                {s.title}
+              </a>
+            ))}
+          </div>
+        )}
+        {!!t.steering?.length && <Steering t={t} />}
+        {!!t.priorDrafts?.length && (
+          <div className="priorDrafts">
+            {t.priorDrafts.map((d, i) => (
+              <EarlierDraft key={i} previous={d} index={i} current={t.patch} />
+            ))}
+          </div>
+        )}
+        {t.end &&
+          !t.imgn &&
+          (t.patch ? (
+            <Review
+              patch={t.patch}
+              root={project?.target}
+              disabled={busy || saving}
+              apply={review}
+              onPreview={onPreview && (() => onPreview(t.id))}
+            />
+          ) : t.project ? (
+            <NoDraft t={t} />
+          ) : null)}
+        {t.error && <p className="amber">{t.error}</p>}
+        {t.end && (
+          <div className="turnTools">
+            {t.answer && <CopyButton label="Copy reply" get={() => t.answer} />}
+            <button
+              className="quiet"
+              disabled={busy}
+              onClick={() => onReuse(t)}
+              title="Return the prompt to the editor"
+            >
+              <MessageSquareDiff />
+              {t.error ? 'Try again' : 'Reuse'}
+            </button>
+            {onRoutine && t.answer.trim() && !t.error && !t.imgn && (
+              <button
+                className="quiet"
+                disabled={busy}
+                onClick={() => onRoutine(t)}
+                title="Open an editable routine with this model and prompt. Files and earlier messages stay out."
+              >
+                <CalendarClock /> Make routine
+              </button>
+            )}
+            {t.imgn ? (
+              <span>{((t.end - t.start) / 1000).toFixed(1)}s</span>
+            ) : (
+              <details>
+                <summary>
+                  {exemptChat(t.model) && !u.hold && !u.cost
+                    ? isLocalChat(t.model)
+                      ? 'Local'
+                      : 'ChatGPT account'
+                    : estimatedCharge(u)}{' '}
+                  · {((t.end - t.start) / 1000).toFixed(1)}s <ChevronDown />
+                </summary>
+                <small>
+                  {u.calls} {u.calls === 1 ? 'call' : 'calls'} ·{' '}
+                  {u.hold && !u.input ? (
+                    'No final usage received'
+                  ) : (
+                    <>
+                      {u.input.toLocaleString()} input · {u.cached.toLocaleString()} cached ·{' '}
+                      {u.output.toLocaleString()} output · {u.searches}{' '}
+                      {u.searches === 1 ? 'search' : 'searches'}
+                    </>
+                  )}
+                </small>
+              </details>
+            )}
+          </div>
+        )}
+        {!t.imgn && u.hold > 0 && t.end && (
+          <small className="amber">
+            Usage unknown · ${u.hold.toFixed(6)} reserved. Check the provider log.
+          </small>
+        )}
+      </div>
+    </article>
+  )
+}

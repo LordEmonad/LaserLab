@@ -1,0 +1,94 @@
+.llPlayer {
+  position: relative;
+  width: 100%;
+  min-width: 0;
+  background: #05090f;
+}
+.lcCard .llPlayer video,
+.lrResult .llPlayer video {
+  aspect-ratio: 9 / 16;
+}
+.lmStage > .llPlayer {
+  position: absolute;
+  inset: 0;
+}
+.llPlayer button.llPlay {
+  position: absolute;
+  z-index: 1;
+  inset: 0;
+  margin: auto;
+  display: grid;
+  place-items: center;
+  width: 60px;
+  height: 60px;
+  border: none;
+  background: transparent;
+  box-shadow: none;
+  padding: 0;
+  color: #eefaff;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+.llPlayer a.llOpenVideo {
+  position: absolute;
+  z-index: 2;
+  top: 9px;
+  right: 9px;
+  min-height: 40px;
+  padding: 8px 12px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  line-height: 1.2;
+  font-size: 13px;
+  font-weight: 550;
+  border-radius: 20px;
+  border: 1px solid #bbd4eb42;
+  color: white;
+  background: #081420de;
+  touch-action: manipulation;
+}
+.llPlayer a.llOpenVideo svg {
+  width: 15px;
+  height: 15px;
+}
+.llPlayer button.llPlay:not(:disabled):is(:hover, :active, :focus-visible) {
+  background: transparent;
+}
+.llPlayer .llPlay span {
+  display: grid;
+  place-items: center;
+  width: 60px;
+  height: 60px;
+  border-radius: 50%;
+  border: 1px solid #cffaffb5;
+  background: linear-gradient(155deg, #19354ee6, #061428ef);
+  box-shadow:
+    0 4px 22px #0008,
+    inset 0 1px 6px #8fe2ff45;
+}
+.llPlayer .llPlay:is(:hover, :focus-visible) span {
+  border-color: #8fffea;
+  color: #8fffea;
+}
+.llPlayer button.llPlay span svg {
+  width: 25px;
+  height: 25px;
+  color: inherit;
+}
+.llPlayer .llPlaybackStatus {
+  position: absolute;
+  z-index: 2;
+  top: 55px;
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 6px 12px;
+  background: #06111cde;
+  border-radius: 10px;
+  font-size: 13px;
+  width: max-content;
+  max-width: 96%;
+  color: #ecf7ff;
+  text-align: center;
+  pointer-events: none;
+}

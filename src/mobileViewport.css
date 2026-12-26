@@ -1,0 +1,40 @@
+@media (max-width: 960px) {
+  html:has(.app .studio),
+  body:has(.app .studio) {
+    overflow: hidden;
+    overscroll-behavior: none;
+  }
+  #root:has(.app .studio) {
+    position: fixed;
+    inset: var(--ll-top, 0px) 0 auto;
+    height: var(--ll-height, 100dvh);
+  }
+  #root .studio {
+    height: var(--ll-height, 100dvh);
+    min-height: 0;
+  }
+  #root .app :is(input:not([type='checkbox']):not([type='radio']), textarea, select) {
+    font-size: max(16px, 1rem);
+  }
+  #root .app :is(button, summary) {
+    touch-action: manipulation;
+    -webkit-tap-highlight-color: transparent;
+  }
+}
+@media (max-width: 940px) {
+  .app .studio .previewPane {
+    inset: var(--ll-top, 0px) 0 auto;
+    height: var(--ll-height, 100dvh);
+    padding-top: env(safe-area-inset-top, 0px);
+    padding-inline: env(safe-area-inset-left, 0px) env(safe-area-inset-right, 0px);
+  }
+  .app .studio .previewFoot {
+    min-height: calc(58px + env(safe-area-inset-bottom, 0px));
+  }
+  .app .studio .previewRestore {
+    top: calc(58px + env(safe-area-inset-top, 0px));
+  }
+  .app .studio .previewPane button.quiet {
+    min-height: 38px;
+  }
+}

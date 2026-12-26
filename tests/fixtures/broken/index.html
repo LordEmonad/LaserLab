@@ -1,0 +1,20 @@
+<!doctype html>
+<html>
+<head>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>LaserLab defect fixture</title>
+</head>
+<body>
+<main>
+<h1>Seeded failures</h1>
+<img src="/missing.png" width="96" height="96" id="absent">
+<a id="fragment" href="#nowhere">Broken link</a>
+<div id="oversize" style="width:2200px;height:48px;background:#0148a2"></div>
+</main>
+<script>
+console.error('Fixture token=local-private-value')
+fetch('/write', {method:'POST', body:'must stay blocked'}).catch(()=>{})
+throw new Error('fixture runtime failure')
+</script>
+</body>
+</html>

@@ -1,0 +1,202 @@
+.taskStart {
+  width: min(100%, 716px);
+  margin: clamp(4px, 5vh, 68px) auto 0;
+}
+.taskIntro {
+  display: grid;
+  gap: 14px;
+  margin-bottom: 22px;
+}
+.taskIntro .taskEyebrow {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  color: #b4c2d6;
+  font: 12px var(--mono);
+}
+.taskEyebrow span {
+  color: #40516a;
+}
+.app .taskIntro h1 {
+  font-size: clamp(27px, 3.1vw, 41px);
+  font-weight: 580;
+  line-height: 1.13;
+  letter-spacing: -0.05em;
+}
+.taskIntro button.link {
+  font-size: 14px;
+  color: #e1ecff;
+}
+.taskIntro .muted {
+  font-size: 13px;
+}
+.taskIntro .link:last-child {
+  color: var(--blue);
+}
+.taskPanel {
+  background: #10141b;
+  border-color: #303b49;
+  box-shadow: 0 12px 36px #0002;
+}
+.taskPanel .auditBody {
+  padding: 23px 26px 20px;
+}
+.taskPanel .auditFooter {
+  padding: 18px 26px;
+  background: #0e1219;
+}
+.repoControls {
+  display: flex;
+  flex-direction: column;
+  gap: 15px;
+}
+.repoSummary {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 11px;
+  font: 12px/1.6 var(--mono);
+  color: #bccee6;
+}
+.repoSummary svg {
+  color: #63b4ff;
+}
+.repoSummary i {
+  display: inline-block;
+  width: 3px;
+  height: 3px;
+  background: #587290;
+  border-radius: 50%;
+}
+.app .goalBox,
+dialog .goalBox {
+  background: #0a0d12;
+  font: inherit;
+  font-size: 16px;
+  line-height: 1.55;
+  box-shadow: 0 1px 2px #0001;
+  padding: 14px 16px;
+  border-radius: 9px;
+  min-height: 80px;
+  max-height: 280px;
+}
+.auditTarget + .goalBox {
+  margin-top: 13px;
+}
+.taskHints {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-top: -3px;
+}
+.taskHints button {
+  background: #151b24;
+  border-color: #2d3848;
+  border-radius: 18px;
+  min-height: 28px;
+  font-size: 12px;
+  padding: 5px 11px;
+  color: #c6d6ee;
+  font-weight: 450;
+}
+.taskModes {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 4px;
+  padding: 4px;
+  border: 1px solid #282f39;
+  background: #0a0d12;
+  border-radius: 10px;
+}
+.taskModes button {
+  background: none;
+  border-color: transparent;
+  color: #aab5c8;
+  white-space: normal;
+  padding: 8px;
+}
+.taskModes button[aria-pressed='true'] {
+  background: #152e51;
+  color: #a5d2ff;
+  border-color: #28538a;
+}
+.taskModes + .modeNote {
+  font-size: 12px;
+  color: #aebbd0;
+  margin-top: -6px;
+}
+.auditScope + .taskModes {
+  margin-bottom: 15px;
+}
+.repoControls .toggle {
+  font-size: 13px;
+}
+.repoControls .auditNotice:not(:empty) {
+  margin-top: 0;
+}
+.repoChecks {
+  display: grid;
+  gap: 16px;
+}
+.repoChecks > div {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+  overflow-wrap: anywhere;
+}
+.repoChecks > div svg {
+  margin-top: 1px;
+}
+.repoChecks p {
+  font-size: 13px;
+  line-height: 1.5;
+  margin-top: 4px;
+}
+.repoList > div {
+  max-height: 174px;
+  overflow: auto;
+  padding: 8px 0;
+  display: grid;
+  gap: 9px;
+}
+.repoList code {
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+.repoList input:not([type='checkbox']) {
+  margin-top: 8px;
+}
+.repoList small {
+  line-height: 1.5;
+}
+.repoList summary small {
+  margin: 0;
+}
+@media (max-width: 600px) {
+  .taskPanel .auditBody,
+  .taskPanel .auditFooter {
+    padding: 16px;
+  }
+  .taskStart {
+    margin: 4px auto;
+  }
+  .taskIntro {
+    gap: 12px;
+  }
+  .taskIntro .taskEyebrow {
+    font-size: 11px;
+  }
+  .repoSummary {
+    font-size: 11px;
+    gap: 6px;
+  }
+  .taskModes button {
+    padding: 6px;
+    font-size: 12px;
+    gap: 5px;
+  }
+  .taskHints button {
+    font-size: 11px;
+    padding: 5px 8px;
+  }
+}

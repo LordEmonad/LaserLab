@@ -1,0 +1,147 @@
+.fileInspector .projectNotes {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 9px;
+  padding: 12px;
+  background: linear-gradient(155deg, #142437, #0e1520 70%);
+  border: 1px solid #2b3a51;
+  border-radius: 14px;
+}
+.projectNotes header,
+.memorySave,
+.memoryActions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.projectNotes header > svg {
+  color: var(--cyan);
+}
+.projectNotes header small {
+  margin-left: auto;
+  font-variant-numeric: tabular-nums;
+}
+.projectNotes small:not(.amber) {
+  color: #acbfd6;
+  font-size: 12px;
+  line-height: 1.5;
+}
+.projectNotes .pinNotice {
+  border-left: 2px solid #edba70;
+  padding-left: 8px;
+}
+.memoryNote {
+  border: 1px solid #293748;
+  border-radius: 10px;
+  padding: 10px;
+  background: #101923;
+}
+.memoryNote.included {
+  border-color: #375e83;
+  background: #142941;
+}
+.app .studio .projectNotes .memoryNote label {
+  display: flex;
+  flex-direction: row;
+  align-items: flex-start;
+  gap: 10px;
+  color: #deebfa;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font-size: 13px;
+  line-height: 1.5;
+  cursor: pointer;
+}
+.app .studio .projectNotes .memoryNote input[type='checkbox'] {
+  width: 16px;
+  height: 16px;
+  margin: 1px 0 0;
+  flex: none;
+  accent-color: #62b5ff;
+}
+.memoryNote.included label small {
+  color: #88cdff;
+}
+.memoryActions {
+  justify-content: flex-end;
+  margin: 3px 0 -5px 24px;
+  gap: 6px;
+}
+.chatSheet .memoryActions button.quiet {
+  font-size: 12px;
+  gap: 5px;
+  min-width: 32px;
+  padding: 4px 8px;
+}
+.chatSheet .memoryActions button.pinNote {
+  margin-right: auto;
+  color: #a2c9f6;
+}
+.chatSheet .memoryActions button.pinNote[aria-pressed='true'] {
+  background: #30679e55;
+  color: #bbe2ff;
+}
+.memoryActions button svg {
+  width: 15px;
+  height: 15px;
+}
+.fileInspector .projectNotes form {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 7px;
+}
+.fileInspector .projectNotes textarea {
+  resize: vertical;
+  min-height: 60px;
+  padding: 10px;
+  font-size: 13px;
+  border-radius: 9px;
+  background: #0b111a;
+}
+.projectNotes .memorySave select {
+  flex: 1 1 120px;
+  font-size: 13px;
+}
+.projectNotes .memorySave button {
+  flex: 0 1 auto;
+}
+.app .studio .attached .memoryBadge {
+  padding: 1px 5px 1px 9px;
+  background: #1b2636;
+  gap: 1px;
+}
+.app .studio .attached .memoryBadge.active {
+  background: #15334e;
+}
+.app .studio .attached .memoryBadge button {
+  min-height: 27px;
+  min-width: 26px;
+  gap: 5px;
+  padding: 0;
+  color: #aac3df;
+  font-size: 12px;
+}
+.app .studio .attached .memoryBadge.active button {
+  color: #9ed7ff;
+}
+.app .studio .attached .memoryBadge button:hover {
+  color: white;
+}
+@media (max-width: 700px) {
+  .app .studio .attached .memoryBadge button {
+    min-height: 36px;
+    min-width: 34px;
+    font-size: 13px;
+  }
+  .app .studio .memoryActions button.quiet {
+    min-height: 40px;
+    min-width: 40px;
+  }
+  .app .studio .projectNotes header small {
+    margin-left: 0;
+  }
+  .app .studio .projectNotes .memorySave button {
+    flex-grow: 1;
+  }
+}

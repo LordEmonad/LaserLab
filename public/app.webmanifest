@@ -1,0 +1,15 @@
+{
+  "id": "/lab",
+  "name": "LaserLab",
+  "short_name": "LaserLab",
+  "description": "Chat, edit and review with Fortytwo Laser Blue.",
+  "start_url": "/lab",
+  "scope": "/",
+  "display": "standalone",
+  "theme_color": "#090c12",
+  "background_color": "#090c12",
+  "icons": [
+    { "src": "/icon-192.png", "type": "image/png", "sizes": "192x192" },
+    { "src": "/icon-512.png", "type": "image/png", "sizes": "512x512", "purpose": "any maskable" }
+  ]
+}

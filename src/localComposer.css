@@ -1,0 +1,505 @@
+.lcModels,
+.lcReview,
+.lcCard {
+  --lc-ink: #87ebd4;
+  --lc-line: #6eded12b;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.lcModels {
+  margin-top: 6px;
+  padding: 16px 0 4px;
+  border-top: 1px solid #afc8ff21;
+}
+.lcTitle,
+.lcTitle small,
+.lcLinks,
+.lcLinks a,
+.lcProgress,
+.lcNote {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.lcTitle {
+  font-size: 14px;
+  font-weight: 570;
+  letter-spacing: -0.02em;
+  color: #eafdfc;
+}
+.lcTitle svg.lucide,
+.lcProgress svg.lucide {
+  width: 18px;
+  height: 18px;
+  color: var(--lc-ink);
+  flex: none;
+}
+.studio .lcTitle small {
+  margin-left: auto;
+  font-size: 11px;
+  color: var(--lc-ink);
+  font-weight: 480;
+  letter-spacing: 0.01em;
+}
+.lcChoices {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+}
+.studio .lcChoices button {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 12px 2px 10px;
+  font-size: 12px;
+  line-height: 1.2;
+  letter-spacing: -0.01em;
+  white-space: normal;
+  background: linear-gradient(155deg, #162b34, #121e2a);
+  border: 1px solid var(--lc-line);
+  border-radius: 13px;
+}
+.studio .lcChoices button[aria-pressed='true'],
+.studio .lcChoices button:hover:not(:disabled) {
+  background: #1d393e;
+  border-color: #66d7bf;
+}
+.studio .lcChoices svg {
+  color: var(--lc-ink);
+  width: 20px;
+  height: 20px;
+  margin: 0 auto 3px;
+}
+.studio .lcChoices svg:last-child {
+  width: 13px;
+  height: 13px;
+  position: absolute;
+  right: 6px;
+  top: 7px;
+}
+.studio .lcChoices small {
+  font-size: 10.5px;
+  color: #bbccdb;
+  font-weight: 410;
+}
+.lcReview {
+  gap: 13px;
+  line-height: 1.55;
+}
+.lcVideoReview {
+  gap: 10px;
+}
+.lcVideoReview .lcPrompt {
+  max-height: min(14dvh, 108px);
+  padding: 10px 12px;
+  scrollbar-width: thin;
+}
+.lcVideoReview .h3Direction {
+  min-width: 0;
+}
+.lcScript {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 6px;
+}
+.lcScript .lcTitle {
+  justify-content: space-between;
+}
+.studio .lcScript button.quiet {
+  color: var(--lc-ink);
+}
+.studio .lcScript textarea {
+  box-sizing: border-box;
+  width: 100%;
+  max-height: min(32dvh, 290px);
+  border: 1px solid var(--lc-line);
+  background: #080f18;
+  border-radius: 12px;
+  padding: 11px;
+  resize: vertical;
+  font: 13px/1.55 var(--mono, monospace);
+  overflow-wrap: anywhere;
+  scrollbar-width: thin;
+}
+.studio .lcScript textarea:focus {
+  outline: 1px solid var(--lc-ink);
+}
+@media (max-width: 600px) {
+  .studio .lcScript textarea {
+    font-size: 16px;
+  }
+}
+.lcPrompt {
+  max-height: min(35dvh, 285px);
+  overflow: auto;
+  overscroll-behavior: contain;
+  background: #080f18;
+  border: 1px solid var(--lc-line);
+  border-radius: 12px;
+  padding: 14px;
+  font-size: 14px;
+  white-space: pre-wrap;
+}
+.studio .lcReview .lcStart {
+  min-height: 46px;
+  justify-content: center;
+  color: #052d32;
+  font-weight: 650;
+  background: linear-gradient(125deg, #aaf8de, #78ddde);
+  border: 0;
+  box-shadow: 0 6px 22px #51e8d517;
+}
+.studio .lcReview .lcStart:not(:disabled):hover {
+  background: #abffec;
+}
+.studio .composerTools .quiet.lcPicker {
+  margin-left: auto;
+  color: #90ead5;
+}
+.studio .lcNote {
+  justify-content: center;
+  gap: 6px;
+  font-size: 12px;
+  color: #aec7cf;
+  padding-top: 4px;
+}
+.studio .lcNote button.quiet {
+  font-size: 12px;
+  color: #88e2d1;
+}
+.lcTurn {
+  gap: 0;
+}
+.lcMessage {
+  width: fit-content;
+  max-width: 91%;
+  padding: 12px 17px;
+  border-radius: 19px;
+  background: #193248;
+  white-space: pre-wrap;
+  line-height: 1.55;
+  font-size: 15px;
+}
+.lcCard {
+  border: 1px solid var(--lc-line);
+  border-radius: 18px;
+  overflow: hidden;
+  gap: 0;
+  background: linear-gradient(133deg, #11262e, #101724 72%);
+}
+.lcCard .lcTitle {
+  padding: 15px 17px;
+  border-bottom: 1px solid #b7eeff0e;
+}
+.lcCard > .lcSource {
+  padding: 8px 17px;
+  color: #b3d7dd;
+  font-size: 12px;
+  line-height: 1.45;
+  background: #8ecee905;
+}
+.lcCard :is(img, video) {
+  display: block;
+  width: 100%;
+  max-height: min(54dvh, 540px);
+  background: #05090f;
+  object-fit: contain;
+}
+.lcCard audio {
+  display: block;
+  width: calc(100% - 32px);
+  margin: 18px 16px 6px;
+}
+.lcLinks {
+  flex-wrap: wrap;
+  justify-content: space-between;
+  padding: 6px 10px;
+}
+.studio .lcLinks :is(button.quiet, a) {
+  padding: 6px 8px;
+  min-height: 36px;
+  color: #afeae1;
+  font-size: 13px;
+}
+.studio .lcLinks svg.lucide {
+  width: 16px;
+  height: 16px;
+}
+.lcProgress {
+  padding: 22px 18px;
+  color: #cce0ea;
+  font-size: 14px;
+  line-height: 1.55;
+}
+.lcWorking {
+  display: grid;
+  gap: 10px;
+  padding: 21px 18px 12px;
+}
+.lcWorking .lcProgress {
+  padding: 0;
+}
+.lcWorking progress {
+  width: 100%;
+  height: 5px;
+  accent-color: var(--lc-ink);
+  border-radius: 8px;
+  overflow: hidden;
+}
+.lcWorking small {
+  color: #a3bbcd;
+  font-size: 12px;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .lcProgress svg,
+  .lcStart .lucide-loader-circle {
+    animation: spinChat 1.2s linear infinite;
+  }
+}
+@media (max-width: 540px) {
+  .studio .lcNote {
+    font-size: 11px;
+  }
+  .studio .lcNote button.quiet {
+    min-height: 40px;
+    padding: 4px 8px;
+  }
+  .studio .lcChoices button {
+    font-size: 12px;
+    min-width: 0;
+  }
+  .studio .lcLinks :is(button.quiet, a) {
+    min-height: 42px;
+    font-size: 12px;
+  }
+  .lcLinks {
+    gap: 3px;
+    padding: 4px 6px;
+  }
+}
+
+.lcDraft.lcCard {
+  padding: clamp(14px, 3vw, 23px);
+  gap: 14px;
+  line-height: 1.5;
+  font-size: 14px;
+}
+.lcDraft .lcTitle,
+.lcDraft .lcLinks {
+  padding: 0;
+}
+.lcDraft strong {
+  font-size: 17px;
+  letter-spacing: -0.025em;
+  color: #f0f8ff;
+}
+.lcDraft details summary {
+  color: #9edddb;
+  cursor: pointer;
+}
+.lcDraft details pre {
+  font-size: 12px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  max-height: 320px;
+  overflow: auto;
+  padding: 12px;
+  background: #090e19;
+  border-radius: 10px;
+}
+.lcCast {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.lcCast span {
+  background: #7ddbd913;
+  color: #a7eee0;
+  border-radius: 8px;
+  padding: 5px 8px;
+  font-size: 12px;
+}
+.lcSource,
+.lcDraft small {
+  color: #b3c9d8;
+  font-size: 12px;
+}
+.lcBeat {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 12px;
+  color: #d3e3eb;
+}
+.lcBeat span {
+  color: #77ded1;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  padding-top: 2px;
+}
+.studio .lcDraft .lcStart {
+  background: #a6f2e1;
+  color: #05262d;
+  font-weight: 600;
+  min-height: 40px;
+  border-radius: 12px;
+  padding: 0 12px;
+}
+@media (max-width: 470px) {
+  .lcBeat {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 2px;
+  }
+  .lcDraft .lcLinks {
+    align-items: stretch;
+  }
+}
+
+.lcRecover {
+  background: #0e202c;
+  border: 1px solid #70e3d43a;
+  border-radius: 15px;
+  padding: 16px;
+  display: flex;
+  align-items: center;
+  gap: 15px;
+  justify-content: space-between;
+  flex-wrap: wrap;
+}
+.lcRecover div {
+  display: grid;
+  gap: 6px;
+  flex: 1 1 225px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.lcRecover strong {
+  font-weight: 600;
+  color: #b2f4e9;
+  font-size: 14px;
+}
+.lcRecover span {
+  font-size: 13px;
+  color: #d1deea;
+  line-height: 1.5;
+}
+.studio .lcRecover button {
+  background: #a7f3e0;
+  color: #08222c;
+  font-size: 13px;
+  border: 0;
+  border-radius: 10px;
+  min-height: 40px;
+}
+
+.lcSongEditor,
+.lcWriteLyrics {
+  display: grid;
+  gap: 12px;
+  grid-template-columns: minmax(0, 1fr);
+}
+.lcSongMode {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 5px;
+  padding: 4px;
+  background: #080f18;
+  border: 1px solid var(--lc-line);
+  border-radius: 14px;
+}
+.studio .lcSongMode button {
+  min-height: 44px;
+  border-radius: 10px;
+  background: transparent;
+  border-color: transparent;
+  color: #a3b2cc;
+  justify-content: center;
+}
+.studio .lcSongMode button[aria-pressed='true'] {
+  background: #123e41;
+  border-color: #2a786f;
+  color: #a9f6e4;
+}
+.lcSongEditor label {
+  font-weight: 560;
+  color: #d9e6ff;
+}
+.studio .lcSongEditor textarea {
+  color: #f1f6ff;
+}
+.studio .lcSongEditor .lcScript textarea {
+  font-family: inherit;
+  font-size: 16px;
+}
+.lcWriteLyrics {
+  gap: 5px;
+}
+.studio .lcWriteLyrics button {
+  min-height: 44px;
+  justify-content: center;
+  background: #162e56;
+  color: #badbff;
+  border-color: #365588;
+}
+@media (max-width: 600px) {
+  .studio .lcSongEditor .lcScript textarea {
+    font-size: 16px;
+  }
+  .studio .lcSongDraft {
+    flex-wrap: wrap;
+  }
+  .studio .lcSongDraft button {
+    width: 100%;
+    min-height: 44px;
+    justify-content: center;
+  }
+}
+.preparedBrief {
+  margin: 0.65rem 0;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+.preparedBrief > summary {
+  color: var(--aqua, #87e2d6);
+  cursor: pointer;
+  font-size: 14px;
+  padding: 0.4rem 0;
+}
+.lcReferences {
+  display: grid;
+  gap: 8px;
+  font-size: 13px;
+  min-width: 0;
+}
+.lcReferences div {
+  display: flex;
+  gap: 7px;
+  overflow: auto;
+  padding: 2px;
+}
+.studio .lcReferences button {
+  background: #0a111a;
+  flex: 0 0 62px;
+  min-height: 72px;
+  overflow: hidden;
+  border-radius: 10px;
+  border: 2px solid #263746;
+  color: #ced9df;
+  white-space: normal;
+  padding: 3px;
+  font-size: 12px;
+}
+.studio .lcReferences button[aria-pressed='true'] {
+  border-color: #84e4d1;
+  color: #84e4d1;
+}
+.lcReferences img {
+  display: block;
+  width: 100%;
+  height: 68px;
+  object-fit: cover;
+  border-radius: 6px;
+}

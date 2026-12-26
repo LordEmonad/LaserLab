@@ -1,0 +1,207 @@
+dialog.katanaSheet {
+  width: min(960px, 96vw);
+  max-width: none;
+  max-height: min(92dvh, var(--ll-height, 92dvh));
+  margin: auto;
+  padding: 0;
+  overflow: auto;
+  border: 1px solid #483443;
+  border-radius: 22px;
+  background: radial-gradient(ellipse 76% 320px at 0 0, #f472b70c, transparent), #0d0e14;
+  color: #f9f7fb;
+  box-shadow:
+    inset 0 1px #ffffff09,
+    0 0 0 1px #09090e,
+    0 28px 108px #000a;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: #503c4f transparent;
+  color-scheme: dark;
+}
+dialog.katanaSheet::backdrop {
+  background: #04050bd4;
+  backdrop-filter: blur(8px);
+}
+.katanaSheet > header {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  position: sticky;
+  top: 0;
+  z-index: 6;
+  isolation: isolate;
+  background: radial-gradient(ellipse 310px 130px at 10% -60%, #f472b728, transparent), #121118f7;
+  backdrop-filter: blur(16px);
+  border-bottom: 1px solid #382b39;
+  padding: 11px 18px 11px 24px;
+}
+.katanaSheet > header::before {
+  content: '';
+  position: absolute;
+  z-index: -1;
+  inset: 0 165px 0 36%;
+  pointer-events: none;
+  background: radial-gradient(#f492c547 1px, transparent 1.4px) 0 0 / 10px 10px;
+  mask-image: linear-gradient(110deg, transparent 5%, black 68%, transparent 95%);
+}
+.katanaSheet > header h2 {
+  margin: 0 auto 0 0;
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  font-size: 20px;
+  font-weight: 500;
+  letter-spacing: -0.04em;
+  line-height: 1.15;
+  color: #ece8f1;
+}
+.katanaSheet > header h2 span {
+  padding-left: 14px;
+  margin-left: 3px;
+  border-left: 1px solid #654459;
+}
+.katanaMark {
+  flex: none;
+  border-radius: 50%;
+  box-shadow: 0 0 0 1px #f472b759;
+}
+.katanaSheet > header .katanaMark {
+  width: 36px;
+  height: 36px;
+  box-shadow:
+    0 0 0 1px #f472b74d,
+    0 4px 22px #f472b719;
+}
+.katanaSheet > header .katanaWordmark {
+  width: 112px;
+  height: auto;
+}
+.katanaProvider {
+  color: #e6a7cf;
+  font: 12px/1.4 var(--mono);
+  letter-spacing: 0;
+}
+.katanaSheet > header button {
+  flex: none;
+  width: 42px;
+  height: 42px;
+  padding: 0;
+  color: #ccc2d2;
+  border: 1px solid transparent;
+  border-radius: 12px;
+  background: transparent;
+}
+.katanaSheet > header button:not(:disabled):hover {
+  background: #ffffff0c;
+  border-color: #ffffff13;
+  color: white;
+}
+.katanaBody {
+  padding: 21px 24px 26px;
+  min-height: 120px;
+}
+.app .katanaConfigure {
+  align-self: flex-start;
+  background: #211923;
+  border-color: #503445;
+  color: #f7deef;
+  padding: 9px 15px;
+}
+.app .katanaConfigure:not(:disabled):hover {
+  background: #322131;
+  border-color: #945475;
+}
+.studio .chatSide button.katanaLaunch {
+  color: #f2e4ee;
+}
+.katanaLaunch .katanaMark {
+  width: 20px;
+  height: 20px;
+  margin-inline: -1.5px;
+}
+.studio .chatSide button.katanaLaunch:not(:disabled):hover,
+.studio .chatSide button.katanaLaunch[aria-expanded='true'] {
+  color: #ffe6f5;
+  background: linear-gradient(110deg, #f472b71c, #f472b70b);
+}
+.katanaLaunch:hover .katanaMark,
+.katanaConfigure:hover .katanaMark {
+  box-shadow:
+    0 0 0 1px #f472b7a8,
+    0 0 12px #f472b744;
+}
+.katanaSheet > header button:focus-visible,
+.katanaLaunch:focus-visible,
+.katanaConfigure:focus-visible {
+  outline: 2px solid #ffa2d5;
+  outline-offset: 1px;
+}
+@media (max-width: 640px) {
+  dialog.katanaSheet {
+    position: fixed;
+    inset: var(--ll-top, 0px) 0 auto;
+    width: 100%;
+    max-height: var(--ll-height, 100dvh);
+    height: var(--ll-height, 100dvh);
+    border: 0;
+    border-radius: 0;
+    margin: 0;
+  }
+  .katanaSheet > header {
+    gap: 8px;
+    padding: max(env(safe-area-inset-top), 6px) 9px 6px 16px;
+  }
+  .katanaProvider,
+  .katanaSheet > header::before {
+    display: none;
+  }
+  .katanaSheet > header button {
+    width: 44px;
+    height: 44px;
+  }
+  .katanaSheet > header h2 {
+    gap: 8px;
+    font-size: 17px;
+  }
+  .katanaSheet > header h2 span {
+    padding-left: 10px;
+  }
+  .katanaSheet > header .katanaWordmark {
+    width: clamp(75px, 24vw, 99px);
+  }
+  .katanaSheet > header .katanaMark {
+    width: 29px;
+    height: 29px;
+  }
+  .katanaLaunch .katanaMark {
+    width: 22px;
+    height: 22px;
+  }
+  .katanaBody {
+    padding: 13px 14px max(22px, env(safe-area-inset-bottom));
+  }
+  .katanaSheet :is(input, textarea, select) {
+    font-size: 16px;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  dialog.katanaSheet[open] {
+    animation: katanaEnter 0.22s cubic-bezier(0.2, 0.8, 0.28, 1);
+  }
+  .katanaLaunch .katanaMark,
+  .katanaConfigure .katanaMark {
+    transition:
+      box-shadow 0.2s ease,
+      transform 0.2s ease;
+  }
+  .katanaLaunch:hover .katanaMark,
+  .katanaConfigure:hover .katanaMark {
+    transform: scale(1.08);
+  }
+  @keyframes katanaEnter {
+    from {
+      opacity: 0.45;
+      transform: translateY(12px) scale(0.99);
+    }
+  }
+}

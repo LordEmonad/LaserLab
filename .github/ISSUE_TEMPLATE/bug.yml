@@ -1,0 +1,49 @@
+name: Report a bug
+description: Show how to reproduce unexpected behavior with a small example.
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **Treat this report as public.** Use invented content and dummy files.
+        If the behavior might expose private data or bypass an approval, stop here and follow the private reporting instructions in `SECURITY.md`.
+  - type: input
+    id: environment
+    attributes:
+      label: Version and environment
+      description: Include the LaserLab version or commit if known, operating system, browser and Node.js version.
+      placeholder: Windows 11, Edge, Node.js 22
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: Start from a new chat, a bundled demo or a synthetic project. Include the selected mode and provider if relevant. Avoid repeating a paid request.
+      placeholder: |
+        1. Open Task studio and select Replay.
+        2. Load the flight demo and run the replay.
+        3. Reopen the result from History.
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected result
+      placeholder: The first differing frame is selected.
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: Actual result
+      description: Paraphrase any error. Mention whether work was saved or a request appeared to repeat.
+      placeholder: The frame selector resets to the beginning.
+    validations:
+      required: true
+  - type: checkboxes
+    id: privacy
+    attributes:
+      label: Privacy check
+      options:
+        - label: I left out keys, access links, account details, private paths, real project data, screenshots, logs and workspace files.
+          required: true

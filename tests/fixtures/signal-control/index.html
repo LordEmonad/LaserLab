@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Signal · Track library · Test fixture</title>
+  <style>
+    * { box-sizing: border-box }
+    body { margin: 0; background: #080d18; color: #f9fbff; font: 16px Arial, sans-serif; display:grid; min-height:100svh; place-items:center; padding:20px }
+    main { width: min(420px,100%); min-width: 0 }
+    .cap { display:flex; justify-content:space-between; align-items:center; color:#aebcd3; font: 12px monospace; letter-spacing: 1px; margin-bottom:20px }
+    strong { color:#99e0ff; letter-spacing:3px; font-size:16px }
+    article { background:#111c2f; border:1px solid #2d405c; border-radius:18px; overflow:hidden }
+    .art { display:block; width:100% }
+    .info { display:flex; padding:24px; gap:14px; align-items:center; justify-content:space-between }
+    h1 { font-size:26px; margin:0 0 8px; letter-spacing:-0.75px }
+    p { margin:0; color:#b3c6e2; line-height:1.45 }
+    button { color:#d3e3ff; background:#20334d; border:1px solid #4d6482; border-radius:50%; width:48px; height:48px; flex:none; display:grid; place-items:center; cursor:pointer }
+    button:focus-visible { outline:3px solid #7fddff; outline-offset:4px }
+    button[aria-pressed="true"] { color:#ff9ab8 }
+    button[aria-pressed="true"] path { fill:currentColor }
+    #status { margin:18px 0; font-size:14px; text-align:center }
+  </style>
+</head>
+<body>
+<main>
+  <div class="cap"><strong>SIGNAL</strong><span>TEST FIXTURE</span></div>
+  <article>
+    <svg class="art" viewBox="0 0 420 300" aria-hidden="true">
+      <defs>
+        <linearGradient id="sky" x2="0" y2="1"><stop stop-color="#092362"/><stop offset=".58" stop-color="#6670d1"/><stop offset="1" stop-color="#ffad94"/></linearGradient>
+        <linearGradient id="sun" x2="0" y2="1"><stop stop-color="#fff3c8"/><stop offset="1" stop-color="#ff8268"/></linearGradient>
+      </defs>
+      <path fill="url(#sky)" d="M0 0H420V300H0Z"/>
+      <circle cx="258" cy="152" r="93" fill="url(#sun)"/>
+      <path fill="#283c80" d="M0 110L62 159L94 148L211 230L420 144V300H0Z"/>
+      <path fill="#142756" d="M0 201L47 172L151 245L258 192L305 217L420 135V300H0Z"/>
+      <path fill="#0e1837" d="M0 208L143 265L239 236L288 245L420 186V300H0Z"/>
+    </svg>
+    <div class="info">
+      <div><h1>Last Light</h1><p>Orbit Club · 3:42</p></div>
+      <button id="favorite" type="button" aria-pressed="false" aria-label="Favorite">
+        <svg width="23" height="23" viewBox="0 0 24 24" aria-hidden="true">
+          <path fill="none" stroke="currentColor" stroke-width="1.8" d="M12 21L3.8 13C-2 7 6 0 12 6C18 0 26 7 20.2 13Z"/>
+        </svg>
+      </button>
+    </div>
+  </article>
+  <p id="status" role="status">Not in favorites</p>
+</main>
+<script>
+  const favorite = document.getElementById('favorite')
+  favorite.addEventListener('click', () => {
+    const selected = favorite.getAttribute('aria-pressed') !== 'true'
+    favorite.setAttribute('aria-pressed',String(selected))
+    document.getElementById('status').textContent = selected ? 'Added to favorites' : 'Not in favorites'
+  })
+</script>
+</body>
+</html>

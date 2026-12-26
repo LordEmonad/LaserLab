@@ -1,0 +1,268 @@
+.h3Direction {
+  --h3-accent: #83e7da;
+  --h3-line: #a8c7f426;
+  container: h3controls / inline-size;
+  min-width: 0;
+  width: 100%;
+  box-sizing: border-box;
+  padding: 7px 7px 0;
+  border: 1px solid var(--h3-line);
+  border-radius: 14px;
+  background: linear-gradient(135deg, #17233280, #080f18b5);
+  font-size: 12px;
+  line-height: 1.4;
+  color: #c4d2e5;
+  text-align: left;
+}
+:is(.imgn, .imcReview) .h3Direction {
+  --h3-accent: #ffb8d8;
+}
+.h3Direction .h3Modes {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+}
+.h3Direction .h3Modes button.h3Mode {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 4px 3px;
+  align-items: center;
+  min-width: 0;
+  min-height: 52px;
+  padding: 8px 9px;
+  border: 1px solid var(--h3-line);
+  border-radius: 9px;
+  background: #131d2a;
+  color: #e8eef8;
+  font: inherit;
+  font-weight: 590;
+  letter-spacing: -0.015em;
+  text-align: left;
+  white-space: normal;
+}
+.h3Direction .h3Modes button.h3Mode[aria-checked='true'] {
+  background: color-mix(in srgb, var(--h3-accent) 8%, #101924);
+  border-color: color-mix(in srgb, var(--h3-accent) 34%, transparent);
+}
+.h3Direction .h3Modes button.h3Mode:enabled:hover {
+  border-color: var(--h3-accent);
+}
+.h3Direction .h3Track {
+  width: 27px;
+  height: 16px;
+  border-radius: 20px;
+  background: #3e5068;
+  box-shadow: inset 0 0 0 1px #ffffff1f;
+  position: relative;
+}
+.h3Track::after {
+  content: '';
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: #dbe6f3;
+}
+.h3Direction [aria-checked='true'] .h3Track {
+  background: var(--h3-accent);
+}
+.h3Direction [aria-checked='true'] .h3Track::after {
+  transform: translateX(11px);
+  background: #12222e;
+}
+.h3Mode .h3Detail {
+  grid-column: 1 / -1;
+  color: #aebed3;
+  font-size: 11px;
+  font-weight: 410;
+}
+.h3Actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  border-bottom: 1px solid var(--h3-line);
+}
+.h3Direction .h3Actions button {
+  font: inherit;
+  font-size: 12px;
+  gap: 6px;
+  background: transparent;
+  border: 0;
+  padding: 0 4px;
+  min-height: 40px;
+  min-width: 0;
+}
+.h3Direction .h3Actions button.h3Edit {
+  color: var(--h3-accent);
+}
+.h3Direction .h3Actions svg.lucide {
+  width: 15px;
+  height: 15px;
+}
+.h3Direction .h3Actions button:enabled:hover {
+  background: #ffffff08;
+}
+.h3Direction .h3Actions .h3Raw[aria-checked='true'] {
+  color: var(--h3-accent);
+}
+.h3Preview {
+  --h3-copy: 74px;
+  position: relative;
+  min-width: 0;
+}
+.h3Direction .h3Preview summary {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 6px;
+  min-height: 43px;
+  margin-right: var(--h3-copy);
+  padding: 0 3px;
+  color: #dbe7f4;
+  font: inherit;
+  font-weight: 520;
+}
+.h3Preview summary span {
+  color: #a3b6ca;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+.h3Direction .h3Preview svg.lucide {
+  width: 15px;
+  height: 15px;
+  color: var(--h3-accent);
+}
+.h3Preview details[open] summary > svg {
+  transform: rotate(-180deg);
+}
+.h3Direction .h3Preview button.h3Copy {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  position: absolute;
+  top: 0;
+  right: 0;
+  width: var(--h3-copy);
+  min-width: 0;
+  min-height: 43px;
+  padding: 0;
+  color: var(--h3-accent);
+  font-size: 12px;
+  border: 0;
+  background: transparent;
+}
+.h3Direction .h3Preview button.h3Copy:enabled:hover {
+  background: #ffffff08;
+}
+.h3Direction .h3Preview pre {
+  box-sizing: border-box;
+  width: 100%;
+  margin: 0 0 7px;
+  padding: 11px;
+  min-height: 0;
+  max-height: min(156px, 26dvh);
+  border: 1px solid var(--h3-line);
+  border-radius: 9px;
+  background: #080e16;
+  color: #d5e1ee;
+  font: 12px/1.55 var(--mono, monospace);
+  overflow: auto;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  user-select: text;
+}
+.h3Direction .h3Notice {
+  padding: 6px 4px;
+  color: var(--h3-accent);
+  font-size: 12px;
+}
+.h3Direction .h3Notice.h3Limit {
+  color: #ffcb8f;
+}
+.h3Direction :is(button, summary, pre):focus-visible {
+  outline: 2px solid var(--h3-accent);
+  outline-offset: -2px;
+}
+@container h3controls (max-width: 300px) {
+  .h3Direction .h3Modes button.h3Mode {
+    padding: 8px 6px;
+    font-size: 11.5px;
+  }
+  .h3Preview {
+    --h3-copy: 43px;
+  }
+  .h3Copy span {
+    position: absolute;
+    clip-path: inset(50%);
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+  }
+}
+@container h3controls (max-width: 235px) {
+  .h3Direction .h3Modes {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .h3Direction .h3Preview summary {
+    flex-wrap: wrap;
+    gap: 2px 5px;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .h3Track,
+  .h3Track::after,
+  .h3Preview summary svg {
+    transition:
+      transform 160ms ease-out,
+      background-color 160ms;
+  }
+}
+
+.h3Duration {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  color: #e6f5f7;
+  background: #070e1880;
+  border-radius: 13px;
+  padding: 5px;
+  min-width: 0;
+}
+.h3Duration strong {
+  margin-left: 7px;
+  margin-right: auto;
+  font-size: 13px;
+  font-weight: 540;
+}
+.h3Direction .h3Duration button {
+  min-width: 64px;
+  min-height: 36px;
+  padding: 6px 11px;
+  border-radius: 9px;
+  font-size: 13px;
+  color: #adbed0;
+  background: transparent;
+  border: 1px solid transparent;
+  justify-content: center;
+  font-variant-numeric: tabular-nums;
+}
+.h3Direction .h3Duration button[aria-pressed='true'] {
+  color: #a8ffe8;
+  background: #16403f;
+  border-color: #73e7cc52;
+  font-weight: 600;
+}
+.h3Direction .h3Duration button:hover {
+  border-color: #7ddbd95e;
+}
+@media (pointer: coarse) {
+  .h3Direction .h3Duration button {
+    min-height: 40px;
+  }
+}

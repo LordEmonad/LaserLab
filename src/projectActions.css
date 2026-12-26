@@ -1,0 +1,100 @@
+.projectAction {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  margin: 16px 0 6px;
+  padding: clamp(12px, 2vw, 20px);
+  gap: 12px;
+  color: #dce9f8;
+  background: linear-gradient(125deg, #13233a, #0e151f 75%);
+  border: 1px solid #2c4261;
+  border-radius: 18px;
+  font-size: 14px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.projectAction header,
+.projectAction [role='status'],
+.projectAction .paActions {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+.projectAction header > div {
+  min-width: 0;
+  flex: 1;
+}
+.projectAction header > svg {
+  color: #84c3ff;
+  flex: none;
+}
+.projectAction small {
+  display: block;
+  line-height: 1.5;
+  color: #adbed3;
+  font-size: 12px;
+}
+.projectAction > p {
+  margin: 0;
+  font-size: 13px;
+  color: #cbd9ea;
+}
+.projectAction > details {
+  min-width: 0;
+  border-top: 1px solid #28394e;
+}
+.projectAction > details summary {
+  padding-top: 9px;
+  cursor: pointer;
+  color: #bedafa;
+}
+.projectAction > details pre {
+  margin: 10px 0 0;
+  max-height: min(230px, 30dvh);
+  overflow: auto;
+  background: #090f18;
+  border-radius: 10px;
+  padding: 12px;
+  font: 12px/1.6 var(--mono);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  color: #cbd9ea;
+}
+.projectAction .paActions {
+  flex-wrap: wrap;
+}
+.studio .projectAction .paActions button {
+  font-size: 13px;
+  border-radius: 10px;
+  padding: 9px 13px;
+  min-height: 38px;
+  max-width: 100%;
+  white-space: normal;
+}
+.projectAction .paStatus.passed {
+  color: #7de2bd;
+}
+.projectAction .paStatus.failed,
+.projectAction p[role='alert'] {
+  color: #ffa7a7;
+}
+.projectAction .paStatus.inconclusive {
+  color: #ffd29c;
+}
+.projectAction [role='status'] svg {
+  animation: spinChat 1s linear infinite;
+}
+@media (max-width: 520px) {
+  .projectAction {
+    gap: 9px;
+  }
+  .projectAction .paActions {
+    align-items: stretch;
+  }
+  .studio .projectAction .paActions button {
+    flex: 1 1 110px;
+    min-height: 44px;
+  }
+  .studio .projectAction .paActions button.primary {
+    flex-basis: 100%;
+  }
+}

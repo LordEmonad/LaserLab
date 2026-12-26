@@ -1,0 +1,65 @@
+.workbench .lrReview {
+  padding: 13px 15px;
+  border: 1px solid #2c3c52;
+  border-radius: 12px;
+  background: #0c1420;
+}
+#root .workbench .lrForm .lrLowBudget {
+  color: #f4cf90;
+}
+.workbench .lrReview:has(input:checked) {
+  background: #0e1b2c;
+  border-color: #365d8c;
+}
+.workbench .lrReview .inlineCheck {
+  color: #e0edff;
+  font-weight: 560;
+}
+.workbench .lrReview small {
+  margin: 6px 0 0 25px;
+}
+.workbench .reviewAlert {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  flex-wrap: wrap;
+  padding: 13px 15px;
+  font-size: 14px;
+  line-height: 1.5;
+  color: #f4cf90;
+  border: 1px solid #a3773f75;
+  background: #47341c55;
+  border-radius: 12px;
+}
+.workbench .reviewAlert > :is(div, strong) {
+  flex: 1 1 175px;
+}
+.workbench .reviewAlert strong {
+  font-weight: 575;
+}
+.workbench .reviewAlert small {
+  color: #d5c7af;
+  margin-top: 3px;
+}
+.workbench .reviewBanner {
+  margin-bottom: 15px;
+}
+.workbench .reviewAlert button {
+  color: #ffe2ad;
+  border-color: #9a763f88;
+  background: #4d371c6b;
+}
+.workbench .reviewAlert button:hover {
+  background: #684a2399;
+}
+@media (max-width: 600px) {
+  .workbench .lrReview {
+    padding: 8px 12px 12px;
+  }
+  .workbench .lrReview small {
+    margin: 4px 0 0;
+  }
+  .workbench .reviewAlert button {
+    flex: 1 1 130px;
+  }
+}
