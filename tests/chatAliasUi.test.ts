@@ -43,6 +43,16 @@ test(
     const { rows } = await import('../server/desk')
     const created = Date.now()
     const title = 'Daily checklist'
+    const project = randomUUID()
+    store.saveProject({
+      id: project,
+      name: 'Release checks',
+      kind: 'repository',
+      adapter: 'web',
+      target: 'fixture-release-folder',
+      environment: 'test',
+      goals: '',
+    })
     store.writeChat({
       id: randomUUID(),
       title,
@@ -122,6 +132,7 @@ test(
         .waitFor()
       await btn('Make routine').click()
       const model = page.locator('select[name=model]')
+      const projectPicker = page.locator('select[name=project]')
       const approval = page.locator('.lrConsent input')
       const usd = page.getByLabel('USD per run')
       const save = btn('Save and enable')
@@ -137,13 +148,41 @@ test(
       await usd.fill('3.50')
       await approval.check()
       await shot('routine-api')
+      assert.equal(await projectPicker.inputValue(), '')
+      await projectPicker.selectOption(project)
+      assert(!(await approval.isChecked()))
+      await approval.check()
       await model.selectOption('codex/chatgpt')
       assert(!(await approval.isChecked()))
       assert.equal(await usd.count(), 0)
-      assert.equal(await page.locator('select[name=project]').count(), 0)
+      assert.equal(await projectPicker.inputValue(), project)
+      assert(await save.isDisabled())
+      assert.match(
+        await page.locator('.lrConsent').innerText(),
+        /Codex.*eligible source.*Drafts require review/,
+      )
       await page.getByText(/ChatGPT account limits apply/).waitFor()
       await approval.check()
       await shot('routine-subscription')
+      await save.click()
+      await page
+        .locator('.lrSaved')
+        .getByText(/ChatGPT account limits apply/)
+        .waitFor()
+      const [subscription] = rows('routine')
+      assert.equal(subscription.model, 'codex/chatgpt')
+      assert.equal(subscription.project, project)
+      assert.equal(subscription.target, 'fixture-release-folder')
+      assert.equal(subscription.budget, 0)
+      await btn('Edit').click()
+      assert.equal(await model.inputValue(), 'codex/chatgpt')
+      assert.equal(await projectPicker.inputValue(), project)
+      assert(!(await approval.isChecked()))
+      await approval.check()
+      await projectPicker.selectOption('')
+      assert(!(await approval.isChecked()))
+      assert.match(await page.locator('.lrConsent').innerText(), /No folder access/)
+      await approval.check()
       await model.selectOption('lmstudio/local')
       assert(!(await approval.isChecked()))
       await approval.check()
@@ -155,6 +194,8 @@ test(
         .waitFor()
       const [saved] = rows('routine')
       assert.equal(saved.model, 'lmstudio/local')
+      assert.equal(saved.project, undefined)
+      assert.equal(saved.target, undefined)
       assert.equal(saved.budget, 0)
       await btn('Edit').click()
       assert.equal(await model.inputValue(), 'lmstudio/local')

@@ -1,0 +1,159 @@
+.playResults {
+  margin: 14px 0;
+  border: 1px solid #2a425c;
+  background: #0c1725;
+  border-radius: 16px;
+  overflow: hidden;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+.playResults > strong,
+.playDevice b {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.playResults > strong {
+  padding: 13px 15px;
+  color: #d8ebff;
+  font-size: 14px;
+}
+.playPass {
+  border-top: 1px solid #26394e;
+}
+.playResults .playPass button.playRow {
+  display: flex;
+  align-items: center;
+  text-align: left;
+  width: 100%;
+  padding: 10px 14px;
+  gap: 10px;
+  white-space: normal;
+  min-height: 48px;
+  justify-content: flex-start;
+  border-radius: 0;
+}
+.playResults .playRow[aria-expanded='true'] svg:last-child {
+  transform: rotate(180deg);
+}
+.playResults .playRow svg:last-child {
+  margin-left: auto;
+}
+.playResults small {
+  display: block;
+  line-height: 1.55;
+  color: #a9c3df;
+  font-size: 12px;
+}
+.playResults small.amber {
+  color: #ffca90;
+}
+.playResults svg {
+  width: 17px;
+  height: 17px;
+  flex-shrink: 0;
+}
+.playDetail {
+  padding: 0 14px 16px;
+  display: grid;
+  gap: 14px;
+  grid-template-columns: minmax(0, 1fr);
+}
+.playDevice b {
+  font-size: 13px;
+  margin-bottom: 3px;
+}
+.playFrames {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+.playResults .playFrames button.quiet {
+  display: grid;
+  gap: 5px;
+  grid-template-columns: minmax(0, 1fr);
+  width: 100%;
+  font-size: 12px;
+  color: #bfdaef;
+  background: #050c15;
+  border: 1px solid #293e54;
+  border-radius: 10px;
+  padding: 6px 4px;
+  white-space: normal;
+  max-width: 100%;
+}
+.playFrames button[aria-pressed='true'] {
+  outline: 2px solid #4597ff;
+}
+.playFrames img {
+  width: 100%;
+  height: clamp(88px, 16vw, 160px);
+  object-fit: contain;
+}
+.playZoom {
+  display: grid;
+  gap: 8px;
+}
+.playZoom a {
+  font-size: 13px;
+  color: #a5d7ff;
+}
+.playZoom img {
+  width: 100%;
+  max-height: 65vh;
+  object-fit: contain;
+  border-radius: 9px;
+}
+.playOptions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0 13px;
+  color: #abc3dc;
+  font-size: 12px;
+  margin: 1px 4px 3px;
+  line-height: 1.25;
+}
+.studio .playOptions label {
+  display: inline-flex;
+  flex-direction: row;
+  justify-content: flex-start;
+  margin: 0;
+  color: #bfd3e8;
+  font-size: 12px;
+  gap: 5px;
+  align-items: center;
+  min-height: 32px;
+  cursor: pointer;
+}
+.playOptions label:has(input:checked) {
+  color: #b8dcff;
+}
+.playOptions input[type='checkbox'] {
+  width: 16px;
+  height: 16px;
+  accent-color: #4296fa;
+  margin: 0;
+  cursor: pointer;
+}
+.playOptions small {
+  color: #a6bdd7;
+  line-height: 1.45;
+}
+@media (pointer: coarse) {
+  .studio .playOptions label {
+    min-height: 44px;
+  }
+}
+@media (max-height: 540px) {
+  .playOptions {
+    margin: 0;
+    gap: 0 7px;
+  }
+  .playOptions small {
+    display: none;
+  }
+  .studio .playOptions label {
+    min-height: 38px;
+  }
+}

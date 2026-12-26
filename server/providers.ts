@@ -52,7 +52,7 @@ const settings = z.strictObject({
   codex: z.strictObject({ enabled: z.boolean() }),
 })
 type Settings = z.infer<typeof settings>
-type Result = { ready: boolean; message: string; models?: string[] }
+type Result = { ready: boolean; message: string; models?: string[]; visionModel?: string }
 // Model utilities are also imported by command-line tools and pure tests.
 // Bind workspace state at app startup, never as an import side effect.
 type Workspace = Pick<typeof import('./store'), 'data' | 'stream'>
@@ -176,7 +176,9 @@ registerProviderSecrets(providerSecrets)
 function safeName(value: unknown): value is string {
   return typeof value === 'string' && nameField.safeParse(value).success && !hasProviderSecret(value)
 }
-export function providerConfig(modelId: string): { kind: Kind; model: string; key?: string } | undefined {
+export function providerConfig(
+  modelId: string,
+): { kind: Kind; model: string; key?: string; vision?: true } | undefined {
   const kind = kinds.find((k) => aliases[k].includes(modelId))
   const cfg = load()
   if (!kind || !cfg[kind].enabled || (!local(kind) && cfg.localOnly)) return
@@ -185,7 +187,12 @@ export function providerConfig(modelId: string): { kind: Kind; model: string; ke
   if (observations[kind]?.ready === false) return
   if (local(kind)) {
     const id = cfg[kind].model
-    if (id && safeName(id)) return { kind, model: id }
+    if (id && safeName(id))
+      return {
+        kind,
+        model: id,
+        ...(kind === 'ollama' && observations.ollama?.visionModel === id && { vision: true as const }),
+      }
     return
   }
   const key = credential(kind)
@@ -272,6 +279,44 @@ const discovered = z.object({
   cloud: z.unknown().optional(),
   details: z.object({ family: z.string().optional(), families: z.array(z.string()).nullish() }).nullish(),
 })
+
+function isRemote(row: z.infer<typeof discovered>) {
+  return !!(
+    row.remote_host ||
+    row.remote_model ||
+    row.remote ||
+    row.cloud ||
+    [row.details?.family, ...(row.details?.families ?? [])].some(
+      (value) => value && /^(cloud|remote)$/i.test(value),
+    )
+  )
+}
+
+// Only query a selected name already present in the loopback tags list. Never
+// load a model, follow a redirect, or infer image support from its name. An old
+// server or incomplete metadata leaves the chat on its text-only fallback.
+async function ollamaInput(model: string) {
+  try {
+    const response = await fetch('http://127.0.0.1:11434/api/show', {
+      method: 'POST',
+      headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
+      body: JSON.stringify({ model }),
+      redirect: 'error',
+      signal: AbortSignal.timeout(4000),
+    })
+    if (!response.ok) {
+      await response.body?.cancel()
+      return 'text'
+    }
+    const body = await boundedJson(response)
+    const metadata = discovered.parse(body)
+    if (isRemote(metadata)) return 'remote'
+    if ([metadata.name, metadata.model].some((name) => name && name !== model)) return 'text'
+    const { capabilities } = z.object({ capabilities: z.array(z.string()).max(64) }).parse(body)
+    if (capabilities.includes('vision')) return 'vision'
+  } catch {}
+  return 'text'
+}
 async function probe(kind: Kind, selected = ''): Promise<Result> {
   if (!local(kind) && isLocalOnly()) return failure(offline)
   if (kind === 'codex') {
@@ -320,25 +365,24 @@ async function probe(kind: Kind, selected = ''): Promise<Result> {
     const ids = new Set<string>()
     for (const item of list) {
       const row = discovered.safeParse(item).data
-      if (!row || row.remote_host || row.remote_model || row.remote || row.cloud) continue
-      if (
-        [row.details?.family, ...(row.details?.families ?? [])].some(
-          (value) => value && /^(cloud|remote)$/i.test(value),
-        )
-      )
-        continue
+      if (!row || isRemote(row)) continue
       const name = kind === 'ollama' ? (row.name ?? row.model) : row.id
       if (!safeName(name) || (row.model && !safeName(row.model))) continue
       ids.add(name)
       if (ids.size >= 512) break
     }
+    const input = kind === 'ollama' && ids.has(selected) ? await ollamaInput(selected) : 'text'
+    if (input === 'remote') ids.delete(selected)
     const models = [...ids].sort()
     const ready = ids.has(selected)
     return {
       ready,
       models,
+      ...(input === 'vision' && { visionModel: selected }),
       message: ready
-        ? 'Local model available.'
+        ? input === 'vision'
+          ? 'Local model available. Image input confirmed.'
+          : 'Local model available.'
         : !ids.size
           ? 'No usable local models found.'
           : selected
@@ -424,7 +468,15 @@ export function mountProviders(app: Express, store?: Workspace) {
             if (next[kind].enabled || model !== before[kind].model) {
               const result = await probe(kind, model)
               if (load() !== before) return changed(res)
-              if (model && !result.ready) return fail(res, result.message)
+              if (model && !result.ready) {
+                // A failed refresh of the active model invalidates earlier evidence.
+                // A failed attempt to switch models leaves the old one untouched.
+                if (before[kind].model === model) {
+                  observations[kind] = result
+                  workspace?.stream.emit('update')
+                }
+                return fail(res, result.message)
+              }
               observations[kind] = result
             }
           }
@@ -461,6 +513,20 @@ export function mountProviders(app: Express, store?: Workspace) {
       return fail(res, 'Could not save provider settings. Check local storage and try again.', 503)
     }
   })
+  app.get('/api/providers/codex/models', async (_, res) => {
+    const before = load()
+    if (before.localOnly || !before.codex.enabled)
+      return fail(res, 'Enable Codex in Providers to list models.', 403)
+    try {
+      const { codexModels } = await import('./codexProvider')
+      if (load() !== before) return changed(res)
+      const models = (await codexModels()).filter((m) => safeName(m.id))
+      if (load() !== before) return changed(res)
+      return res.set('Cache-Control', 'no-store').json({ models })
+    } catch {
+      return fail(res, 'Could not list ChatGPT models. Test the Codex connection in Providers.', 503)
+    }
+  })
   app.post('/api/providers/codex/login', async (req, res) => {
     if (!z.strictObject({}).safeParse(req.body).success) return fail(res, 'Invalid sign-in request.')
     const before = load()
@@ -481,8 +547,13 @@ export function mountProviders(app: Express, store?: Workspace) {
       workspace?.stream.emit('update')
       return res.json({ url: login.url, code: login.code })
     } catch (error) {
-      if (error instanceof Error && error.message === 'Already signed in with ChatGPT.')
-        return fail(res, 'Already signed in. Test the Codex connection, then enable it.', 409)
+      if (error instanceof Error && error.message === 'Already signed in with ChatGPT.') {
+        if (load() !== before) return changed(res)
+        // account/read already verified the sign-in. Keep enabling the provider a separate choice.
+        observations.codex = { ready: true, message: 'Signed in with ChatGPT.' }
+        workspace?.stream.emit('update')
+        return res.json({ signedIn: true })
+      }
       if (error instanceof Error && error.message === 'Switch to ChatGPT in the Codex CLI first.')
         return fail(res, 'Switch to ChatGPT in the Codex CLI first.', 409)
       return fail(

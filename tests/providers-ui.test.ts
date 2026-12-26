@@ -32,6 +32,8 @@ test(
       const target = String(url)
       if (target === 'http://127.0.0.1:11434/api/tags')
         return Response.json({ models: [{ name: model }, { name: 'cloud-model', cloud: true }] })
+      if (target === 'http://127.0.0.1:11434/api/show')
+        return Response.json({ capabilities: ['completion', 'tools'] })
       if (target === 'http://127.0.0.1:1234/v1/models') return Response.json({ data: [{ id: 'local-demo' }] })
       if (
         target === 'https://api.openai.com/v1/models' &&
@@ -158,15 +160,28 @@ test(
     await p.locator('.pvPrivacy[data-locked="false"]').waitFor()
     // No CLI or external sign-in. Intercept the device flow and flag unsafe links.
     let trusted = false
+    let alreadySignedIn = false
     const code = 'DEMO-ONLY'
     const addressPage = 'https://auth.openai.com/codex/device'
     await p.route('**/api/providers/codex/login', (r) =>
-      r.fulfill({ json: { url: trusted ? addressPage : 'https://example.invalid', code } }),
+      r.fulfill({
+        json: alreadySignedIn
+          ? { signedIn: true }
+          : { url: trusted ? addressPage : 'https://example.invalid', code },
+      }),
     )
     await p.route('**/api/providers', async (r) => {
       const response = await r.fetch()
       const snapshot = await response.json()
-      if (trusted) snapshot.providers.find((row: { kind: string }) => row.kind === 'codex').enabled = true
+      const codex = snapshot.providers.find((row: { kind: string }) => row.kind === 'codex')
+      if (alreadySignedIn)
+        Object.assign(codex, {
+          ready: true,
+          configured: true,
+          enabled: false,
+          message: 'Signed in with ChatGPT.',
+        })
+      else if (trusted) codex.enabled = true
       await r.fulfill({ response, json: snapshot })
     })
     await btn('Codex').tap()
@@ -178,6 +193,14 @@ test(
     await sheet.getByText(code).waitFor()
     assert.equal(await sheet.getByRole('link').getAttribute('href'), addressPage)
     await shot('login')
+    alreadySignedIn = true
+    await btn('Refresh sign-in').tap()
+    await btn('Enable').waitFor()
+    await sheet.getByText(/Signed in with ChatGPT\. Select Enable/).waitFor()
+    assert.equal(await sheet.getByRole('alert').count(), 0)
+    assert.equal(await sheet.getByRole('link').count(), 0)
+    assert.equal(await sheet.getByText(code).count(), 0)
+    assert.equal(await btn('Sign in with ChatGPT').count(), 0)
     await sheet.getByRole('button', { name: 'Close' }).tap()
     await btn('Open navigation').tap()
     await p.locator('.chatFoot button').filter({ hasText: 'Settings' }).first().tap()

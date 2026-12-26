@@ -2,6 +2,18 @@
 
 Choose a [connected model](Providers.md) in the header. If the model offers reasoning controls, use the selector beside Send. For paid API calls, the workspace ledger reserves the full possible prompt, reply allowance and any search budget. The actual charge can be smaller. Check provider usage after an interrupted stream.
 
+For [ChatGPT via Codex](Providers.md#codex-with-chatgpt), expand **ChatGPT model** in the picker. This browser remembers your selection. Choose **CLI default** to clear it. When available, the reply header shows the model reported by Codex. Check **Activity** for rerouting.
+
+To check compatibility before sending, open **Choose model → Model diagnostics**. Inspect another model without switching chats. **Recheck** reads the host configuration without starting inference. See [connection and spending checks](Providers.md#model-diagnostics) for limits and recovery.
+
+## Keep track of work
+
+Open the **Background activity** bell in the chat header. Switch between active replies, agent teams, media jobs, Task studio runs and audits. Select an item to open its conversation, library entry, history or report. Up to four conversations can reply at once, with one active reply per chat. A generator can still queue jobs.
+
+The bell counts new completions first, then active work. **Recently finished** lists up to 24 results. Open a result or choose **Mark all read**. If you left a new chat with an unsent message or file, choose **Resume unsent draft** in the same tab. Stop a job from its own screen.
+
+**Browser alerts** are optional. Check the box to request browser permission on this device. In supported browsers a background tab can send a generic completion notice without chat names, prompts or results. Leave LaserLab open. A suspended phone tab may catch up only when you return. If the panel shows **Reconnecting**, it is displaying the last known status. Use **Retry** to refresh status without submitting the work again.
+
 ## Ask for a tool
 
 Try “show me my local library”, “run the tests”, “show me the diff”, “search chats for Night Ferry” or “run the project checks every Tuesday at 4 PM for three runs”. For a recognized request the composer shows its destination. Press Send or select the suggested action. Choose **Use chat** to discuss the request instead. Open **Tools** in the header for examples and a searchable list. Selecting an example inserts a draft.
@@ -29,6 +41,12 @@ The switches for checks and local generation are preselected when setting up han
 
 Saving the same brief, opening history or refreshing a chat cannot grant fresh permission. The receipt shows when an edit needs review, when saved files were checked, and how many local renders completed. For a still based on a prior local result, choose **Open in library → Compare with source**. Drag the divider or use the arrow keys. In a gallery selection you can also compare two available stills.
 
+## Make a still with ChatGPT
+
+Choose **ChatGPT via Codex** and ask “Make a poster with ChatGPT. Show the ferry arriving at dusk.” Choose **Review image**, edit **Image brief**, then choose **Generate with ChatGPT**. For ordinary single images, **Prefer ChatGPT Images** is on by default in the picker on this device. Turn it off to use your usual image settings. On an eligible ChatGPT brief for another renderer, choose **Use ChatGPT Images** to switch for one request.
+
+By default the image tool receives only the approved brief. For a revision, select one earlier PNG from the same chat each time you want to share it. Results appear in the chat and carry a **ChatGPT** label in **Local library**. Availability and limits depend on your signed-in account. See [ChatGPT Images](Providers.md#chatgpt-images) for privacy and recovery.
+
 ## Ask a team
 
 Choose **Tools → Agent team** or type “use three agents to review my plan”. [Preview the context and cost](Team.md) before starting. The specialists work in parallel, then an editor combines their notes into a single answer in this chat.
@@ -41,7 +59,9 @@ If your device loses its connection after the workspace confirms a comparison, k
 
 ## Share context
 
-For images, choose a Fortytwo, OpenAI API or Claude API model. Ollama, LM Studio and Codex accept text input. Drop or paste an image, or choose files with the paperclip. Attach up to eight items with a combined 12 MiB limit after encoding. Use PNG, JPEG or WebP images up to 8 MiB each, UTF-8 text and code, or PDFs with extractable text. PDF processing runs in the browser. Text is limited to 300,000 characters per file. For scans and diagrams, attach page images. Files and screenshots can contain personal data. The filters cannot catch every secret.
+For image attachments, choose a compatible Fortytwo, ChatGPT via Codex, OpenAI API or Claude API model, or [an Ollama model with confirmed vision support](Providers.md#ollama-or-lm-studio). LM Studio accepts text. Codex receives images attached to the current turn. Reattach a screenshot if the model needs to inspect it again.
+
+Drop or paste an image, or choose files with the paperclip. Attach up to eight items with a combined 12 MiB limit after encoding. Use PNG, JPEG or WebP images up to 8 MiB each, UTF-8 text and code, or PDFs with extractable text. PDF processing runs in the browser. Text is limited to 300,000 characters per file. For scans and diagrams, attach page images. Files and screenshots can contain personal data. The filters cannot catch every secret.
 
 Use the flask to include measured findings from a finished audit. Chat sends the bounded summary and prior conversation to the selected provider model. Start a new chat before changing who may see your conversation. Earlier Ollama and LM Studio turns are excluded from hosted chat history. Eligible hosted turns can be reused if you change hosted providers in the same conversation. At most 60 prior complete turns are replayed, subject to size limits. Earlier omissions are flagged. History lives in the local SQLite database as plain data, including uploads and the before and after contents of changed files. Keep the workstation and backups private.
 
@@ -55,10 +75,46 @@ The server stages exact replacements or new source files including new subfolder
 
 In **Review first**, inspect the diff and use **Apply changes** to confirm before writing. A stale original, link or changed root blocks replacement. **Undo changes** checks the written bytes before restoring the snapshot and removing files created by that draft. These operations are for a single trusted user on a stable checkout. Do not run other writers during review. Keep version control and backups. A multi-file operation cannot guarantee recovery from power loss. Rebuild compiled apps and test the result in its target environment.
 
+## Pick up a project
+
+In **Project map & notes**, choose **Draft handoff**. LaserLab uses local records to summarize recent changes, checks, audits and branch activity. Review the suggested next step, add any missing context and choose **Save locally**. You can also write your own note. Each project holds up to 20 notes of 2,000 characters each.
+
+Check **Share with** before sending. Select a note for the next eligible message or **Pin** it for later chats with that model and folder in this browser. Pins follow the connection ID, so review them after changing the underlying local or Codex model. **Skip pinned notes once** leaves them saved. Editing a note resets existing selections and pins across devices. Clearing notes leaves project files and past conversations intact. Replies can still quote previously shared text.
+
+## Test a draft before writing files
+
+1. Open a trusted static project with an `index.html`. Use a model with tools and ask “Playtest the game on desktop and phone. Press Start, move right and check that Restart returns the score to zero.”
+2. Check **Test draft** before sending. A clear playtest request can select it for you. Clear it to skip automated browser execution. For a manual review, keep **Review first** selected.
+3. The model can receive measured findings. Screenshots stay on the host unless you select **Share frames with** the displayed provider for this turn. This option requires image support and is hidden for private requests or when files are attached. Screenshots can reveal page content even after masking.
+4. Expand **Browser tests**. Compare the recorded actions, findings and available frames before and after input. Select a frame to enlarge or download it. Follow the latest pass when earlier versions are marked superseded. A changing screen alone cannot prove that a control worked.
+
+With sharing enabled, compatible hosted models can receive the four individual frames. A vision-capable Ollama model receives one 640 × 640 grid only when all four captures are available. Desktop appears on the left, phone on the right. The top row shows the page at load and the bottom row shows it after input. Open the original frames in **Browser tests** for detail.
+
+LaserLab can run up to four passes in isolated desktop and phone browsers and give the model a chance to revise the draft. Extra requests use the same spending controls. Confirm the result yourself with **Play draft**, especially if the app needs a server, a signed-in session or external assets. Testing alone grants no write permission.
+
 ## Stay in control while the model works
 
-Open **Project map & notes** to find a file or symbol. Pin a saved project note to include it on eligible project messages in this browser. Review the text from the composer, skip it once or unpin it. Only the note IDs are saved in browser storage. The workspace keeps the notes. Past replies can still quote them. Select the line you want to include in the message. During a reply, type a correction and choose **Steer**. The instruction joins the next model request. **Picked up** means the provider accepted the request. If the run ends first, the instruction stays marked undelivered. Earlier drafts remain available for comparison. Only the current draft can be approved.
+Open **Project map & notes** to find a file or symbol and select a line to include in your message.
 
-For a static project with an index.html, choose **Play draft** before approval. Switch between **Original** and **Draft**, test desktop and phone layouts, and mark a problem to prepare a message with the location, browser errors and an optional screenshot. Review what you share before sending. **Refresh from disk** opens the current saved files. The finish report distinguishes proposed changes, applied files, a plain copy and a run without a draft. Expand the checks to see skipped work.
+While a reply is running, tap **Status** or type “status?” for a local update. This keeps your draft intact and sends nothing to the provider. The Status button also leaves an unsent instruction in the composer. Live progress shows the current step, elapsed time and the last update when available. Bytes received describe the response so far. LaserLab cannot predict its final size or finish time.
+
+To change direction, type a correction and choose **Steer**. You can send up to eight updates of 4,000 characters each per turn.
+
+| Receipt                  | What to do                                                                                              |
+| ------------------------ | ------------------------------------------------------------------------------------------------------- |
+| **Queued**               | The instruction is waiting for the next model request. Choose **Withdraw** to remove it before sending. |
+| **Sending**              | Wait for a receipt. The instruction can no longer be withdrawn.                                         |
+| **Picked up live**       | Codex acknowledged the update in the active request. Check that the result follows it.                  |
+| **Picked up**            | The provider accepted a request carrying the update. Review the final diff.                             |
+| **Delivery unconfirmed** | Inspect the result first. LaserLab will not resend this instruction automatically.                      |
+| **Undelivered**          | The reply ended first. Copy the instruction into a follow-up if it still applies.                       |
+
+When **Live steering available** appears, Codex can take a correction mid-request. A rejected live update can return to the queue. A pending update temporarily hides the draft. Withdrawing the last queued update can reveal it again. Earlier drafts remain available for comparison. Only the current draft can be approved.
+
+If the host restarts, reopen the conversation. A partial response may be visible. **Draft saved for review** means a checked proposal survived. Check the file status and diff even if the answer says the change is finished. A pending draft still needs approval. Check uncertain provider usage before sending another request.
+
+If an older chat retired a new-file draft after a progress question, you may see **Recover draft**. LaserLab checks the original proposal against the current folder. Review the restored draft and choose **Apply changes** when ready.
+
+For a static project with an `index.html`, choose **Play draft** before approval. Switch between **Original** and **Draft**, test desktop and phone layouts, and mark a problem to prepare a message with the location, browser errors and an optional screenshot. Review what you share before sending. On a phone, use **Back to chat** to minimize the preview and **Show preview** to return to the same frame. **Refresh from disk** opens the current saved files. The finish report distinguishes proposed changes, applied files, a plain copy and a run without a draft. Expand the checks to see skipped work.
 
 Creating a test copy switches the conversation to the new project. When a proposed folder name is taken, review the new numbered destination. The original stays in place. Create a new conversation to work in a different folder.

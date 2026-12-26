@@ -95,6 +95,7 @@ test('extra provider connections, privacy and credential boundaries', async (t) 
     data.providers.find((p) => p.kind === kind)!
   const calls: { url: string; headers: Headers; redirect?: RequestRedirect }[] = []
   const tags = 'http://127.0.0.1:11434/api/tags'
+  const show = 'http://127.0.0.1:11434/api/show'
   const lm = 'http://127.0.0.1:1234/v1/models'
   const openai = 'https://api.openai.com/v1/models'
   const anthropic = 'https://api.anthropic.com/v1/models'
@@ -168,7 +169,7 @@ test('extra provider connections, privacy and credential boundaries', async (t) 
       })
       assert.deepEqual(
         calls.map((c) => c.url),
-        [tags, tags, tags, lm],
+        [tags, tags, tags, show, lm],
       )
       assert(
         calls.every(
@@ -178,6 +179,7 @@ test('extra provider connections, privacy and credential boundaries', async (t) 
       await call({ kind: 'lmstudio', action: 'save', enabled: false })
       assert.equal(providerConfig('lmstudio/local'), undefined)
       assert.equal(row(await call(), 'lmstudio').model, 'lmstudio-community/qwen-test')
+      calls.length = 0
     },
   )
   await t.test(
@@ -194,15 +196,15 @@ test('extra provider connections, privacy and credential boundaries', async (t) 
       assert.equal(providerConfig('anthropic/claude-sonnet-4-6')?.model, 'claude-sonnet-4-6')
       assert.equal(providerConfig('anthropic/claude-haiku-4-5')?.key === secret, true)
       assert(providerSecrets().includes(secret) && hasProviderSecret('sensitive ' + secret))
-      assert.equal(calls.length, 4)
+      assert.equal(calls.length, 0)
       for (const kind of ['openai', 'anthropic'])
         assert.equal(row(await call({ action: 'test', kind }), kind).ready, true)
-      assert.equal(calls[4].url, openai)
-      assert(calls[4].headers.get('Authorization') === 'Bearer ' + env)
-      assert.equal(calls[5].url, anthropic)
-      assert(calls[5].headers.get('x-api-key') === secret)
-      assert.equal(calls[5].headers.get('anthropic-version'), '2023-06-01')
-      assert.equal(calls[5].headers.has('Authorization'), false)
+      assert.equal(calls[0].url, openai)
+      assert(calls[0].headers.get('Authorization') === 'Bearer ' + env)
+      assert.equal(calls[1].url, anthropic)
+      assert(calls[1].headers.get('x-api-key') === secret)
+      assert.equal(calls[1].headers.get('anthropic-version'), '2023-06-01')
+      assert.equal(calls[1].headers.has('Authorization'), false)
       await call({ action: 'save', kind: 'anthropic', enabled: false })
       assert.equal(providerConfig('anthropic/claude-haiku-4-5'), undefined)
       await call({ action: 'save', kind: 'anthropic', enabled: true, key: '' })
@@ -227,7 +229,7 @@ test('extra provider connections, privacy and credential boundaries', async (t) 
       for (const id of ['openai/gpt-4.1', 'anthropic/claude-sonnet-4-6', 'codex/chatgpt'])
         assert.equal(providerConfig(id), undefined)
       await call({}, 403, '/codex/login')
-      assert.equal(calls.length, 6)
+      assert.equal(calls.length, 2)
       for (const key of secrets) assert(!readFileSync(file, 'utf8').includes(key))
       const restored = await fresh()
       assert.equal(restored.isLocalOnly(), true)
@@ -237,6 +239,48 @@ test('extra provider connections, privacy and credential boundaries', async (t) 
       assert(!providerSecrets().includes(secret))
       await call({ action: 'privacy', localOnly: false })
       assert.equal(providerConfig('anthropic/claude-sonnet-4-6'), undefined)
+    },
+  )
+  await t.test(
+    'Ollama requires a positive vision report for the saved model, never a matching name',
+    async () => {
+      const { canInspectImages, chatCatalog } = await import('../server/model')
+      const local = 'ollama/local'
+      let metadata: unknown = { capabilities: ['vision', 'tools'] }
+      response = async (url) =>
+        url === show
+          ? Response.json(metadata)
+          : Response.json({ models: [{ name: 'qwen3:8b' }, { name: 'vision:1' }] })
+      const test = () => call({ kind: 'ollama', action: 'test' })
+      await test()
+      assert.equal(providerConfig(local)?.vision, true)
+      assert.equal(canInspectImages(local), true)
+      assert.equal(canInspectImages('lmstudio/local'), false)
+      assert.equal(chatCatalog().find((m) => m.id === local)?.vision, true)
+      assert.equal((await fresh()).providerConfig(local)?.vision, undefined)
+      metadata = { remote_model: 'hosted', capabilities: ['vision'] }
+      await call({ kind: 'ollama', action: 'save', enabled: true, model: 'vision:1' }, 400)
+      assert.equal(canInspectImages(local), true)
+      await call({ kind: 'ollama', action: 'save', enabled: true, model: 'qwen3:8b' }, 400)
+      assert.equal(canInspectImages(local), false)
+      metadata = { capabilities: ['completion', 'tools'] }
+      await call({ kind: 'ollama', action: 'save', enabled: true, model: 'vision:1' })
+      assert.equal(canInspectImages(local), false)
+      for (metadata of [
+        { capabilities: 'vision' },
+        { capabilities: ['vision', 1] },
+        { model: 'wrong', capabilities: ['vision'] },
+        {},
+      ]) {
+        await test()
+        assert.equal(canInspectImages(local), false)
+        assert.equal(providerConfig(local)?.model, 'vision:1')
+      }
+      metadata = { remote_host: 'cloud', capabilities: ['vision'] }
+      await test()
+      assert.equal(providerConfig(local), undefined)
+      metadata = {}
+      await call({ kind: 'ollama', action: 'save', enabled: true, model: 'qwen3:8b' })
     },
   )
   await t.test(

@@ -11,10 +11,10 @@ import {
 } from 'node:fs'
 import { dirname, join, relative, parse, sep } from 'node:path'
 import { z } from 'zod'
-import { createTwoFilesPatch } from 'diff'
+import { applyPatch, createTwoFilesPatch, parsePatch } from 'diff'
 import { chatSource, generated, sensitiveText, validSegment } from './repoSource'
 import { runUnitTests } from './repoUnit'
-import { scanRepository } from './repoScan'
+import { pathIndex, scanRepository } from './repoScan'
 import { ModelError } from './modelStream'
 import type { CodePatch } from '../chat'
 
@@ -113,6 +113,13 @@ export const codeTools = Object.entries(specs).map(([name, [description, shape]]
   delete parameters.$schema
   return { type: 'function', function: { name, description, parameters } }
 })
+
+// An empty source map may still represent a folder with assets or excluded files.
+export function codeToolsFor(files: ReadonlyMap<string, string>, hasDraft: boolean) {
+  return codeTools.filter(({ function: { name } }) =>
+    name === 'repair_edit' ? hasDraft : files.size > 0 || name === 'propose_edits',
+  )
+}
 
 function refuse(message: string): never {
   throw new ModelError(message)
@@ -296,6 +303,18 @@ export async function preparePatch(
         )
       if (!e.after.trim())
         refuse(label + 'A new file needs content.' + repair + ' and a nonempty after field.')
+      // A provider can return valid tool JSON with just the doctype left in
+      // the HTML field. The JavaScript checks skip that file entirely.
+      if (
+        /\.html?$/i.test(e.file) &&
+        !e.after.replace(/<!--[\s\S]*?-->|<!doctype\s+html\s*>|<\/?(?:html|head|body)\s*>/gi, '').trim()
+      )
+        refuse(
+          label +
+            'The new HTML file contains only an empty shell. No page content was received.' +
+            repair +
+            ' and supply the complete HTML in after, including the body. If needed, use JSON Unicode escapes for angle brackets.',
+        )
       checkPath(root, e.file, null, missing)
       next.set(e.file, e.after)
       continue
@@ -402,11 +421,78 @@ export async function preparePatch(
     state: 'pending',
   }
 }
+// Legacy steering archived the displayed diff but discarded the write payload.
+// Only a complete creation diff has a known, verifiable baseline (no file).
+export async function recoverNewDraft(
+  root: string,
+  files: Map<string, string>,
+  prior: Pick<CodePatch, 'paths' | 'diff'>,
+  signal: AbortSignal,
+): Promise<CodePatch> {
+  signal.throwIfAborted()
+  const invalid = 'This archived draft cannot be safely restored. Ask for a fresh draft.'
+  try {
+    const { paths, diff } = z
+      .object({
+        paths: z.array(edit.shape.file).min(1).max(32),
+        diff: z.string().min(1).max(200000),
+        copy: z.undefined().optional(),
+      })
+      .parse(prior)
+    if (Buffer.from(diff).toString('utf8') !== diff) refuse(invalid)
+    const current = pathIndex(files)
+    const targets = new Set(paths.map((file) => file.toLowerCase()))
+    if (targets.size !== paths.length) refuse(invalid)
+    const parts = parsePatch(diff)
+    if (parts.length !== paths.length) refuse(invalid)
+    const edits = parts.map((part, i) => {
+      const file = paths[i]
+      const key = file.toLowerCase()
+      const hunk = part.hunks[0]
+      if (
+        fileProblem(file) ||
+        current.has(key) ||
+        [...targets].some((target) => key.startsWith(target + '/')) ||
+        part.oldFileName !== '/dev/null' ||
+        part.newFileName !== 'b/' + file ||
+        part.hunks.length !== 1 ||
+        hunk.oldStart !== 1 ||
+        hunk.oldLines !== 0 ||
+        hunk.newStart !== 1 ||
+        hunk.newLines < 1
+      )
+        refuse(invalid)
+      // The parser keeps CRs on source lines. Never rewrite them to match
+      // this host's line endings or add a trailing newline to the payload.
+      const after = applyPatch('', part, { autoConvertLineEndings: false })
+      if (after === false) refuse(invalid)
+      return { file, before: '', after }
+    })
+    const patch = await preparePatch(root, files, { edits }, signal)
+    signal.throwIfAborted()
+    // parsePatch accepts arbitrary metadata and trailing prose. Accept only
+    // the exact canonical diff produced by the checked proposal.
+    if (patch.blocked || patch.diff !== diff) refuse(invalid)
+    // Checks run asynchronously. A destination can appear in the meantime.
+    const missing = new Set<string>()
+    for (const file of paths) checkPath(root, file, null, missing)
+    if (JSON.stringify([...missing]) !== JSON.stringify(patch.directories)) refuse(invalid)
+    patch.previewable = files.has('index.html') || paths.includes('index.html')
+    return patch
+  } catch {
+    signal.throwIfAborted()
+    // Diff parser errors may contain an entire source line or a private path.
+    refuse(invalid)
+  }
+}
 export function lookup(files: Map<string, string>, name: string, args: unknown) {
   if (name === 'read_source') {
     const { file, line } = specs.read_source[1].parse(args)
     const contents = files.get(file)
-    if (contents === undefined) refuse('This file is unavailable.')
+    if (contents === undefined)
+      refuse(
+        'This file is outside the eligible source list. Read a listed relative path or propose a new file with an empty before field.',
+      )
     const lines = contents.split('\n')
     if (line > lines.length) refuse(file + ' ends at line ' + lines.length + '.')
     let end = Math.min(lines.length, line + 999)

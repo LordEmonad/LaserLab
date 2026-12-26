@@ -41,6 +41,34 @@ export class ReplyAudio {
   private player = new Audio()
   private url = ''
   private active?: AbortController
+  private pending?: {
+    text: string
+    voice: string
+    controller: AbortController
+    clip: Promise<Blob | undefined>
+  }
+  private async render(text: string, voice: string | undefined, signal: AbortSignal) {
+    const r = await fetch('/api/voice/speak', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ text, voice }),
+      signal,
+      cache: 'no-store',
+    })
+    if (!r.ok || !r.headers.get('content-type')?.startsWith('audio/wav')) throw Error('PC voice unavailable')
+    const clip = await r.blob()
+    if (clip.size <= 44) throw Error('Empty reply audio')
+    return clip
+  }
+  // At most one complete sentence ahead, only while a neural reply plays.
+  // A changed phrase, voice or session must discard both bytes and request.
+  prepare(text: string, voice: string) {
+    if (!this.active || (this.pending?.text === text && this.pending.voice === voice)) return
+    this.pending?.controller.abort()
+    const controller = new AbortController()
+    const clip = this.render(text, voice, controller.signal).catch(() => undefined)
+    this.pending = { text, voice, controller, clip }
+  }
   private release() {
     const player = this.player
     player.onended = player.ontimeupdate = player.onerror = null
@@ -63,6 +91,8 @@ export class ReplyAudio {
   stop() {
     this.active?.abort()
     this.active = undefined
+    this.pending?.controller.abort()
+    this.pending = undefined
     this.restore?.()
     this.restore = undefined
     this.release()
@@ -74,27 +104,24 @@ export class ReplyAudio {
     context?: AudioContext | null,
     sample?: { clip: Blob; url: string },
   ) {
-    const controller = (this.active = new AbortController())
+    const pending = this.pending
+    this.pending = undefined
+    const prepared =
+      pending && !sample && pending.text === text && pending.voice === voice ? pending : undefined
+    if (!prepared) pending?.controller.abort()
+    const controller = (this.active = prepared?.controller ?? new AbortController())
     const { signal } = controller
     try {
       // Test samples are already on the device. Keep play() on the tap's
       // call stack so the actual clip gets the user gesture.
       let clip = sample?.clip
-      if (!clip) {
-        const r = await fetch('/api/voice/speak', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ text, voice }),
-          signal,
-        })
-        if (!r.ok || !r.headers.get('content-type')?.startsWith('audio/wav'))
-          throw Error('PC voice unavailable')
-        clip = await r.blob()
-      }
+      if (!clip && prepared) clip = await prepared.clip
+      signal.throwIfAborted()
+      if (!clip) clip = await this.render(text, voice, signal)
       signal.throwIfAborted()
       if (clip.size <= 44) throw Error('Empty reply audio')
       this.release()
-      this.restore = mediaRoute()
+      this.restore ??= mediaRoute()
       // Retry the same bytes through the other player only if the first
       // never advanced. Never replay a phrase the listener has already heard.
       const order = context ? (this.alternate ? [context, null] : [null, context]) : [null]
@@ -114,8 +141,12 @@ export class ReplyAudio {
     } finally {
       if (this.active === controller) {
         this.active = undefined
-        this.restore?.()
-        this.restore = undefined
+        // Avoid switching a phone repeatedly between call and playback mode
+        // when another sentence is already on the way.
+        if (!this.pending) {
+          this.restore?.()
+          this.restore = undefined
+        }
         this.release()
       }
     }
@@ -135,6 +166,12 @@ export class ReplyAudio {
         advanced = performance.now()
       let source: AudioBufferSourceNode | undefined
       const cancel = () => end(signal.reason)
+      let resumed = false
+      const resume = () => {
+        if (!context || finished || resumed || document.hidden || context.state === 'running') return
+        resumed = true
+        void context.resume().catch(() => {})
+      }
       // Some phone interruptions suspend playback without raising an error or
       // firing ended. A stalled clip must never reopen the microphone.
       const check = window.setInterval(() => {
@@ -149,6 +186,7 @@ export class ReplyAudio {
         if (finished) return
         finished = true
         clearInterval(check)
+        context?.removeEventListener('statechange', resume)
         signal.removeEventListener('abort', cancel)
         if (source) {
           source.onended = null
@@ -169,8 +207,9 @@ export class ReplyAudio {
       if (context) {
         // resume() can hang indefinitely after an iOS audio interruption.
         // Guard both it and decode against late resolution after a retry.
-        const resume = context.state === 'running' ? Promise.resolve() : context.resume()
-        void Promise.all([resume, clip.arrayBuffer().then((bytes) => context.decodeAudioData(bytes))])
+        context.addEventListener('statechange', resume)
+        const ready = context.state === 'running' ? Promise.resolve() : context.resume()
+        void Promise.all([ready, clip.arrayBuffer().then((bytes) => context.decodeAudioData(bytes))])
           .then(([, buffer]) => {
             if (finished) return
             source = context.createBufferSource()

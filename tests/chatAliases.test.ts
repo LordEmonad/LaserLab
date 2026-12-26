@@ -156,9 +156,20 @@ test('chat aliases persist in preferences and routines with provider-specific ap
   }
   await post(prefPath, prefs('ollama/forged'), 400)
   await post('routine', { ...routine, ...exempt, model: 'ollama/forged' }, 400)
-  await post('routine', { ...routine, ...exempt, model: 'codex/chatgpt', project }, 400)
+  const codexPrompt = { ...routine, ...exempt, model: 'codex/chatgpt', project }
+  await post('routine', { ...codexPrompt, approved: undefined }, 400)
+  await post('routine', { ...codexPrompt, project: randomUUID() }, 400)
+  await post('routine', { ...codexPrompt, target: 'untrusted-folder' }, 400)
+  const codex = await post('routine', codexPrompt)
+  assert.equal(codex.project, project)
+  assert.equal(codex.target, 'private-test-folder')
+  assert.equal(codex.budget, 0)
+  assert.equal(item('routine', codex.id).model, 'codex/chatgpt')
+  assert(!('approved' in codex) && !('paid' in codex))
   const hosted = await post('routine', { ...routine, ...paid, model: 'openai/gpt-4.1' })
   await post('api/providers', { action: 'privacy', localOnly: true })
+  await post('routine', codexPrompt, 400)
+  await post('routine-action', { id: codex.id, revision: codex.revision, action: 'run' }, 400)
   await post('routine-action', { id: hosted.id, revision: hosted.revision, action: 'run' }, 400)
   put('routine', { ...hosted, next: Date.now() - 100 })
   let dispatched = false

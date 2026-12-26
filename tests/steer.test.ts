@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { once } from 'node:events'
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { resolve } from 'node:path'
 import { setTimeout as wait } from 'node:timers/promises'
 import type { ChatTurn, Conversation } from '../chat'
@@ -39,8 +39,8 @@ test('steer a live reply at request boundaries', { timeout: 35000 }, async (suit
   }
   // Drive the transport one response at a time. No real model endpoint is contacted.
   type Call = {
-    body: { messages: { role: string; content: unknown }[]; tools?: unknown[] }
-    finish: (output: string | object) => void
+    body: { messages: { role: string; content: unknown }[]; tools?: { function: { name: string } }[] }
+    finish: (output: string | object, toolName?: string) => void
   }
   let rejectNext = false
   const calls: Call[] = []
@@ -62,7 +62,7 @@ test('steer a live reply at request boundaries', { timeout: 35000 }, async (suit
         send({ choices: [{ delta: { reasoning: 'private trace' } }] })
         calls.push({
           body,
-          finish(output) {
+          finish(output, toolName = 'propose_edits') {
             const text = typeof output === 'string'
             const delta = text
               ? { content: output }
@@ -72,11 +72,15 @@ test('steer a live reply at request boundaries', { timeout: 35000 }, async (suit
                       index: 0,
                       id: randomUUID(),
                       type: 'function',
-                      function: { name: 'propose_edits', arguments: JSON.stringify(output) },
+                      function: { name: toolName, arguments: JSON.stringify(output) },
                     },
                   ],
                 }
-            send({ choices: [{ delta, finish_reason: text ? 'stop' : 'tool_calls' }] })
+            send({
+              choices: [
+                { delta, finish_reason: toolName === 'length' ? 'length' : text ? 'stop' : 'tool_calls' },
+              ],
+            })
             send({ choices: [], usage: { prompt_tokens: 2200, completion_tokens: 250 } })
             send('[DONE]')
             controller.close()
@@ -118,6 +122,85 @@ test('steer a live reply at request boundaries', { timeout: 35000 }, async (suit
   }
   try {
     await suite.test(
+      'live status questions and withdrawing queued changes preserve the checked draft',
+      async () => {
+        const prefix = resolve('tests/fixtures/steer-')
+        const target = await mkdtemp(prefix)
+        const project = randomUUID()
+        try {
+          store.saveProject({
+            id: project,
+            kind: 'repository',
+            name: 'Draft',
+            target,
+            adapter: 'web',
+            goals: '',
+            environment: 'test',
+          })
+          const { id, turn, live, steer, ended } = await send({ project, prompt: 'Build the game' })
+          const request = await next()
+          for (const question of [
+            'status?',
+            'How’s it going?',
+            'still working?',
+            'Any updates?',
+            'ETA?',
+            'what’s happening?',
+          ])
+            assert.equal((await steer(question)).statusOnly, true, question)
+          assert.equal((await live()).steering, undefined)
+          const html = '<!doctype html><body><button>Play</button></body>\n'
+          request.finish({ edits: [{ file: 'index.html', before: '', after: html }] })
+          const summary = await next()
+          assert.ok((await live()).patch?.previewable)
+          await steer('status?')
+          assert.ok((await live()).patch?.previewable)
+          const update = await steer('status? Change the game title')
+          assert.ok(update.id)
+          assert.equal((await live()).patch, undefined)
+          await api(id + '/withdraw', { turn: randomUUID(), instruction: update.id }, 400)
+          await api(id + '/withdraw', { turn, instruction: update.id })
+          await api(id + '/withdraw', { turn, instruction: update.id }, 400)
+          assert.ok((await live()).patch?.previewable)
+          summary.finish('Ready for review')
+          const result = await ended()
+          assert.equal(result.status, 'Draft ready')
+          assert.equal(result.usage.calls, 2)
+          assert.deepEqual(result.steering, [])
+          assert.ok(!result.priorDrafts?.length)
+          const old = store.readChat(id)!
+          const original = old.turns[0]
+          const { paths, diff } = original.patch!
+          delete original.patch
+          original.priorDrafts = [{ paths, diff }]
+          original.steering = [{ id: randomUUID(), at: Date.now(), text: 'change colors' }]
+          store.writeChat(old)
+          await api(id + '/recover-draft', { turn }, 400)
+          original.steering[0].picked = Date.now()
+        original.steering[0].text = 'status?'
+          const events = original.activity!
+          events.push({ label: 'Test copy ready', at: Date.now() })
+          store.writeChat(old)
+          await api(id + '/recover-draft', { turn }, 400)
+          events.pop()
+          store.writeChat(old)
+          assert.equal((await live()).recoverableDraft, true)
+          const restored = await api(id + '/recover-draft', { turn })
+          assert.equal(restored.turns[0].patch.state, 'pending')
+          assert.equal(restored.turns[0].patch.diff, diff)
+          assert.equal(restored.turns[0].patch.files, undefined)
+          await api(id + '/recover-draft', { turn }, 400)
+          assert.deepEqual(await readdir(target), [])
+          await api(id + '/review', { turn, action: 'apply' })
+          assert.equal(await readFile(target + '/index.html', 'utf8'), html)
+          await api(id + '/review', { turn, action: 'undo' })
+          assert.deepEqual(await readdir(target), [])
+        } finally {
+          if (target.startsWith(prefix)) await rm(target, { recursive: true, force: true })
+        }
+      },
+    )
+    await suite.test(
       'batch in order, mark accepted, replace obsolete response and carry instructions into history',
       async () => {
         const { id, turn, live, steer, ended } = await send()
@@ -152,6 +235,106 @@ test('steer a live reply at request boundaries', { timeout: 35000 }, async (suit
       },
     )
     await suite.test(
+      'continue retains the failed request without replaying unsafe partial output or private attachments',
+      async () => {
+        const first = await send({
+          prompt: 'Create the lighthouse from my sketch',
+          attachments: [{ name: 'brief.txt', text: 'OLD_ATTACHMENT_ONLY' }],
+        })
+        const attempt = await next()
+        attempt.finish('INCOMPLETE_ANSWER', 'length')
+        const failure = await first.ended()
+        assert.equal(failure.status, 'Failed')
+        assert.match(failure.error!, /Output limit reached/)
+        const follow = await send({ id: first.id, parent: first.turn, prompt: 'continue' })
+        const nextCall = await next()
+        const context = JSON.stringify(nextCall.body.messages)
+        assert.match(context, /Create the lighthouse from my sketch/)
+        assert.doesNotMatch(context, /INCOMPLETE_ANSWER|OLD_ATTACHMENT_ONLY/)
+        nextCall.finish('Resumed from the request')
+        const result = await follow.ended()
+        assert.equal(result.omitted, 0)
+        assert(result.activity?.some((a) => a.label === 'Recovered earlier instructions'))
+      },
+    )
+    await suite.test(
+      'builds directly in a new folder without offering source readers or copies',
+      async () => {
+        const prefix = resolve('tests/fixtures/steer-')
+        const target = await mkdtemp(prefix)
+        const project = randomUUID()
+        try {
+          store.saveProject({
+            id: project,
+            kind: 'repository',
+            name: 'New folder',
+            target,
+            adapter: 'web',
+            goals: '',
+            environment: 'test',
+          })
+          const { id, turn, live, ended } = await send({
+            project,
+            prompt: 'Build a playable browser game in this folder.',
+            allowWorkspace: true,
+          })
+          const first = await next()
+          assert.deepEqual(
+            first.body.tools?.map((tool) => tool.function.name),
+            ['propose_edits'],
+          )
+          const system = String(first.body.messages[0].content)
+          assert.doesNotMatch(system, /read relevant source first/i)
+          assert.match(system, /start directly with propose_edits/i)
+          first.finish({
+            edits: [
+              {
+                file: 'index.html',
+                before: '',
+                after:
+                  '<!DOCTYPE html><html><head><title>Beacon</title></head><body><button>Light</button></body></html>',
+              },
+            ],
+          })
+          const summary = await next()
+          assert(!summary.body.tools)
+          assert.equal((await live()).previewDuringReply, true)
+          const preview = await api(id + '/preview', { turn })
+          try {
+            assert.match(await (await real(preview.draft)).text(), /<button>Light<\/button>/)
+            await api(id + '/review', { turn, action: 'apply' }, 400)
+          } finally {
+            await api('preview/close', { id: preview.id })
+          }
+          summary.finish('Draft ready for review.')
+          const result = await ended()
+          assert.equal(result.status, 'Draft ready')
+          assert.equal(result.patch?.state, 'pending')
+          assert(result.patch?.previewable)
+          assert(!result.activity?.some((item) => item.problem))
+          assert.deepEqual(await readdir(target), [])
+
+          const retry = await send({ project, prompt: 'Build a new website.' })
+          ;(await next()).finish({ edits: [{ file: 'index.html', before: '', after: '<!DOCTYPE html >' }] })
+          const repair = await next()
+          assert.deepEqual(repair.body.tools?.map((tool) => tool.function.name).sort(), [
+            'propose_edits',
+            'repair_edit',
+          ])
+          assert.match(String(repair.body.messages.at(-1)?.content), /empty shell/)
+          assert(!(await retry.live()).patch)
+          repair.finish({ index: 1, after: '<!DOCTYPE html><body>Working page</body>' }, 'repair_edit')
+          ;(await next()).finish('Repaired the page.')
+          const repaired = await retry.ended()
+          assert.equal(repaired.status, 'Draft ready')
+          assert.match(repaired.patch!.diff, /Working page/)
+          assert.deepEqual(await readdir(target), [])
+        } finally {
+          if (target.startsWith(prefix)) await rm(target, { recursive: true, force: true })
+        }
+      },
+    )
+    await suite.test(
       'draft arriving after steer and draft already in review both become read-only',
       async () => {
         const prefix = resolve('tests/fixtures/steer-')
@@ -175,6 +358,8 @@ test('steer a live reply at request boundaries', { timeout: 35000 }, async (suit
             edits: [{ file: 'value.ts', before: 'value = 1', after: 'value = ' + value }],
           })
           const original = await next()
+          assert.match(JSON.stringify(original.body.tools), /read_source/)
+          assert.doesNotMatch(JSON.stringify(original.body.tools), /repair_edit/)
           await steer('Use 3')
           original.finish(patch(2))
           const second = await next()
@@ -186,6 +371,7 @@ test('steer a live reply at request boundaries', { timeout: 35000 }, async (suit
           assert((await live()).patch?.previewable)
           await steer('Use 4 instead')
           assert(!(await live()).patch)
+          await api(id + '/preview', { turn }, 400)
           await api(id + '/review', { turn, action: 'apply' }, 400)
           summary.finish('Draft 3')
           const replacement = await next()

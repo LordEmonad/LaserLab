@@ -54,13 +54,15 @@ export function captureSpeech(context: AudioContext, cb: Callbacks) {
     finished = false,
     lastFrame = 0,
     fallback = false,
-    probing = false
+    probing = false,
+    retried = false
   function unplug() {
     clearTimeout(timer)
     clearInterval(monitor)
     if (pipe) pipe.onaudioprocess = null
     pipe?.disconnect()
     source?.disconnect()
+    pipe = source = undefined
     stream?.getTracks().forEach((t) => {
       t.onended = null
       t.stop()
@@ -78,6 +80,22 @@ export function captureSpeech(context: AudioContext, cb: Callbacks) {
     if (abort.signal.aborted) return
     release()
     cb.fail(message)
+  }
+  // Switching out of playback can briefly leave the phone's audio route
+  // unavailable. Retry once, only before capture and only in the foreground.
+  // Never retry a permission refusal or restart after receiving speech.
+  function interrupted(reason: string) {
+    if (finished) return
+    if (retried || count || fallback || document.hidden) return fail(reason)
+    retried = true
+    backup?.discard()
+    backup = undefined
+    unplug()
+    timer = window.setTimeout(() => {
+      if (finished) return
+      if (document.hidden) return release()
+      void listen()
+    }, 380)
   }
   function meter(rms: number) {
     cb.meter?.(rms)
@@ -214,9 +232,12 @@ export function captureSpeech(context: AudioContext, cb: Callbacks) {
         return
       }
       stream = active
-      active
-        .getAudioTracks()
-        .forEach((t) => (t.onended = () => fail('Microphone disconnected. Tap Start to reconnect.')))
+      const tracks = active.getAudioTracks()
+      const ended = () => {
+        if (active === stream) interrupted('Microphone disconnected. Tap Start to reconnect.')
+      }
+      if (!tracks.length || tracks.some((track) => track.readyState === 'ended')) return ended()
+      tracks.forEach((track) => (track.onended = ended))
       backup = nativeMic(active)
       try {
         connect(active)
@@ -229,7 +250,10 @@ export function captureSpeech(context: AudioContext, cb: Callbacks) {
       monitor = window.setInterval(() => void check(), 1350)
       if (context.state !== 'running') void context.resume().catch(() => {})
     } catch (e) {
-      if (!finished) fail(micError((e as DOMException).name))
+      if (finished) return
+      const name = (e as DOMException).name
+      if (name === 'NotReadableError' || name === 'AbortError') interrupted(micError(name))
+      else fail(micError(name))
     }
   }
   void listen()

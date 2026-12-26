@@ -200,10 +200,27 @@ export type State = {
   localOnly?: boolean
   chatCatalog?: State['catalog']
   voicePrompts?: boolean
+  codexModels?: boolean
+  codexImages?: boolean
+  withdrawSteering?: boolean
+  liveSteering?: boolean
+  playtesting?: boolean
   spent: number
   reserved: number
   efforts: string[]
-  catalog: { id: string; name: string; input: number; output: number; cached: number; context: number }[]
+  catalog: {
+    id: string
+    name: string
+    input: number
+    output: number
+    cached: number
+    context: number
+    vision?: boolean
+    tools?: boolean
+    structured?: boolean
+    streaming?: boolean
+    maxOutput?: number
+  }[]
   ecosystem: { name: string; path: string; note: string; repository?: string }[]
 }
 export const devices: Device[] = ['desktop', 'tablet', 'mobile']

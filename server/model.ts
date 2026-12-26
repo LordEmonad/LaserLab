@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto'
 import { providerKey } from './credential'
 import { providerConfig, isLocalOnly } from './providers'
 import { providerTransport } from './providerTransport'
@@ -73,7 +74,7 @@ function entry(
     context,
     maxOutput,
     vision,
-    tools: id !== 'codex/chatgpt',
+    tools: true,
     structured: id !== 'codex/chatgpt',
     streaming: id !== 'codex/chatgpt',
   }
@@ -85,16 +86,24 @@ const connectedModels = [
   entry('openai/gpt-4.1', 'GPT-4.1', 2, 0.5, 8, 1047576, 32768),
   entry('anthropic/claude-sonnet-4-6', 'Claude Sonnet 4.6', 3, 0.3, 15, 1000000, 64000),
   entry('anthropic/claude-haiku-4-5', 'Claude Haiku 4.5', 1, 0.1, 5, 200000, 64000),
-  entry('codex/chatgpt', 'ChatGPT via Codex', 0, 0, 0, 32768, 8192, false),
+  entry('codex/chatgpt', 'ChatGPT via Codex', 0, 0, 0, 32768, 8192),
 ]
 export const CHAT_CATALOG = [...CATALOG, ...connectedModels]
+export function canInspectImages(modelId: string) {
+  if (isLocalChat(modelId)) return providerConfig(modelId)?.vision === true
+  return CHAT_CATALOG.some((item) => item.id === modelId && item.vision)
+}
 export function chatCatalog() {
   return [
     ...(isLocalOnly() ? [] : CATALOG),
     ...connectedModels.flatMap((item) => {
       const config = providerConfig(item.id)
       if (!config) return []
-      return [isLocalChat(item.id) ? { ...item, name: item.name + ' · ' + config.model } : item]
+      return [
+        isLocalChat(item.id)
+          ? { ...item, vision: config.vision === true, name: item.name + ' · ' + config.model }
+          : item,
+      ]
     }),
   ]
 }
@@ -109,6 +118,7 @@ export async function chatProviderResponse(
   model: string,
   signal: AbortSignal,
   init: RequestInit,
+  codex?: Parameters<typeof codexChat>[3],
 ): Promise<Response> {
   signal.throwIfAborted()
   if (typeof init.body !== 'string' || hasProviderSecret(init.body))
@@ -119,14 +129,46 @@ export async function chatProviderResponse(
     throw new ModelError('This model is unavailable. Check Providers.')
   if (config.kind !== 'codex') return providerTransport({ ...config, kind: config.kind }, signal, init)
   const data = JSON.parse(init.body)
-  if (data.tools?.length || data.response_format) throw new ModelError('Codex supports plain text chat only.')
-  const content = await codexChat(data.messages, signal, data.max_tokens)
+  if (data.response_format) throw new ModelError('Codex does not support this response format.')
+  const publish = codex?.onSteer
+  const result = await codexChat(data.messages, signal, data.max_tokens, {
+    ...codex,
+    tools: data.tools,
+    onSteer:
+      publish &&
+      ((steer) => {
+        if (!steer) return publish(undefined)
+        publish((id, text) => {
+          // A steering message is a new outbound disclosure even during an active turn.
+          try {
+            if (!signal.aborted && !isLocalOnly() && providerConfig(model)?.kind === 'codex')
+              return steer(id, text)
+          } catch {
+            /* A settings read failure cannot authorize a provider request. */
+          }
+          return Promise.resolve('fallback')
+        })
+      }),
+  })
   signal.throwIfAborted()
-  if (hasProviderSecret(content)) throw new ModelError('Provider output contained credentials.')
-  // Only a completed text turn is returned by Codex. No API charge is estimated.
+  if (hasProviderSecret(typeof result === 'string' ? result : result.args))
+    throw new ModelError('Provider output contained credentials.')
+  const delta =
+    typeof result === 'string'
+      ? { content: result }
+      : {
+          tool_calls: [
+            {
+              index: 0,
+              id: randomUUID(),
+              type: 'function',
+              function: { name: result.name, arguments: result.args },
+            },
+          ],
+        }
   const frame = JSON.stringify({
     model,
-    choices: [{ delta: { content }, finish_reason: 'stop' }],
+    choices: [{ delta, finish_reason: typeof result === 'string' ? 'stop' : 'tool_calls' }],
     usage: { prompt_tokens: 0, completion_tokens: 0 },
   })
   return new Response('data: ' + frame + '\n\ndata: [DONE]\n\n', {

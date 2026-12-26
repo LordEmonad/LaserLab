@@ -20,21 +20,25 @@
     touch-action: manipulation;
     -webkit-tap-highlight-color: transparent;
   }
-}
-@media (max-width: 940px) {
   .app .studio .previewPane {
     inset: var(--ll-top, 0px) 0 auto;
     height: var(--ll-height, 100dvh);
     padding-top: env(safe-area-inset-top, 0px);
     padding-inline: env(safe-area-inset-left, 0px) env(safe-area-inset-right, 0px);
   }
-  .app .studio .previewFoot {
-    min-height: calc(58px + env(safe-area-inset-bottom, 0px));
+  /* Native dialogs live in the top layer, outside the keyboard-sized root. */
+  dialog:is(.lmLibrary, .iggViewer)[open] {
+    inset-block: var(--ll-top, 0px) calc(100% - var(--ll-top, 0px) - var(--ll-height, 100dvh));
+    max-height: var(--ll-height, 100dvh);
+    margin-block: auto;
   }
-  .app .studio .previewRestore {
-    top: calc(58px + env(safe-area-inset-top, 0px));
+  dialog.lmLibrary[open] .lmSearch input {
+    font-size: 16px;
   }
-  .app .studio .previewPane button.quiet {
-    min-height: 38px;
+}
+@media (min-width: 641px) and (max-width: 960px) {
+  .app .studio dialog.chatSheet[open] {
+    inset-block: var(--ll-top, 0px) calc(100% - var(--ll-top, 0px) - var(--ll-height, 100dvh));
+    max-height: calc(var(--ll-height, 100dvh) - max(14px, env(safe-area-inset-top, 0px)));
   }
 }

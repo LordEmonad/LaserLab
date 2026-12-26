@@ -58,6 +58,7 @@ const isLocal = (kind: Kind) => kind === 'ollama' || kind === 'lmstudio'
 function status(row: Row, locked: boolean) {
   if (locked) return 'Paused'
   if (row.enabled && row.ready) return 'Ready'
+  if (row.kind === 'codex' && row.ready) return 'Signed in'
   if (isLocal(row.kind) && row.models.length && !row.model) return 'Pick model'
   if (row.enabled) return 'Check setup'
   return row.configured ? 'Disabled' : 'Set up'
@@ -313,6 +314,7 @@ function Details({
       {!locked && !replacing && row.message && (!keyed || configured || stored) && (
         <p className="pvMessage" role="status">
           {row.message}
+          {kind === 'codex' && row.ready && !enabled && ' Select Enable to use Codex in LaserLab.'}
         </p>
       )}
       {stored && configured && !replacing && (
@@ -377,9 +379,9 @@ export function Providers({ close, refresh }: { close: () => void; refresh: () =
     report('')
     try {
       if (request.action === 'login') {
-        const target = signInPage(await api<SignIn>('providers/codex/login', {}))
+        const target = await api<SignIn | { signedIn: true }>('providers/codex/login', {})
         if (!active.current) return
-        signIn(target)
+        signIn('signedIn' in target ? undefined : signInPage(target))
       }
       const next = await api<Connections>(
         'providers',

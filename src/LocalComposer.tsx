@@ -1,4 +1,5 @@
 import { LocalVideo } from './LocalVideo'
+import { LocalInspection } from './LocalInspection'
 import { durationInText, type LocalSeconds } from '../localMedia'
 import { checkLocalPC } from './localStatus'
 import { useEffect, useMemo, useState } from 'react'
@@ -7,6 +8,7 @@ import {
   CalendarClock,
   Check,
   Clapperboard,
+  Cloud,
   Cpu,
   Download,
   Image,
@@ -403,10 +405,10 @@ function LocalProgress({ job, retrying }: { job: LocalJob; retrying: boolean }) 
     <div className="lcWorking">
       <div className="lcProgress" role="status">
         <LoaderCircle />
-        {retrying ? 'Reconnecting to the local worker…' : job.progress || job.status}
+        {retrying ? 'Reconnecting to LaserLab…' : job.progress || job.status}
       </div>
       <progress
-        aria-label="Local generation progress"
+        aria-label={job.provider === 'codex' ? 'ChatGPT generation progress' : 'Local generation progress'}
         max={100}
         value={percent ? Math.min(100, Number(percent[1])) : undefined}
       />
@@ -420,11 +422,13 @@ function LocalProgress({ job, retrying }: { job: LocalJob; retrying: boolean }) 
 
 export function LocalTurn({
   initial,
+  retryImage,
   library,
   routine,
   prepared,
   onStatus,
 }: {
+  retryImage?: () => void
   onStatus?: (job: LocalJob) => void
   prepared?: boolean
   initial: LocalChatJob
@@ -432,6 +436,23 @@ export function LocalTurn({
   routine: (job: LocalJob) => void
 }) {
   const [job, setJob] = useState<LocalJob>(initial)
+  const [stopping, stop] = useState(false)
+  const [cancelError, setCancelError] = useState('')
+  async function cancelImage() {
+    if (stopping) return
+    stop(true)
+    setCancelError('')
+    try {
+      const result = await api<LocalJob>('local-media/cancel', { id: initial.id })
+      if (result.status !== 'running' && result.status !== 'queued') {
+        setJob(result)
+        onStatus?.(result)
+      }
+    } catch {
+      stop(false)
+      setCancelError('Could not confirm cancellation. Check the library before retrying.')
+    }
+  }
   const [retrying, retry] = useState(false)
   const [failed, fail] = useState(false)
   const active = job.status === 'queued' || job.status === 'running'
@@ -465,6 +486,7 @@ export function LocalTurn({
     }
   }, [active, initial.id])
   const { name, Icon } = localModels[job.kind]
+  const hosted = job.provider === 'codex'
   // Only the authenticated local download route may supply a preview.
   const path = '/api/local-media/download/' + encodeURIComponent(job.id)
   const url =
@@ -476,7 +498,7 @@ export function LocalTurn({
       ? path
       : undefined
   return (
-    <section className="turn lcTurn" aria-label={'Local ' + job.kind}>
+    <section className="turn lcTurn" aria-label={(hosted ? 'ChatGPT ' : 'Local ') + job.kind}>
       {!prepared && (
         <div className="userLine">
           <div className="lcMessage">{initial.sourcePrompt ?? job.prompt}</div>
@@ -485,19 +507,23 @@ export function LocalTurn({
       <div className="lcCard">
         <div className="lcTitle">
           <Icon />
-          {name}
+          {hosted ? 'ChatGPT Image' : name}
           {job.kind === 'video' ? ' · ' + (job.seconds ?? 5) + ' s' : ''}
-          <small>
-            <Cpu />
-            Local
+          <small title={hosted ? job.codexModel : undefined}>
+            {hosted ? <Cloud /> : <Cpu />}
+            {hosted ? 'Hosted' : 'Local'}
           </small>
         </div>
-        {job.referenceId && <small className="lcSource">Guided by a previous still · Local reference</small>}
+        {job.referenceId && (
+          <small className="lcSource">
+            {hosted ? 'ChatGPT image edit · 1 reference' : 'Guided by a previous still · Local reference'}
+          </small>
+        )}
         {active ? (
           <LocalProgress job={job} retrying={retrying} />
         ) : url && !failed ? (
           job.kind === 'image' ? (
-            <img alt="Local generation" src={url} onError={() => fail(true)} />
+            <img alt={hosted ? 'ChatGPT image' : 'Local generation'} src={url} onError={() => fail(true)} />
           ) : job.kind === 'video' ? (
             <LocalVideo src={url} label="Local generation" />
           ) : (
@@ -516,12 +542,25 @@ export function LocalTurn({
               : job.error || job.progress || job.status}
           </div>
         )}
+        {active && cancelError && <small role="alert">{cancelError}</small>}
+        {url && <LocalInspection job={job} />}
         <div className="lcLinks">
+          {hosted && active && (
+            <button className="quiet" disabled={stopping} onClick={() => void cancelImage()}>
+              {stopping ? 'Stopping…' : 'Stop generation'}
+            </button>
+          )}
+          {hosted && retryImage && (job.status === 'failed' || job.status === 'cancelled') && (
+            <button className="quiet" onClick={retryImage}>
+              <RefreshCw />
+              Review and retry
+            </button>
+          )}
           <button className="quiet" onClick={() => library(job.id)}>
             Open in library
             <ArrowUpRight />
           </button>
-          {job.status === 'complete' && (
+          {!hosted && job.status === 'complete' && (
             <button
               className="quiet"
               title="Open an editable routine with this model and prompt. Files and earlier messages stay out."

@@ -41,9 +41,15 @@ With Tailscale connected, type the HTTPS address shown for **9443** into your ph
 
 On iPhone, open the page in Safari and choose **Share → Add to Home Screen → Open as Web App → Add**. [Apple’s Home Screen guide](https://support.apple.com/guide/iphone/bookmark-a-website-iph42ab2f3a7/ios) covers menu variations.
 
+## Return to work
+
+Use the [Background activity](Chat.md#keep-track-of-work) bell in chat to see what finished while the phone was asleep. **Retry** refreshes the last known status. Optional browser alerts require permission and an open tab. A suspended browser may wait until you return.
+
+In a preview, choose **Back to chat** to minimize it. **Show preview** in the header restores the same frame. To mark a moving canvas, choose **Point out an issue** and wait for **Frame frozen**. Check the screenshot and location before sending them.
+
 ## Voice and playback
 
-Use the microphone beside Send in the **9443** workspace. Allow microphone access there. The phone provides the microphone and speaker. **Dictate** lets you edit a transcript before adding it to chat. **Live** can send a turn when you pause, using your Fortytwo budget and chat context. Keep the tab in front while speaking. Switching apps pauses voice.
+Use the microphone beside Send in the **9443** workspace. Allow microphone access there. The phone provides the microphone and speaker. **Dictate** lets you edit a transcript before adding it to chat. **Live** can send a turn when you pause, using the selected model and eligible chat and project context. Check the provider and usage limits first. Keep the tab in front while speaking. Switching apps pauses voice.
 
 For English transcription on the host, check that **Microphone · Whisper on PC** is active. Browser speech may process audio online. Follow [PC voice setup](NeuralVoice.md) for local transcription, neural voices and **Test speaker**. The workspace gateway also carries audio playback and seeking for supported media. No extra Serve route is required for voice or downloads.
 

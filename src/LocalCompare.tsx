@@ -7,6 +7,7 @@ import {
   Columns2,
   ImagePlus,
   LoaderCircle,
+  MessageSquare,
   PencilLine,
   RefreshCw,
 } from 'lucide-react'
@@ -17,6 +18,7 @@ type Size = { width: number; height: number }
 type Props = {
   pair: [Still, Still]
   reuse: (job: Still, reference?: boolean) => void
+  openChat?: (id: string) => void
 }
 
 function Changes({ pair }: Pick<Props, 'pair'>) {
@@ -48,7 +50,7 @@ function Changes({ pair }: Pick<Props, 'pair'>) {
   )
 }
 
-export function LocalCompare({ pair, reuse }: Props) {
+export function LocalCompare({ pair, reuse, openChat }: Props) {
   const [split, setSplit] = useState(50)
   const [reversed, reverse] = useState(false)
   const [changes, showChanges] = useState(false)
@@ -109,7 +111,7 @@ export function LocalCompare({ pair, reuse }: Props) {
                   <img
                     key={job.id}
                     src={job.result.url}
-                    alt={label(job) + ' image'}
+                    alt={label(job) + (job.provider === 'codex' ? ' ChatGPT image' : ' image')}
                     draggable={false}
                     className={i === 0 ? 'lvLeft' : 'lvRight'}
                     onLoad={(event) => {
@@ -223,7 +225,9 @@ export function LocalCompare({ pair, reuse }: Props) {
         ) : (
           sides.map((job) => {
             const size = sizes[job.id]
+            const hosted = job.provider === 'codex'
             const reference =
+              !hosted &&
               canReference(job) &&
               ready &&
               size.width <= 4096 &&
@@ -246,7 +250,8 @@ export function LocalCompare({ pair, reuse }: Props) {
                   />
                   <div>
                     <strong data-label={label(job)}>{label(job)}</strong>
-                    <span>{job.imageTitle || 'H3 Image'}</span>
+                    <span>{job.imageTitle || (hosted ? 'ChatGPT Image' : 'H3 Image')}</span>
+                    {hosted && <small>Hosted by ChatGPT{job.codexModel ? ' · ' + job.codexModel : ''}</small>}
                     <small>{stamp(job.created)}</small>
                     <small>
                       {size && size.width + ' × ' + size.height + ' · '}
@@ -265,10 +270,20 @@ export function LocalCompare({ pair, reuse }: Props) {
                   <p>{job.prompt}</p>
                 </details>
                 <div className="lvActions">
-                  <button onClick={() => reuse(job)}>
-                    <PencilLine />
-                    Reuse prompt
-                  </button>
+                  {hosted ? (
+                    job.chatId &&
+                    openChat && (
+                      <button onClick={() => openChat(job.chatId!)}>
+                        <MessageSquare />
+                        Open original chat
+                      </button>
+                    )
+                  ) : (
+                    <button onClick={() => reuse(job)}>
+                      <PencilLine />
+                      Reuse prompt
+                    </button>
+                  )}
                   {reference && (
                     <button onClick={() => reuse(job, true)}>
                       <ImagePlus />
@@ -276,7 +291,7 @@ export function LocalCompare({ pair, reuse }: Props) {
                     </button>
                   )}
                 </div>
-                {!job.chatId && <small>Only images linked to a chat can guide a revision.</small>}
+                {!hosted && !job.chatId && <small>Only images linked to a chat can guide a revision.</small>}
               </article>
             )
           })

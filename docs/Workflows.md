@@ -2,7 +2,7 @@
 
 ## From a request to a playable copy
 
-1. Open a fresh chat with a [model that supports tools](Providers.md). Attach a trusted local folder using **Open folder**. Start with a folder containing `index.html`. Open **Project map & notes** to see eligible sources, masked files, and images. Only attached image pixels go to the model. Eligible filenames and requested text excerpts can be sent. Do not connect a folder containing sensitive information.
+1. Open a fresh chat with a [model that supports tools](Providers.md). Attach a trusted local folder using **Open folder**. Start with a folder containing `index.html`. Open **Project map & notes** to see eligible sources, masked files and images. A folder connection can send eligible filenames and requested text excerpts. Codex can inspect an image attached to the current message. [ChatGPT Images](Providers.md#chatgpt-images) requires separate approval to send a reference. Do not connect a folder containing sensitive information.
 2. To duplicate without credits, enter a new folder name, choose **Create test copy**, review the file counts, and confirm. To combine changes with duplication, ask for a separate playable version in chat. Review the proposed copy, diff and checks before confirming. LaserLab creates a new subfolder and leaves existing files intact.
 3. **Chat in copy** starts a fresh conversation with that folder. Regular code changes have a byte-checked undo. A test copy is an independent folder. Remove it yourself when finished. No automatic cleanup removes copies or worktrees.
 4. In chat, **Start preview** opens a local snapshot alongside the conversation. For pending edits, **Play draft** opens separate snapshots of the original and draft. **Point out an issue** lets you mark a spot and prepare a message. Check browser errors and any screenshot before sending. Snapshots use separate loopback ports for 15 minutes. Choose **Refresh from disk** to see saved changes. Relative paths work best. External services, account features, analytics, unsupported file formats and some requests may be unavailable. Content security policy limits browser requests. Only run code you trust. Copying a client does not set up a backend.
@@ -10,7 +10,9 @@
 
 Expand the status row on any new reply. The elapsed clock runs during silent provider waits. Processing update counts are stream events, not token counts. Private model reasoning and the internal steps of hosted search are unavailable. The ledger separates estimated spend and amounts reserved for unfinished requests. Stopping a stream may leave an uncertain charge. Check provider usage before manually retrying.
 
-Project notes stay local until checked for a turn. Remove them individually in the folder panel. A note used in a turn remains visible in its activity. Replies can quote context into history. Start a new chat for unrelated work.
+Use [Draft handoff](Chat.md#pick-up-a-project) to prepare a local summary of recent outcomes. Notes stay local until selected or pinned. Check the model destination before sharing. Replies can quote context into history. Start a new chat for unrelated work.
+
+For a repeatable interaction, ask the model to [test a draft](Chat.md#test-a-draft-before-writing-files). Results show desktop and phone evidence by version. For work that continues while you switch conversations, use [Background activity](Chat.md#keep-track-of-work) to return to a running check, audit or routine.
 
 ## Code and review
 
@@ -35,6 +37,8 @@ Schedule a one-time, hourly, daily, weekday or weekly run using the server's loc
 Try “Run local checks every weekday at 9 and summarize failures”. Choose a project and review the schedule. If you opt into a failure summary, select a model and authorize the review. For a paid API, choose a per-review limit. Only failure counts and diagnostic categories are included. An inconclusive run without failed checks does not trigger a summary. Look for missed or interrupted runs at the top of Task studio. Review them before choosing Run now or a new time.
 
 The local server must be running. A closed tab is fine. Runs more than five minutes late or already in progress are skipped. Time zone changes require review. **Run now** is extra. **Pause** affects future runs. **Stop** in History cancels current work. Failed jobs pause the routine. Interrupted jobs are preserved without automatic retries. Manual retries for standalone jobs are capped at two. Check any spending hold before retrying a paid job.
+
+For a Codex prompt with a folder, choose **ChatGPT via Codex**, attach a trusted project and review the scheduled request. LaserLab controls project access and saves proposed changes for review. The Codex CLI on the host needs an active ChatGPT sign-in. **Local models only** blocks these requests.
 
 ## Scope of integrations
 

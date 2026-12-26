@@ -66,7 +66,7 @@ function gestures(root: HTMLElement, drawer: HTMLElement, open: boolean, commit:
         x < 24 ||
         x > 72 ||
         el.closest('button,a,summary,label,[role=button]') ||
-        root.querySelector('.previewPane')
+        root.querySelector('.previewPane:not(.hiddenPreview)')
       )
         return
       for (let node: Element | null = el; node && node !== root; node = node.parentElement)
@@ -82,7 +82,8 @@ function gestures(root: HTMLElement, drawer: HTMLElement, open: boolean, commit:
   }
   const drag = (e: TouchEvent) => {
     if (!start) return
-    if (!e.cancelable || e.touches.length !== 1 || modalOpen()) return reset()
+    if (!e.cancelable || e.touches.length !== 1 || modalOpen() || (window.visualViewport?.scale ?? 1) > 1.02)
+      return reset()
     const dx = (e.touches[0].clientX - start.x) * (open ? -1 : 1)
     const dy = Math.abs(e.touches[0].clientY - start.y)
     if (!start.tracking) {
@@ -99,10 +100,12 @@ function gestures(root: HTMLElement, drawer: HTMLElement, open: boolean, commit:
     root.style.setProperty('--drawer-dim', String(1 - hidden / width))
   }
   const end = (e: TouchEvent) => {
-    if (start?.tracking && !modalOpen()) {
+    if (start?.tracking && !e.touches.length && !modalOpen()) {
       if (e.cancelable) e.preventDefault()
       const speed = start.dx / Math.max(1, e.timeStamp - start.time)
-      if (start.dx >= drawer.offsetWidth * 0.34 || (start.dx >= 42 && speed > 0.55)) commit(!open)
+      const vertical = Math.abs((e.changedTouches[0]?.clientY ?? start.y) - start.y)
+      if (start.dx > vertical && (start.dx >= drawer.offsetWidth * 0.34 || (start.dx >= 42 && speed > 0.55)))
+        commit(!open)
     }
     reset()
   }

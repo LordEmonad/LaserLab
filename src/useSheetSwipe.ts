@@ -28,7 +28,7 @@ export function useSheetSwipe(ref: RefObject<HTMLDialogElement | null>, locked =
         !matchMedia('(max-width:960px)').matches ||
         (window.visualViewport?.scale ?? 1) > 1.02 ||
         !(e.target instanceof Element) ||
-        e.target.closest('button,a,input,select,textarea')
+        e.target.closest('button,a,input,select,textarea,summary,[contenteditable],[role="button"]')
       )
         return
       drag = { pointer: e.pointerId, x: e.clientX, y: e.clientY, time: e.timeStamp }
@@ -51,6 +51,8 @@ export function useSheetSwipe(ref: RefObject<HTMLDialogElement | null>, locked =
       const velocity = dy / Math.max(1, e.timeStamp - drag.time)
       if (
         !dialog.dataset.dragging ||
+        Math.abs(e.clientX - drag.x) > dy ||
+        (window.visualViewport?.scale ?? 1) > 1.02 ||
         (dy < Math.min(108, dialog.offsetHeight * 0.28) && !(dy > 40 && velocity > 0.58))
       ) {
         reset()
@@ -76,12 +78,17 @@ export function useSheetSwipe(ref: RefObject<HTMLDialogElement | null>, locked =
     // Keep a committed drag out of native fling detection. Otherwise Chromium
     // may take the next tap as a request to stop scrolling.
     const scrolled = (e: TouchEvent) => {
-      if ((drag || leaving) && e.cancelable) e.preventDefault()
+      if (e.touches.length === 1 && (drag || leaving) && e.cancelable) e.preventDefault()
+    }
+    // A second finger may land outside the handle. Don't turn a pinch into a dismissal.
+    const fingers = (e: TouchEvent) => {
+      if (drag && e.touches.length !== 1) reset()
     }
     const cancel = () => {
       if (!leaving) reset()
     }
     dialog.addEventListener('input', changed)
+    document.addEventListener('touchstart', fingers, { capture: true, passive: true })
     grip.addEventListener('touchmove', scrolled, { passive: false })
     grip.addEventListener('pointerdown', start)
     grip.addEventListener('pointermove', move)
@@ -92,6 +99,7 @@ export function useSheetSwipe(ref: RefObject<HTMLDialogElement | null>, locked =
       clearTimeout(timer)
       reset()
       dialog.removeEventListener('input', changed)
+      document.removeEventListener('touchstart', fingers, true)
       grip.removeEventListener('touchmove', scrolled)
       grip.removeEventListener('pointerdown', start)
       grip.removeEventListener('pointermove', move)

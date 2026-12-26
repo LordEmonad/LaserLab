@@ -11,6 +11,7 @@ export const buildInputs = [
   'chat.ts',
   'chatRouting.ts',
   'pilot.ts',
+  'playtest.ts',
   'imgn.ts',
   'imgnQuote.ts',
   'imgnGallery.ts',

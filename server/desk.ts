@@ -1,7 +1,9 @@
 import { randomUUID } from 'node:crypto'
 import { db, projects } from './store'
-import type { Note, Task, Job, Routine } from '../work'
+import { noteKinds, type Note, type Task, type Job, type Routine } from '../work'
 import { ModelError } from './modelStream'
+import { sensitiveText } from './repoSource'
+import { providerKey } from './credential'
 type Rows = { routine: Routine; note: Note & { target: string }; task: Task; job: Job }
 export function put<K extends keyof Rows>(kind: K, row: Rows[K]) {
   // A stale tab must never authorize different inputs, limits or remaining runs.
@@ -27,6 +29,16 @@ export function repository(id: string) {
   if (!p) throw new ModelError('Choose a connected folder.')
   return p
 }
+export function safeNote(text: string) {
+  const key = providerKey()
+  return (
+    !!text.trim() &&
+    text.length <= 2000 &&
+    !/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u202a-\u202e\u2066-\u2069]/.test(text) &&
+    !sensitiveText(text) &&
+    !(key && text.includes(key))
+  )
+}
 export function notesFor(project: string | undefined, ids: string[]) {
   if (!ids.length) return ''
   if (!project) throw new ModelError('Project notes need a connected folder.')
@@ -34,7 +46,7 @@ export function notesFor(project: string | undefined, ids: string[]) {
   return [...new Set(ids)]
     .map((id) => {
       const n = item('note', id)
-      if (n.project !== project || target !== n.target)
+      if (n.project !== project || target !== n.target || !noteKinds.includes(n.kind) || !safeNote(n.text))
         throw new ModelError('Review project notes again before sending.')
       return '[' + n.kind + '] ' + n.text
     })

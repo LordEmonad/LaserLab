@@ -3,6 +3,9 @@ import { mkdirSync, mkdtempSync, rmSync } from 'node:fs'
 import { createHash, randomBytes, randomUUID } from 'node:crypto'
 import { join, resolve } from 'node:path'
 import { EventEmitter } from 'node:events'
+import { interruptChat, retainCheckedDraft, visibleProgress } from './chatRecovery'
+import { forgetChat, observeChat } from './activity'
+import type { Conversation, ChatTurn } from '../chat'
 import {
   charges,
   completedStatus,
@@ -26,6 +29,12 @@ db.exec(`PRAGMA busy_timeout=3000;
 PRAGMA journal_mode=WAL;
 CREATE TABLE IF NOT EXISTS desk (id TEXT PRIMARY KEY, kind TEXT NOT NULL, body TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS chats (id TEXT PRIMARY KEY, title TEXT NOT NULL, updated INTEGER NOT NULL, body TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS chat_progress (
+  chat TEXT PRIMARY KEY REFERENCES chats(id) ON DELETE CASCADE,
+  turn TEXT NOT NULL, revision INTEGER NOT NULL, at INTEGER NOT NULL, body TEXT NOT NULL
+);
+CREATE TRIGGER IF NOT EXISTS clear_chat_progress AFTER UPDATE ON chats
+BEGIN DELETE FROM chat_progress WHERE chat=new.id; END;
 CREATE TABLE IF NOT EXISTS chat_usage (id TEXT PRIMARY KEY, cost REAL NOT NULL, hold REAL NOT NULL);
 CREATE TABLE IF NOT EXISTS projects (id TEXT PRIMARY KEY, body TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS runs (id TEXT PRIMARY KEY, summary TEXT NOT NULL, body TEXT NOT NULL);
@@ -208,18 +217,28 @@ export function recover() {
   for (const { id } of chatList()) {
     const chat = readChat(String(id))
     const turn = chat?.turns.at(-1)
-    if (!chat || !turn || turn.end || turn.imgn) continue
-    turn.status = 'Interrupted'
-    if (turn.auto) {
-      turn.auto.stage = 'interrupted'
-      turn.auto.detail =
-        turn.patch?.state === 'applied'
-          ? 'Changes were saved before interruption. Verify the diff or undo.'
-          : 'Check prior results before retrying. No automatic retry.'
+    if (!chat) continue
+    if (!turn || turn.end || turn.imgn) {
+      observeChat(chat)
+      continue
     }
-    turn.end = Math.max(turn.start, chat.updated)
-    turn.error = 'The server stopped before the reply finished. Check provider usage.'
+    const latest = db
+      .prepare('SELECT at,body FROM chat_progress WHERE chat=? AND turn=? AND revision=?')
+      .get(chat.id, turn.id, chat.updated)
+    // Older workers could settle billing just before saving their final
+    // answer. The ledger remains authoritative. Recovery never rebills it.
+    const charge = db.prepare('SELECT cost,hold FROM chat_usage WHERE id=?').get(turn.id)
+    if (charge) {
+      turn.usage.cost = Number(charge.cost)
+      turn.usage.hold = Number(charge.hold)
+    }
+    interruptChat(
+      turn,
+      chat.updated,
+      latest && { at: Number(latest.at), value: JSON.parse(String(latest.body)) },
+    )
     db.prepare('UPDATE chats SET body=? WHERE id=?').run(JSON.stringify(chat), id)
+    observeChat(chat)
   }
   for (const row of portfolios()) {
     if (row.status !== 'running' && row.status !== 'cancelling') continue
@@ -259,7 +278,6 @@ export function close() {
   db.close()
 }
 
-import type { Conversation, ChatTurn } from '../chat'
 export function chatList() {
   return db.prepare('SELECT id,title,updated FROM chats ORDER BY updated DESC').all()
 }
@@ -268,19 +286,87 @@ export function readChat(id: string): Conversation | undefined {
   if (row) return JSON.parse(String(row.body))
 }
 export function writeChat(chat: Conversation) {
-  chat.updated = Date.now()
+  // Also serves as a revision for in-flight writes in the same millisecond.
+  chat.updated = Math.max(Date.now(), chat.updated + 1)
   db.prepare('INSERT OR REPLACE INTO chats VALUES(?,?,?,?)').run(
     chat.id,
     chat.title,
     chat.updated,
     JSON.stringify(chat),
   )
+  observeChat(chat)
 }
 export function deleteChat(id: string) {
   db.prepare('DELETE FROM chats WHERE id=?').run(id)
+  forgetChat(id)
 }
 // Usage survives conversation deletion. No message text or filenames in the ledger.
 export function chatCharge(turn: ChatTurn) {
-  db.prepare('INSERT OR REPLACE INTO chat_usage VALUES(?,?,?)').run(turn.id, turn.usage.cost, turn.usage.hold)
+  saveCharge(turn)
   notify()
+}
+function saveCharge(turn: ChatTurn) {
+  db.prepare('INSERT OR REPLACE INTO chat_usage VALUES(?,?,?)').run(turn.id, turn.usage.cost, turn.usage.hold)
+}
+
+const lastProgress = new WeakMap<ChatTurn, { at: number; text: boolean; bytes: boolean }>()
+
+// Initial submission already owns a row in chats. A checkpoint may advance
+// that turn only. Never insert a missing conversation or revive a closed one.
+export function checkpointChat(chat: Conversation, mode?: 'progress' | 'draft' | 'failure') {
+  const turn = chat.turns.at(-1)
+  if (!turn || turn.imgn) return false
+  const now = Date.now()
+  if (mode === 'progress') {
+    if (turn.end) return false
+    const previous = lastProgress.get(turn)
+    const text = !!turn.answer
+    const bytes = !!turn.responseBytes
+    if (previous && now - previous.at < 2000 && (!text || previous.text) && (!bytes || previous.bytes))
+      return false
+    // A narrow row avoids serializing every attachment and full draft on
+    // each heartbeat. The next durable write invalidates it in SQLite.
+    const result = db
+      .prepare(
+        `
+      INSERT OR REPLACE INTO chat_progress(chat,turn,revision,at,body)
+      SELECT id, ?, updated, ?, ? FROM chats WHERE id=? AND updated=?
+    `,
+      )
+      .run(turn.id, now, JSON.stringify(visibleProgress(turn)), chat.id, chat.updated)
+    if (!result.changes) return false
+    lastProgress.set(turn, { at: now, text, bytes })
+    return true
+  }
+  if (mode === 'failure' || (turn.error && turn.end)) retainCheckedDraft(turn)
+  const updated = Math.max(now, chat.updated + 1)
+  const body = JSON.stringify({ ...chat, updated })
+  // Match both identity and revision. A delayed callback must not overwrite
+  // an approval, a withdrawn draft, a newer message, or a restart decision.
+  db.exec('BEGIN IMMEDIATE')
+  try {
+    const saved = db
+      .prepare(
+        `
+      UPDATE chats SET updated=?, body=? WHERE id=? AND updated=?
+        AND json_extract(body,'$.turns[#-1].id')=?
+        AND json_extract(body,'$.turns[#-1].end') IS NULL
+    `,
+      )
+      .run(updated, body, chat.id, chat.updated, turn.id)
+    if (!saved.changes) {
+      db.exec('ROLLBACK')
+      return false
+    }
+    saveCharge(turn)
+    db.exec('COMMIT')
+  } catch (e) {
+    db.exec('ROLLBACK')
+    throw e
+  }
+  chat.updated = updated
+  lastProgress.delete(turn)
+  observeChat(chat)
+  notify()
+  return true
 }

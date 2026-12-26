@@ -150,7 +150,6 @@ export function Routines({
   const exempt = exemptChat(modelId)
   const selectedModel = catalog.find((m) => m.id === modelId)
   const missingModel = !selectedModel
-  const folderless = promptMode && modelId === 'codex/chatgpt'
   const [promptProject, chooseProject] = useState('')
   useEffect(() => {
     if (promptMode || review) approve(null)
@@ -501,8 +500,6 @@ export function Routines({
                   ))}
               </select>
             </label>
-          ) : folderless ? (
-            <small>Scheduled Codex prompts run without folder access.</small>
           ) : (
             <label>
               Project
@@ -565,16 +562,7 @@ export function Routines({
               />
             </label>
           )}
-          {(promptMode || review) && (
-            <RoutinePricing
-              edit={edit}
-              id={modelId}
-              select={(id) => {
-                if (id === 'codex/chatgpt') chooseProject('')
-                chooseModel(id)
-              }}
-            />
-          )}
+          {(promptMode || review) && <RoutinePricing edit={edit} id={modelId} select={chooseModel} />}
           <div className="toolRow">
             <label>
               First run
@@ -616,7 +604,7 @@ export function Routines({
                 provider +
                 (review
                   ? ' reviews of the diagnostic codes and counts from failed checks.'
-                  : folderless || !promptProject
+                  : !promptProject
                     ? ' calls with this prompt only. No folder access.'
                     : ' calls with this prompt and eligible source from the selected folder. Drafts require review.')}
             </label>

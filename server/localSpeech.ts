@@ -1,11 +1,12 @@
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process'
 import { existsSync } from 'node:fs'
 import { homedir } from 'node:os'
+import { Socket } from 'node:net'
 import { join, resolve } from 'node:path'
 import { createInterface } from 'node:readline'
 import type express from 'express'
 import { z } from 'zod'
-import { neuralVoiceAvailable } from './neuralVoice'
+import { neuralVoiceAvailable, warmNeuralVoice } from './neuralVoice'
 import { mediaProcessEnv } from './mediaProcessEnv'
 import { mountSpokenReply, pcVoiceAvailable } from './spokenReply'
 
@@ -40,10 +41,25 @@ export function mountSpeech(app: express.Express) {
   let worker: ChildProcessWithoutNullStreams | undefined
   let done: ((text?: string) => void) | undefined
   let idle: NodeJS.Timeout | undefined
+  function keepAlive(needed: boolean) {
+    if (!worker) return
+    const method = needed ? 'ref' : 'unref'
+    worker[method]()
+    for (const pipe of worker.stdio) if (pipe instanceof Socket) pipe[method]()
+  }
+  function park() {
+    if (!worker || done) return
+    clearTimeout(idle)
+    keepAlive(false)
+    idle = setTimeout(close, 120000).unref()
+  }
   function close() {
     clearTimeout(idle)
     const proc = worker
     worker = undefined
+    proc?.stdin.destroy()
+    proc?.stdout.destroy()
+    proc?.stderr.destroy()
     proc?.kill()
     done?.()
   }
@@ -60,8 +76,12 @@ export function mountSpeech(app: express.Express) {
     proc.once('error', disconnect)
     proc.once('exit', disconnect)
     proc.stdin.on('error', disconnect)
+    proc.stdout.on('error', disconnect)
+    proc.stderr.on('error', disconnect)
     proc.stderr.resume()
-    createInterface({ input: proc.stdout }).on('line', (line) => {
+    const lines = createInterface({ input: proc.stdout })
+    lines.on('error', disconnect)
+    lines.on('line', (line) => {
       if (proc !== worker) return
       try {
         const answer = JSON.parse(line)
@@ -74,6 +94,31 @@ export function mountSpeech(app: express.Express) {
     return proc
   }
   mountSpokenReply(app)
+  // Only start installed workers requested by a foreground voice action.
+  // This endpoint accepts neither text nor audio and never reserves a slot.
+  const warm = z
+    .strictObject({
+      transcription: z.literal(true).optional(),
+      neural: z.literal(true).optional(),
+    })
+    .refine((v) => v.transcription || v.neural)
+  app.post('/api/voice/warm', (req, res) => {
+    const input = warm.safeParse(req.body)
+    if (!input.success) return res.sendStatus(400)
+    const transcription = input.data.transcription && available()
+    const neural = input.data.neural && neuralVoiceAvailable
+    if (!transcription && !neural) return res.sendStatus(503)
+    try {
+      if (neural) warmNeuralVoice()
+      if (transcription) {
+        if (!worker) open()
+        park()
+      }
+      res.sendStatus(202)
+    } catch {
+      res.sendStatus(503)
+    }
+  })
   app.get('/api/voice/status', (_, res) =>
     res.json({
       english: available(),
@@ -90,6 +135,7 @@ export function mountSpeech(app: express.Express) {
       return res.status(409).json({ error: 'The PC is transcribing another turn. Try again in a moment.' })
     clearTimeout(idle)
     const proc = worker ?? open()
+    keepAlive(true)
     const timer = setTimeout(close, 30000)
     const cancel = () => {
       if (!res.writableEnded) close()
@@ -99,11 +145,11 @@ export function mountSpeech(app: express.Express) {
       clearTimeout(timer)
       done = undefined
       res.off('close', cancel)
-      if (worker) idle = setTimeout(close, 120000).unref()
+      park()
       if (res.destroyed) return
       if (text === undefined)
         res.status(503).json({ error: 'PC transcription stopped. Retry or choose browser speech.' })
-      else res.json({ text })
+      else res.set('Cache-Control', 'private, no-store').json({ text })
     }
     proc.stdin.write(input.data.pcm + '\n')
   })

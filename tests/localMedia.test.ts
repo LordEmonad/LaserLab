@@ -16,6 +16,8 @@ process.env.LASERLAB_TEST = '1'
 delete process.env.FORTYTWO_API_KEY
 delete process.env.IMGN_API_KEY
 delete process.env.IMGN_API_SECRET
+delete process.env.OPENAI_API_KEY
+delete process.env.ANTHROPIC_API_KEY
 const { createLocalMediaService, mountLocalMedia, localJobsForChat } = await import('../server/localMedia')
 const store = await import('../server/store')
 const { data } = store
@@ -60,6 +62,7 @@ async function setup(t: TestContext, overrides: Partial<Adapter> = {}, db = new 
   const queue = createLocalMediaService(db, api)
   const app = express()
   app.use(express.json())
+  if (overrides.codexImage) (await import('../server/providers')).mountProviders(app, store)
   mountLocalMedia(app, queue)
   if (db === store.db) (await import('../server/chat')).mountChat(app)
   const server = app.listen(0, '127.0.0.1')
@@ -601,4 +604,248 @@ test('favorite status persists without changing original file or history order',
   await request('delete', { id })
   await request('favorite', { id, favorite: true }, 404)
   assert.equal((await fetch(root + job.result!.url + '?view=thumb')).status, 404)
+})
+
+async function providerSettings(root: string, body: object) {
+  const r = await fetch(root + '/api/providers', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  })
+  assert.equal(r.status, 200)
+  await r.json()
+}
+const enableCodex = { action: 'save', kind: 'codex', enabled: true }
+const hosted = { kind: 'image', provider: 'codex', prompt: 'Blue ferry on a quiet lake' }
+
+test('hosted images require Codex, retain their origin and model, and download from the local library', async (t) => {
+  const seen: unknown[] = []
+  const f = await setup(
+    t,
+    {
+      h3Status: () => ({ image: false, video: false }),
+      async codexImage(prompt, _signal, options) {
+        options?.beforeSend?.()
+        seen.push({ prompt, model: options?.model, reference: options?.reference })
+        return f.fixtures.image.bytes
+      },
+    },
+    store.db,
+  )
+  const id = randomUUID()
+  const input = { ...hosted, id, newChat: true, codexModel: 'gpt-5.4' }
+  await providerSettings(f.root, { ...enableCodex, enabled: false })
+  await f.request('start', input, 503)
+  assert.equal(store.readChat(id), undefined)
+  await providerSettings(f.root, enableCodex)
+  await f.request('start', input)
+  const source = await f.finished(id)
+  assert.equal(source.status, 'complete')
+  assert.equal(source.chatId, id)
+  assert.equal(source.provider, 'codex')
+  assert.equal(source.codexModel, input.codexModel)
+  assert.equal(store.readChat(id)?.turns[0].model, 'ChatGPT via Codex')
+  assert.ok(!JSON.stringify(store.readChat(id)).includes(input.prompt))
+  assert.deepEqual(await f.request('start', input), source)
+  await f.request('start', { ...input, codexModel: undefined }, 409)
+  await f.request('start', { ...input, codexModel: undefined, provider: undefined }, 409)
+  assert.deepEqual(seen, [{ prompt: input.prompt, model: input.codexModel, reference: undefined }])
+  const file = await fetch(f.root + source.result!.download)
+  assert.equal(file.headers.get('content-type'), 'image/png')
+  assert.match(file.headers.get('content-disposition')!, /^attachment;.*\.png"/)
+  assert.deepEqual(Buffer.from(await file.arrayBuffer()), f.fixtures.image.bytes)
+  const favorite = await f.request('favorite', { id, favorite: true })
+  assert.deepEqual(createLocalMediaService(f.db, f.api).lookup(id), favorite)
+  assert.equal(favorite.provider, 'codex')
+  assert.deepEqual(f.calls, [])
+  f.queue.remove(id)
+  store.deleteChat(id)
+})
+
+test('sending a local reference to ChatGPT requires explicit one-job approval and same-chat ownership', async (t) => {
+  const seen: (Buffer | undefined)[] = []
+  const pause = event()
+  const f = await setup(
+    t,
+    {
+      async codexImage(prompt, _signal, options) {
+        if (prompt === 'Wait for permission') await pause.ready
+        options!.beforeSend!()
+        seen.push(options?.reference)
+        return f.fixtures.image.bytes
+      },
+    },
+    store.db,
+  )
+  await providerSettings(f.root, enableCodex)
+  const source = await f.request('start', { kind: 'image', prompt: 'Boat', id: randomUUID(), newChat: true })
+  await f.finished(source.id)
+  const edit = {
+    ...hosted,
+    id: randomUUID(),
+    chatId: source.chatId,
+    referenceId: source.id,
+    shareReference: true,
+  }
+  await f.request('start', { ...edit, shareReference: undefined }, 400)
+  await f.request('start', { ...edit, provider: undefined }, 400)
+  await f.request('start', { ...edit, chatId: randomUUID() }, 400)
+  await f.request('start', { ...edit, referenceId: undefined }, 400)
+  await f.request('start', edit)
+  const result = await f.finished(edit.id)
+  assert.equal(result.status, 'complete')
+  assert.equal(result.referenceId, source.id)
+  assert.ok(!('shareReference' in result))
+  assert.deepEqual(await f.request('start', edit), result)
+  await f.request('start', { ...edit, id: randomUUID(), shareReference: undefined }, 400)
+  const pending = await f.request('start', { ...edit, id: randomUUID(), prompt: 'Wait for permission' })
+  const waiting = await f.request('start', { ...edit, id: randomUUID(), referenceId: result.id })
+  // Replace the approved result with a different valid PNG while the queue is busy.
+  const replacement = PNG.sync.write(new PNG({ width: 67, height: 64 }))
+  f.db.prepare('UPDATE local_media_chunks SET data=? WHERE id=? AND n=0').run(replacement, result.id)
+  f.db
+    .prepare("UPDATE local_media_jobs SET body=json_set(body, '$.result.bytes', ?) WHERE id=?")
+    .run(replacement.length, result.id)
+  f.queue.remove(source.id)
+  pause.release()
+  assert.equal((await f.finished(pending.id)).status, 'failed')
+  assert.match((await f.finished(waiting.id)).error!, /reference changed/)
+  assert.deepEqual(seen, [f.fixtures.image.bytes])
+  assert.deepEqual(f.calls, ['Boat'])
+  f.queue.remove(result.id)
+  f.queue.remove(pending.id)
+  f.queue.remove(waiting.id)
+  store.deleteChat(source.id)
+})
+
+test('Local-only and disabling Codex block new, waiting and connecting jobs before any content is sent', async (t) => {
+  const waiting: string[] = []
+  const sent: string[] = []
+  let pause = event()
+  const f = await setup(t, {
+    async codexImage(prompt, _signal, options) {
+      waiting.push(prompt)
+      await pause.ready
+      options!.beforeSend!()
+      sent.push(prompt)
+      return f.fixtures.image.bytes
+    },
+  })
+  for (const privacy of [true, false]) {
+    await providerSettings(f.root, enableCodex)
+    pause = event()
+    const active = await f.request('start', hosted)
+    const queued = await f.request('start', hosted)
+    assert.equal(queued.status, 'queued')
+    await providerSettings(
+      f.root,
+      privacy ? { action: 'privacy', localOnly: true } : { ...enableCodex, enabled: false },
+    )
+    await f.request('start', hosted, privacy ? 403 : 503)
+    pause.release()
+    for (const job of [active, queued]) {
+      const done = await f.finished(job.id)
+      assert.equal(done.status, 'failed')
+      assert.match(done.error!, privacy ? /Local-only/ : /Enable Codex/)
+    }
+    await providerSettings(f.root, { action: 'privacy', localOnly: false })
+  }
+  assert.deepEqual(waiting, [hosted.prompt, hosted.prompt])
+  assert.deepEqual(sent, [])
+  assert.deepEqual(f.calls, [])
+})
+
+test('Codex images share the serial queue, propagate cancellation and never fall back to H3', async (t) => {
+  const aborted = event()
+  const finish = event()
+  const seen: string[] = []
+  const f = await setup(t, {
+    async codexImage(prompt, signal) {
+      seen.push(prompt)
+      signal.addEventListener('abort', aborted.release, { once: true })
+      await finish.ready
+      return f.fixtures.image.bytes
+    },
+  })
+  await providerSettings(f.root, enableCodex)
+  const active = await f.request('start', hosted)
+  const queued = await f.request('start', { ...hosted, prompt: 'Skip' })
+  const local = await f.request('start', { kind: 'image', prompt: 'Local' })
+  assert.equal((await f.request('cancel', { id: queued.id })).status, 'cancelled')
+  await f.request('cancel', { id: active.id })
+  await aborted.ready
+  assert.equal(f.queue.lookup(local.id).status, 'queued')
+  finish.release()
+  assert.equal((await f.finished(active.id)).status, 'cancelled')
+  assert.equal((await f.finished(local.id)).status, 'complete')
+  assert.deepEqual(f.calls, ['Local'])
+  assert.deepEqual(seen, [hosted.prompt])
+  assert.equal((await fetch(f.root + '/api/local-media/download/' + active.id)).status, 404)
+})
+
+test('a reviewed ChatGPT image retry claims the failed attempt once and respects fresh consent', async (t) => {
+  let calls = 0
+  const f = await setup(
+    t,
+    {
+      async codexImage() {
+        if (++calls === 1) throw new Error('offline')
+        return f.fixtures.image.bytes
+      },
+    },
+    store.db,
+  )
+  await providerSettings(f.root, enableCodex)
+  const id = randomUUID()
+  await f.request('start', { ...hosted, id, newChat: true })
+  const failed = await f.finished(id)
+  assert.equal(failed.status, 'failed')
+  const retry = { ...hosted, id, chatId: id, retryAt: failed.updated, prompt: 'A red ferry' }
+  await f.request('start', { ...retry, chatId: randomUUID() }, 409)
+  await f.request('start', { ...retry, referenceId: randomUUID() }, 400)
+  await f.request('start', { ...retry, provider: undefined }, 400)
+  await f.request('start', { ...retry, retryAt: failed.updated - 1 }, 409)
+  assert.equal(calls, 1)
+  await f.request('start', retry)
+  await f.request('start', retry, 409)
+  const done = await f.finished(id)
+  assert.equal(done.status, 'complete')
+  assert.equal(done.prompt, retry.prompt)
+  assert.equal(calls, 2)
+  await f.request('start', { ...retry, retryAt: done.updated }, 409)
+  assert.deepEqual(f.calls, [])
+})
+test('Codex images reject inappropriate options, credentials, invalid PNGs and unsafe diagnostics', async (t) => {
+  const secret = 'synthetic-secret-112358'
+  const f = await setup(t, {
+    async codexImage(prompt, _signal, options) {
+      options?.progress?.('Using ' + secret)
+      if (prompt === 'invalid') return f.fixtures.image.bytes.subarray(0, 46)
+      throw Error('Unsafe provider stack at /private/path with ' + secret)
+    },
+  })
+  await providerSettings(f.root, enableCodex)
+  await providerSettings(f.root, { action: 'save', kind: 'openai', key: secret })
+  for (const patch of [
+    { kind: 'video' },
+    { kind: 'music' },
+    { provider: 'unknown' },
+    { codexModel: '../model' },
+    { provider: undefined, codexModel: 'gpt-5.4' },
+    { prompt: 'Draw ' + secret },
+    { codexModel: secret },
+  ])
+    await f.request('start', { ...hosted, ...patch }, 400)
+  assert.deepEqual(f.queue.history(), [])
+  for (const prompt of ['invalid', 'unavailable']) {
+    const { id } = await f.request('start', { ...hosted, prompt })
+    const job = await f.finished(id)
+    assert.equal(job.status, 'failed')
+    assert.equal(job.result, undefined)
+    assert.doesNotMatch(JSON.stringify(job), /synthetic-secret|private|stack/)
+  }
+  assert.equal(f.db.prepare('SELECT count(*) AS n FROM local_media_chunks').get()!.n, 0)
+  assert.deepEqual(f.calls, [])
+  await providerSettings(f.root, { action: 'remove', kind: 'openai' })
+  await providerSettings(f.root, { action: 'remove', kind: 'codex' })
 })

@@ -1,10 +1,14 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { EventEmitter } from 'node:events'
-import { readdirSync } from 'node:fs'
+import { randomFillSync, randomUUID } from 'node:crypto'
+import { readdirSync, mkdirSync, mkdtempSync, writeFileSync, rmSync, linkSync, unlinkSync } from 'node:fs'
+import { join } from 'node:path'
+import { tmpdir } from 'node:os'
+import { PNG } from 'pngjs'
 import { PassThrough } from 'node:stream'
 import { setImmediate } from 'node:timers/promises'
-import { createCodexProvider } from '../server/codexProvider'
+import { createCodexProvider, type CodexSteer } from '../server/codexProvider'
 import { ModelError } from '../server/modelStream'
 
 type Launch = Parameters<typeof createCodexProvider>[0]
@@ -13,6 +17,7 @@ type Options = {
   account?: string | null
   change?: (method: string, result: Record<string, unknown>) => unknown
   turn?: (send: (msg: object) => void) => void
+  steer?: (request: Rpc, send: (msg: object) => void) => void
   fail?: 'process' | 'rpc' | 'malformed'
 }
 const url = 'https://auth.openai.com/codex/device'
@@ -67,6 +72,16 @@ function fake(options: Options = {}) {
         verificationUrl: url,
         userCode: 'ABCD-1234',
       },
+      'model/list': {
+        data: [
+          { model: 'gpt-a', isDefault: true },
+          { model: 'gpt-b' },
+          { model: 'private', hidden: true },
+          { model: '../../bad' },
+          { model: 'sk-private' },
+        ],
+        nextCursor: null,
+      },
       'config/read': {
         config: {
           features,
@@ -97,6 +112,7 @@ function fake(options: Options = {}) {
       const call: Rpc = JSON.parse(b.toString())
       requests.push(call)
       const { method, id } = call
+      if (method === 'turn/steer') return options.steer?.(call, send)
       if (!method || !(method in results)) return
       if (options.fail === 'rpc') return send({ id, error: { code: 1, message: 'SENSITIVE' } })
       if (options.fail === 'malformed') return stdout.write('SENSITIVE\n')
@@ -126,6 +142,299 @@ function fake(options: Options = {}) {
   }
 }
 
+test('lists visible ChatGPT models, validates the chosen model and reports only matching reroutes', async () => {
+  const p = fake({
+    change: (method, r) => (method === 'thread/start' ? { ...r, model: 'gpt-b' } : r),
+    turn(send) {
+      for (const turnId of ['other', 'turn'])
+        send({
+          method: 'model/rerouted',
+          params: { threadId: 'thread', turnId, toModel: turnId === 'turn' ? 'gpt-a' : 'wrong' },
+        })
+      send(item('agentMessage', 'Done'))
+      send(complete)
+    },
+  })
+  assert.deepEqual(await p.codexModels(), [
+    { id: 'gpt-a', isDefault: true },
+    { id: 'gpt-b', isDefault: false },
+  ])
+  const models: string[] = []
+  assert.equal(
+    await p.codexChat(message, new AbortController().signal, 128, {
+      model: 'gpt-b',
+      report: (id) => models.push(id),
+    }),
+    'Done',
+  )
+  assert.equal(p.params('thread/start').model, 'gpt-b')
+  assert.deepEqual(models, ['gpt-b', 'gpt-a'])
+  const unavailable = fake()
+  await assert.rejects(
+    unavailable.codexChat(message, new AbortController().signal, 128, { model: 'private' }),
+    /unavailable/,
+  )
+  assert(!unavailable.methods().includes('thread/start'))
+})
+test('reports only cumulative UTF-8 bytes from matching assistant deltas, reset for each turn', async () => {
+  const p = fake({
+    turn(send) {
+      const event = (method: string, delta: unknown, threadId = 'thread', turnId = 'turn') =>
+        send({ method, params: { threadId, turnId, itemId: 'SENSITIVE', delta } })
+      const writing = 'item/agentMessage/delta'
+      event('item/reasoning/textDelta', 'SENSITIVE')
+      event(writing, '{"decision":')
+      event(writing, 'SENSITIVE', 'another')
+      event(writing, 'SENSITIVE', 'thread', 'another')
+      event(writing, { text: 'SENSITIVE' })
+      event('item/reasoning/summaryTextDelta', 'SENSITIVE')
+      event(writing, '🦊猫é')
+      event('thread/tokenUsage/updated', 'SENSITIVE')
+      send(item('agentMessage', 'Done'))
+      send(complete)
+    },
+  })
+  for (let i = 0; i < 2; i++) {
+    const reports: unknown[][] = []
+    const result = await p.codexChat(message, new AbortController().signal, 128, {
+      progress: (...args) => reports.push(args),
+    })
+    assert.equal(result, 'Done')
+    assert.deepEqual(reports, [
+      [false, 1, 0],
+      [true, 2, 12],
+      [false, 3, 12],
+      [true, 4, 21],
+      [false, 5, 21],
+      [false, 6, 21],
+    ])
+  }
+})
+test('steers a running Codex turn exactly once per update and revokes the hook before returning', async () => {
+  const instruction = randomUUID()
+  let active: CodexSteer | undefined,
+    stale: CodexSteer | undefined,
+    delivery: ReturnType<CodexSteer> | undefined
+  const p = fake({
+    turn(send) {
+      send(item('agentMessage', 'Superseded', 'commentary'))
+    },
+    steer({ id }, send) {
+      send({
+        method: 'item/agentMessage/delta',
+        params: { threadId: 'thread', turnId: 'turn', delta: 'Ready' },
+      })
+      send({ id, result: { turnId: 'turn' } })
+      send(item('agentMessage', 'Updated'))
+      send(complete)
+    },
+  })
+  let delivered = false
+  const result = await p.codexChat(message, new AbortController().signal, 128, {
+    onSteer(steer) {
+      active = steer
+      if (!steer) return
+      stale = steer
+      delivery = steer(instruction, 'Use two lines.')
+      assert.equal(delivery, steer(instruction, 'Use two lines.'))
+      void delivery.then((status) => {
+        delivered = status === 'accepted'
+      })
+    },
+  })
+  assert.equal(result, 'Updated')
+  assert.equal(active, undefined)
+  assert.ok(delivered)
+  assert.equal(await delivery, 'accepted')
+  assert.equal(await stale!(randomUUID(), 'Stale'), 'fallback')
+  assert.equal(p.methods().filter((m) => m === 'turn/steer').length, 1)
+  assert.equal(p.methods().filter((m) => m === 'turn/start').length, 1)
+  assert.deepEqual(p.params('turn/steer'), {
+    threadId: 'thread',
+    expectedTurnId: 'turn',
+    clientUserMessageId: instruction,
+    input: [{ type: 'text', text: 'Use two lines.', text_elements: [] }],
+  })
+})
+
+test('matches out-of-order replies and userMessage echoes, never another turn or assistant text', async () => {
+  const ids = [randomUUID(), randomUUID(), randomUUID()]
+  const delivery: ReturnType<CodexSteer>[] = []
+  const rpc: Rpc[] = []
+  const p = fake({
+    turn() {},
+    steer(call, send) {
+      rpc.push(call)
+      if (rpc.length !== 3) return
+      const echo = (clientId: string, threadId: string, turnId: string) =>
+        send({
+          method: 'item/completed',
+          params: { threadId, turnId, item: { type: 'userMessage', clientId } },
+        })
+      echo(ids[1], 'other', 'turn')
+      echo(ids[1], 'thread', 'other')
+      send(item('agentMessage', ids[1], 'commentary'))
+      send({ id: rpc[2].id, result: { turnId: 'turn' } })
+      send({ id: rpc[1].id, error: { code: -32602, message: 'SENSITIVE' } })
+      echo(ids[0], 'thread', 'turn')
+      send(item('agentMessage', 'Ready'))
+      send(complete)
+    },
+  })
+  await p.codexChat(message, new AbortController().signal, 128, {
+    onSteer(steer) {
+      if (steer) for (const id of ids) delivery.push(steer(id, 'Same text'))
+    },
+  })
+  assert.deepEqual(await Promise.all(delivery), ['accepted', 'fallback', 'accepted'])
+  assert.deepEqual(
+    rpc.map((call) => call.params.clientUserMessageId),
+    ids,
+  )
+})
+
+test('waits briefly for replies overtaken by the terminal event without reopening steering', async () => {
+  let delivery: ReturnType<CodexSteer> | undefined,
+    active = false
+  const p = fake({
+    turn() {},
+    steer({ id }, send) {
+      send(item('agentMessage', 'Updated'))
+      send(complete)
+      void setImmediate().then(() => {
+        assert.equal(active, false)
+        send({ id, result: { turnId: 'turn' } })
+      })
+    },
+  })
+  const result = await p.codexChat(message, new AbortController().signal, 128, {
+    onSteer(steer) {
+      active = !!steer
+      if (steer) delivery = steer(randomUUID(), 'Keep the subtitle.')
+    },
+  })
+  assert.equal(result, 'Updated')
+  assert.equal(await delivery, 'accepted')
+})
+
+test('marks unmatched steering receipts uncertain, without repeating or blocking the completed turn', async () => {
+  let delivery: ReturnType<CodexSteer> | undefined
+  const p = fake({
+    turn() {},
+    steer({ id }, send) {
+      send({ id: 99999, result: { turnId: 'turn' } })
+      send({ id, result: { turnId: 'another' } })
+      send(item('agentMessage', 'Done'))
+      send(complete)
+    },
+  })
+  assert.equal(
+    await p.codexChat(message, new AbortController().signal, 128, {
+      onSteer(steer) {
+        if (steer) delivery = steer(randomUUID(), 'Keep it short.')
+      },
+    }),
+    'Done',
+  )
+  assert.equal(await delivery, 'uncertain')
+  assert.equal(p.methods().filter((m) => m === 'turn/steer').length, 1)
+})
+
+test('abort and tool denials settle pending delivery without treating a server request as a receipt', async () => {
+  for (const abort of [true, false]) {
+    const controller = new AbortController()
+    let delivery: ReturnType<CodexSteer> | undefined,
+      active = false
+    const p = fake({
+      turn() {},
+      steer({ id }, send) {
+        if (abort) void setImmediate().then(() => controller.abort())
+        else send({ id, method: 'item/tool/call', params: { turnId: 'turn' } })
+      },
+    })
+    await assert.rejects(
+      p.codexChat(message, controller.signal, 128, {
+        onSteer(steer) {
+          active = !!steer
+          if (steer) delivery = steer(randomUUID(), 'Stop the background.')
+        },
+      }),
+      abort ? /cancelled/ : /isolated session/,
+    )
+    assert.equal(active, false)
+    assert.equal(await delivery, 'uncertain')
+    assert.deepEqual(p.params('turn/interrupt'), { threadId: 'thread', turnId: 'turn' })
+  }
+})
+
+test('invalid and private steering is rejected before writing a frame', async () => {
+  const deliveries: ReturnType<CodexSteer>[] = []
+  const p = fake()
+  await p.codexChat(message, new AbortController().signal, 128, {
+    onSteer(steer) {
+      if (!steer) return
+      deliveries.push(steer('invalid', 'Test'))
+      for (const text of ['  ', 'bad\0', 'a'.repeat(4001), 'password="SENSITIVE"'])
+        deliveries.push(steer(randomUUID(), text))
+    },
+  })
+  assert.deepEqual(await Promise.all(deliveries), Array(5).fill('fallback'))
+  assert.ok(!p.methods().includes('turn/steer'))
+})
+
+test('limits Codex actions to the offered tools and passes a checked result back for the next step', async () => {
+  const tools = [
+    {
+      type: 'function',
+      function: {
+        name: 'read_source',
+        description: 'Read a file',
+        parameters: {
+          type: 'object',
+          properties: { file: { type: 'string' }, line: { type: 'integer' } },
+          required: ['file', 'line'],
+        },
+      },
+    },
+  ]
+  const request = { action: 'read_source', args: { file: 'index.html', line: 1 } }
+  const make = (decision: unknown) =>
+    fake({
+      turn(send) {
+        send(item('agentMessage', JSON.stringify({ decision })))
+        send(complete)
+      },
+    })
+  const p = make(request)
+  const result = await p.codexChat(message, new AbortController().signal, 1024, { tools })
+  assert.deepEqual(result, { name: 'read_source', args: JSON.stringify(request.args) })
+  assert.deepEqual(p.params('thread/start').dynamicTools, [])
+  assert.match(JSON.stringify(p.params('turn/start').outputSchema), /read_source/)
+  assert.doesNotMatch(JSON.stringify(p.params('turn/start').outputSchema), /propose_edits/)
+  const denied = make({ action: 'propose_edits', args: {} })
+  await assert.rejects(denied.codexChat(message, new AbortController().signal, 1024, { tools }), ModelError)
+  const follow = make({ action: 'answer', text: 'It says Welcome.' })
+  const history = [
+    ...message,
+    {
+      role: 'assistant',
+      content: null,
+      tool_calls: [
+        {
+          type: 'function',
+          id: 'step',
+          function: { name: request.action, arguments: JSON.stringify(request.args) },
+        },
+      ],
+    },
+    { role: 'tool', tool_call_id: 'step', content: '<h1>Welcome</h1>' },
+  ]
+  assert.equal(
+    await follow.codexChat(history, new AbortController().signal, 1024, { tools }),
+    'It says Welcome.',
+  )
+  assert.match(JSON.stringify(follow.params('turn/start').input), /Welcome/)
+})
 test('account status inspects only managed ChatGPT readiness without starting a login or thread', async () => {
   for (const account of ['chatgpt', 'apiKey', 'amazonBedrock', null]) {
     const p = fake({ account })
@@ -259,13 +568,150 @@ test('rejects unexpected command events and denies client requests even with val
     { id: 99, method: 'item/tool/call', params: { name: 'SENSITIVE' } },
   ]) {
     const p = fake({ turn: (send) => send(event) })
-    await assert.rejects(p.chat(), /text-only session/)
+    await assert.rejects(p.chat(), /isolated session/)
     assert.deepEqual(p.params('turn/interrupt'), { threadId: 'thread', turnId: 'turn' })
     if ('id' in event) assert.equal(p.requests.find((r) => r.id === 99)?.error?.code, -32601)
     assert.doesNotMatch(JSON.stringify(p.requests), /SENSITIVE/)
   }
 })
-test('no CLI process for media or cancelled input, abort interrupts an active turn', async () => {
+const upload = (url: string) => ({ type: 'image_url', image_url: { url, detail: 'SENSITIVE' } })
+test('sends a reviewed screenshot as a native image only for the current user, without enabling any native tools', async () => {
+  const earlier = samplePng().toString('base64')
+  const screenshot = samplePng(768, 768).toString('base64')
+  assert.ok(screenshot.length > 2_000_000)
+  const url = 'data:image/png;base64,' + screenshot
+  const p = fake({
+    change: (m, r) => (m === 'thread/start' ? { ...r, model: 'gpt-a' } : r),
+    turn(send) {
+      // The app-server may include a copy of the input image in the userMessage event.
+      send({
+        method: 'item/started',
+        params: {
+          threadId: 'thread',
+          turnId: 'turn',
+          item: { type: 'userMessage', content: [{ type: 'image', url }] },
+        },
+      })
+      send(item('agentMessage', 'Marker identified'))
+      send(complete)
+    },
+  })
+  const messages = [
+    { role: 'system', content: 'Always ask before changing files.' },
+    {
+      role: 'user',
+      content: [{ type: 'text', text: 'Earlier question' }, upload('data:image/png;base64,' + earlier)],
+    },
+    { role: 'assistant', content: 'Earlier reply' },
+    { role: 'user', content: [{ type: 'text', text: 'Look at my marker.' }, upload(url)] },
+  ]
+  const activity: unknown[] = []
+  const answer = await p.codexChat(messages, new AbortController().signal, 256, {
+    model: 'gpt-a',
+    progress: (...a) => activity.push(a),
+  })
+  assert.equal(answer, 'Marker identified')
+  const parts = p.params('turn/start').input as { type: string; text?: string; url?: string }[]
+  assert.equal(parts.length, 2)
+  assert.equal(parts[0].type, 'text')
+  assert.match(parts[0].text!, /Earlier question/)
+  assert.match(parts[0].text!, /Look at my marker/)
+  assert.doesNotMatch(parts[0].text!, /base64|data:image|iVBOR|image_url|SENSITIVE/)
+  assert.deepEqual(parts[1], { type: 'image', url })
+  assert.ok(!JSON.stringify(p.requests).includes(earlier))
+  assert.doesNotMatch(JSON.stringify(activity), /iVBOR|SENSITIVE/)
+  assert.deepEqual(p.params('turn/start').environments, [])
+  assert.deepEqual(p.params('turn/start').sandboxPolicy, { type: 'readOnly', networkAccess: false })
+  for (const name of [
+    'image_generation',
+    'shell_tool',
+    'code_mode',
+    'code_mode_host',
+    'view_image',
+    'apps',
+    'plugins',
+  ])
+    assert.ok(p.launches[0].args.includes('features.' + name + '=false'))
+})
+test('preserves reviewed screenshot through project tools and steering, returns only a validated action', async () => {
+  const url = 'data:image/png;base64,' + samplePng().toString('base64')
+  const args = { file: 'main.js', line: 1 }
+  const decision = { action: 'read_source', args }
+  const tools = [
+    {
+      type: 'function',
+      function: {
+        name: 'read_source',
+        description: 'Read a file',
+        parameters: {
+          type: 'object',
+          properties: { file: { type: 'string' }, line: { type: 'integer' } },
+          required: ['file', 'line'],
+        },
+      },
+    },
+  ]
+  const messages = [
+    { role: 'user', content: [{ type: 'text', text: 'Fix the marked button.' }, upload(url)] },
+    {
+      role: 'assistant',
+      content: null,
+      tool_calls: [
+        { id: 'call', type: 'function', function: { name: 'read_source', arguments: JSON.stringify(args) } },
+      ],
+    },
+    { role: 'tool', tool_call_id: 'call', content: '// source' },
+    { role: 'user', content: 'Keep the original colors.' },
+  ]
+  const p = fake({
+    turn(send) {
+      send(item('agentMessage', JSON.stringify({ decision })))
+      send(complete)
+    },
+  })
+  assert.deepEqual(
+    await p.codexChat(messages, new AbortController().signal, 1024, { tools, userMessageIndex: 0 }),
+    { name: 'read_source', args: JSON.stringify(args) },
+  )
+  const turn = p.params('turn/start')
+  assert.match(JSON.stringify(turn.outputSchema), /read_source/)
+  const parts = turn.input as { type: string; text?: string; url?: string }[]
+  assert.match(parts[0].text!, /Keep the original colors/)
+  assert.doesNotMatch(parts[0].text!, /iVBOR|data:image/)
+  assert.deepEqual(parts[1], { type: 'image', url })
+  const later = fake()
+  await later.codexChat(messages, new AbortController().signal, 1024)
+  assert.doesNotMatch(JSON.stringify(later.requests), /iVBOR|data:image/)
+})
+test('rejects remote, disguised, oversized, corrupt and non-user pictures before starting Codex', async () => {
+  const p = fake()
+  const png = samplePng().toString('base64')
+  const data = 'data:image/png;base64,' + png
+  for (const content of [
+    [upload('https://example.invalid/SENSITIVE')],
+    [upload('file:///SENSITIVE')],
+    [upload('data:image/jpeg;base64,' + png)],
+    [upload('data:image/png;base64,' + 'A'.repeat(16))],
+    [upload(data + '%20')],
+    Array.from({ length: 9 }, () => upload(data)),
+    [upload('data:image/png;base64,' + 'A'.repeat(12 * 1024 * 1024))],
+    [upload('data:image/png;base64,' + 'A'.repeat(11 * 1024 * 1024))],
+  ]) {
+    await assert.rejects(
+      p.codexChat([{ role: 'user', content }], new AbortController().signal, 128),
+      (e) => e instanceof ModelError && !/SENSITIVE|base64|iVBOR/.test(e.message),
+    )
+  }
+  for (const role of ['assistant', 'system', 'tool']) {
+    await assert.rejects(
+      p.codexChat([{ role, content: [upload(data)] }, ...message], new AbortController().signal, 128),
+      ModelError,
+    )
+  }
+  assert.equal(p.launches.length, 0)
+})
+
+test('no CLI process for invalid media or cancelled input, abort interrupts an active turn', async () => {
   const controller = new AbortController()
   const p = fake({
     turn: () => {
@@ -278,7 +724,7 @@ test('no CLI process for media or cancelled input, abort interrupts an active tu
       controller.signal,
       500,
     ),
-    /text chat only/,
+    /requires text input/,
   )
   await assert.rejects(p.chat(AbortSignal.abort()), /cancelled/)
   assert.equal(p.launches.length, 0)
@@ -311,4 +757,170 @@ test('sanitizes malformed frames, RPC errors, process failures and incomplete ou
     }).chat(),
     /response limit/,
   )
+})
+
+function generated(fields: Record<string, unknown>, turnId = 'turn') {
+  return {
+    method: 'item/completed',
+    params: {
+      threadId: 'thread',
+      turnId,
+      item: { type: 'imageGeneration', id: 'ig_fixture', status: 'completed', ...fields },
+    },
+  }
+}
+function samplePng(width = 2, height = 2) {
+  const image = new PNG({ width, height })
+  randomFillSync(image.data)
+  return PNG.sync.write(image)
+}
+
+test('image turns alone enable native still generation, pass inline references and accept large verified output', async () => {
+  const reference = samplePng()
+  const output = samplePng(760, 760)
+  const result = output.toString('base64')
+  assert.ok(result.length > 2_000_000)
+  const progress: string[] = []
+  const p = fake({
+    turn(send) {
+      send(generated({ result: 'SENSITIVE' }, 'unrelated'))
+      send({ ...generated({}), method: 'item/started' })
+      send(generated({ result, revisedPrompt: 'SENSITIVE' }))
+      send(item('agentMessage', 'SENSITIVE'))
+      send(complete)
+    },
+  })
+  const actual = await p.codexImage('A kitten in rain', new AbortController().signal, {
+    model: 'gpt-a',
+    reference,
+    progress: (msg) => progress.push(msg),
+  })
+  assert.deepEqual(actual, output)
+  assert.ok(p.launches[0].args.includes('features.image_generation=true'))
+  assert.ok(p.launches[0].args.includes('features.code_mode_host=true'))
+  for (const name of [
+    'code_mode',
+    'js_repl',
+    'image_generation_animation',
+    'view_image',
+    'shell_tool',
+    'apps',
+    'plugins',
+    'unified_exec',
+    'multi_agent',
+    'hooks',
+  ])
+    assert.ok(p.launches[0].args.includes('features.' + name + '=false'))
+  assert.equal(p.params('thread/start').model, 'gpt-a')
+  assert.deepEqual(p.params('thread/start').environments, [])
+  assert.deepEqual(p.params('thread/start').config, { 'mcp_servers.fixture.enabled': false })
+  const turn = p.params('turn/start')
+  assert.deepEqual(turn.environments, [])
+  assert.deepEqual(turn.sandboxPolicy, { type: 'readOnly', networkAccess: false })
+  assert.deepEqual((turn.input as object[])[1], {
+    type: 'image',
+    url: 'data:image/png;base64,' + reference.toString('base64'),
+  })
+  assert.doesNotMatch(JSON.stringify([p.requests, progress]), /SENSITIVE/)
+  assert.match(progress.join(' '), /Generating/)
+  await assert.rejects(p.chat(), /isolated session/)
+  assert.ok(p.launches[1].args.includes('features.image_generation=false'))
+  assert.ok(p.launches[1].args.includes('features.code_mode_host=false'))
+})
+
+test('does not send image content without account, selected model, privacy approval or isolation', async () => {
+  for (const setup of [{ account: 'apiKey' }, { model: 'absent' }, { changed: true }, { privacy: true }]) {
+    const p = fake({
+      account: setup.account,
+      change: (method, r) =>
+        setup.changed && method === 'thread/start' ? { ...r, instructionSources: ['private'] } : r,
+    })
+    await assert.rejects(
+      p.codexImage('UNSENT', new AbortController().signal, {
+        model: setup.model,
+        reference: samplePng(),
+        beforeSend() {
+          if (setup.privacy) throw new Error('SENSITIVE')
+        },
+      }),
+      (e) => e instanceof ModelError && !e.message.includes('SENSITIVE'),
+    )
+    assert.ok(!p.methods().includes('turn/start'))
+    assert.doesNotMatch(JSON.stringify(p.requests), /UNSENT|data:image/)
+  }
+})
+
+test('only accepts matching complete generations, never file references in assistant responses', async () => {
+  const png = samplePng().toString('base64')
+  for (const event of [
+    item('agentMessage', 'data:image/png;base64,' + png),
+    generated({ result: png }, 'wrong-turn'),
+    generated({ result: png, status: 'failed' }),
+    generated({ result: 'bogus' }),
+    generated({ fileId: 'https://example.invalid/SENSITIVE', savedPath: '../SENSITIVE' }),
+    generated({ failure: { type: 'usageLimitExceeded' } }),
+    item('commandExecution', 'SENSITIVE'),
+  ]) {
+    const p = fake({
+      turn(send) {
+        send(event)
+        send(complete)
+      },
+    })
+    await assert.rejects(
+      p.codexImage('A kitten', new AbortController().signal),
+      (e) => e instanceof ModelError && !e.message.includes('SENSITIVE'),
+    )
+    assert.ok(!p.methods().includes('fs/readFile'))
+  }
+})
+
+test('uses only the current generation’s verified PNG under CLI storage for file-backed results', async (t) => {
+  const home = mkdtempSync(join(tmpdir(), 'laserlab-codex-fixture-'))
+  t.after(() => rmSync(home, { recursive: true, force: true }))
+  const dir = join(home, 'generated_images', 'thread')
+  mkdirSync(dir, { recursive: true })
+  const bytes = samplePng()
+  const path = join(dir, 'ig_fixture.png')
+  const other = join(home, 'other.png')
+  writeFileSync(path, bytes)
+  writeFileSync(other, samplePng())
+  const run = (savedPath?: string) =>
+    fake({
+      change: (method, r) => (method === 'initialize' ? { ...r, codexHome: home } : r),
+      turn(send) {
+        send(generated({ fileId: 'opaque', savedPath }))
+        send(complete)
+      },
+    }).codexImage('A kitten', new AbortController().signal)
+  assert.deepEqual(await run(path), bytes)
+  assert.deepEqual(await run(), bytes)
+  await assert.rejects(run(other), /valid PNG/)
+  unlinkSync(path)
+  linkSync(other, path)
+  await assert.rejects(run(path), /valid PNG/)
+})
+
+test('rejects damaged, oversized and disguised PNG references before any account connection', async () => {
+  const p = fake()
+  const dimensions = samplePng(),
+    crc = samplePng()
+  dimensions.writeUInt32BE(65535, 16)
+  crc[32] ^= 1
+  for (const reference of [dimensions, crc, Buffer.from('bad'), Buffer.alloc(16 * 1024 * 1024 + 1)]) {
+    await assert.rejects(p.codexImage('A kitten', new AbortController().signal, { reference }), /PNG/)
+  }
+  assert.equal(p.launches.length, 0)
+})
+
+test('cancel during rendering interrupts the current turn without returning partial image bytes', async () => {
+  const controller = new AbortController()
+  const p = fake({
+    turn(send) {
+      send({ ...generated({}), method: 'item/started' })
+      void setImmediate().then(() => controller.abort())
+    },
+  })
+  await assert.rejects(p.codexImage('Kitten', controller.signal), /cancelled/)
+  assert.deepEqual(p.params('turn/interrupt'), { threadId: 'thread', turnId: 'turn' })
 })

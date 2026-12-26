@@ -5,9 +5,10 @@ import express from 'express'
 import { randomUUID } from 'node:crypto'
 import { join } from 'node:path'
 import { z } from 'zod'
-import { noteKinds, type Job } from '../work'
+import type { Job } from '../work'
+import { checkScope, mountProjectMemory } from './projectMemory'
 import { repository, put, rows, item } from './desk'
-import { data, db, settings } from './store'
+import { data, settings } from './store'
 import { createTask, checkpoint, inspect, merge } from './workGit'
 import { scanRepository } from './repoScan'
 import { runUnitTests } from './repoUnit'
@@ -104,6 +105,13 @@ async function execute(job: Job, signal: AbortSignal, backend?: LocalBackend) {
         update('Running supported JS and TS tests in QuickJS')
         const tests = await runUnitTests(files, signal)
         const checks = [...scan.checks, ...tests.checks]
+        // The handoff reader can use counts without ever parsing a job's log.
+        job.checkSummary = {
+          scope: checkScope(job.project, folder),
+          findings: scan.findings.length + tests.findings.length,
+          failed: checks.filter((c) => c.status === 'failed').length,
+          incomplete: !!(scan.truncated || tests.truncated || checks.some((c) => c.status !== 'passed')),
+        }
         for (const row of checks) update(row.name + ' · ' + row.status + ' · ' + row.detail)
         for (const f of [...scan.findings, ...tests.findings].slice(0, 100))
           update(f.file + ' · ' + f.line + ' · ' + f.title)
@@ -234,26 +242,7 @@ export function mountWork(app: express.Express, backend?: LocalBackend) {
       sample: { before: sample('before'), after: sample('after') },
     }),
   )
-  api.get('/notes/:id', (req, res) => {
-    const p = repository(req.params.id)
-    res.json(
-      rows('note')
-        .filter((n) => n.project === p.id && n.target === p.target)
-        .map(({ target, ...n }) => n),
-    )
-  })
-  api.post('/note', (req, res) => {
-    const n = z.strictObject({ kind: z.enum(noteKinds), text: text(2000), project: key }).parse(req.body)
-    const p = repository(n.project)
-    if (rows('note').filter((r) => r.project === p.id).length >= 20)
-      fail('Remove an old note first. Each folder holds up to 20 notes.')
-    put('note', { ...n, id: randomUUID(), target: p.target })
-    res.json({ ok: true })
-  })
-  api.post('/remove', (req, res) => {
-    db.prepare("DELETE FROM desk WHERE kind='note' AND id=?").run(key.parse(req.body.id))
-    res.json({ ok: true })
-  })
+  mountProjectMemory(api)
   api.post('/task', async (req, res) => {
     const { project, title, brief } = z
       .strictObject({

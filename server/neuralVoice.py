@@ -41,6 +41,10 @@ options.add_session_config_entry("session.intra_op.allow_spinning", "0")
 session = ort.InferenceSession(model, options, providers=["CPUExecutionProvider"])
 engine = Kokoro.from_session(session, voices)
 
+# Signal readiness only to hosts that requested the startup handshake.
+if "--ready" in sys.argv:
+    print("READY", flush=True)
+
 
 def render(request):
     text, voice = request["text"], request["voice"]

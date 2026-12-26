@@ -77,7 +77,8 @@
   outline-offset: 1px;
 }
 .studio button.previewBack,
-.studio button.previewRestore {
+.studio button.previewRestore,
+.previewPointShort {
   display: none;
 }
 .previewSwitch {
@@ -128,6 +129,15 @@
   display: block;
   transform-origin: top left;
   border: 0;
+}
+.previewFrame .previewStill {
+  display: block;
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  background: #080d14;
 }
 .studio button.previewTarget,
 .studio button.previewTarget:hover,
@@ -324,7 +334,7 @@
     display: none;
   }
 }
-@media (min-width: 941px) and (max-width: 1350px) {
+@media (min-width: 961px) and (max-width: 1350px) {
   .studio:has(.previewPane) .composerTools button span,
   .studio:has(.previewPane) .effort svg:first-child {
     display: none;
@@ -361,7 +371,7 @@
     flex-basis: 40%;
   }
 }
-@media (max-width: 940px) {
+@media (max-width: 960px) {
   .studio .previewPane {
     position: fixed;
     inset: 0;
@@ -376,25 +386,123 @@
   .studio button.previewRestore {
     display: flex;
   }
-  .studio button.previewRestore {
-    position: absolute;
-    z-index: 3;
-    right: 12px;
-    top: 72px;
-    font-size: 12px;
-    color: #b6dcff;
-    border-color: #305b8e;
-    background: #102641;
-    box-shadow: 0 3px 15px #0005;
+  .app .studio .chatHead button.previewRestore {
+    color: #86d3ff;
+    background: #3083ff24;
+    border-radius: 13px;
+    box-shadow: inset 0 0 0 1px #62b6ff36;
   }
-  .studio:has(.previewRestore) .transcript {
-    padding-top: 58px;
+  .app .studio .chatHead button.previewRestore svg {
+    width: 19px;
+    height: 19px;
   }
   .studio button.previewExpand {
     display: none;
   }
   .previewHead {
     height: 55px;
+  }
+  .app .studio .previewPane :is(button:not(.previewTarget), a, .previewReviewBody label) {
+    min-width: 44px;
+    min-height: 44px;
+    touch-action: manipulation;
+  }
+  .app .studio .previewPane :is(.previewActions a, button.quiet, .previewPoint) {
+    border-radius: 11px;
+  }
+  .app .studio .previewHead .previewSwitch button.quiet {
+    padding-inline: 7px;
+  }
+  .app .studio .previewPane .previewSwitch {
+    border-radius: 14px;
+    padding: 2px;
+  }
+  .app .studio .previewFoot {
+    min-height: calc(60px + env(safe-area-inset-bottom, 0px));
+  }
+  .app .studio .previewReviewBody label {
+    flex-shrink: 0;
+    gap: 10px;
+    padding-inline: 10px;
+    border-radius: 10px;
+    background: #192434;
+  }
+  .previewReviewBody input {
+    width: 19px;
+    height: 19px;
+  }
+  .previewReviewBody {
+    padding-block: 10px;
+    gap: 8px;
+  }
+  .previewReview:focus-visible {
+    outline: 2px solid #82c5ff;
+    outline-offset: 1px;
+  }
+  @container (width < 430px) {
+    .previewPoint span:first-of-type {
+      display: none;
+    }
+    .previewPoint .previewPointShort {
+      display: inline;
+    }
+    .app .studio .previewFoot {
+      gap: 5px;
+    }
+    .app .studio .previewPane .previewPoint {
+      padding-inline: 8px;
+    }
+  }
+  @container (width < 372px) {
+    .previewFoot:has(.previewWarnings) .previewPoint .previewPointShort {
+      display: none;
+    }
+    .app .studio .previewHead {
+      gap: 3px;
+      padding-inline: 4px;
+    }
+    .app .studio .previewHead .previewSwitch button.quiet {
+      padding-inline: 5px;
+    }
+  }
+}
+@media (max-width: 740px) {
+  .app .studio .chatHead button.previewRestore span {
+    display: none;
+  }
+}
+@media (max-height: 440px) and (max-width: 960px) {
+  /* The capture review needs its own scrolling space above a landscape keyboard. */
+  .previewPane:has(.previewReview) > :is(.previewReviewHead, .previewFoot) {
+    display: none;
+  }
+  .app .studio .previewReview {
+    width: min(100%, 620px);
+  }
+  .app .studio .previewReviewBody {
+    min-height: 0;
+    padding: 8px 12px;
+  }
+  .app .studio .previewReviewBody > * {
+    flex-shrink: 0;
+  }
+  @container (width >= 510px) {
+    .previewReviewBody:has(> img) {
+      display: grid;
+      grid-template-columns: 32% minmax(0, 1fr);
+      grid-auto-rows: max-content;
+      align-items: center;
+      column-gap: 14px;
+      overflow-wrap: anywhere;
+    }
+    .previewReviewBody > img {
+      grid-column: 1;
+      grid-row: 1 / span 2;
+      max-height: min(36dvh, 144px);
+    }
+    .previewReviewBody:has(> img) > :not(img) {
+      grid-column: 2;
+    }
   }
 }
 @media (max-height: 480px) {
@@ -411,7 +519,7 @@
   }
 }
 @media (prefers-reduced-motion: no-preference) {
-  .previewPane {
+  .previewPane:not(.hiddenPreview) {
     animation: previewSlide 0.23s ease-out;
   }
   .previewReview,

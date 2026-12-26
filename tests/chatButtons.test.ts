@@ -149,9 +149,12 @@ test(
             model: 'fortytwo/laser-blue',
             effort: 'medium',
             prompt: 'Hello',
-            answer: 'A moment',
-            start: Date.now(),
-            status: 'Working',
+            answer: '',
+            start: Date.now() - 180000,
+            status: 'Waiting for output',
+            activity: [{ at: Date.now() - 75000, label: 'Stream connected' }],
+            lastPacket: Date.now(),
+            lastOutput: undefined as number | undefined,
             attachments: [],
             web: false,
             actions: [],
@@ -166,7 +169,31 @@ test(
           await input.fill('Hello')
           await button('Send message').tap()
           await button('Steer').waitFor()
-          for (const width of [320, 390, 768]) assert.equal(await checkRow(p, width, 568), 3)
+          const trace = p.locator('.trace summary')
+          await trace.getByText(/No new output for 1m/).waitFor()
+          assert.match(await trace.innerText(), /Packets only/)
+          for (const width of [320, 359, 360, 375, 390, 768]) {
+            assert.equal(await checkRow(p, width, 568), 4)
+            assert(await button('Status').locator('span').isVisible())
+            assert(await trace.evaluate((el) => el.scrollWidth <= el.clientWidth))
+          }
+          await trace.tap()
+          await p
+            .locator('.traceWait')
+            .filter({ hasText: /no new model updates/ })
+            .waitFor()
+          turn.lastPacket = Date.now() - 60000
+          await trace.getByText('Stream quiet').waitFor()
+          turn.status = 'Receiving tool call'
+          turn.lastOutput = turn.lastPacket = Date.now()
+          const progress = p.getByRole('region', { name: 'Live progress' })
+          await progress.getByText('Receiving tool call').waitFor()
+          assert.match(await progress.innerText(), /Updated just now|Last update/)
+          assert.match(await trace.innerText(), /Activity/)
+          assert.equal(await p.locator('.traceWait').count(), 0)
+          assert.doesNotMatch(await p.locator('.traceBody').innerText(), /Waiting for another update/)
+          assert.match(await trace.innerText(), /events/)
+          assert.match(await progress.locator('time').innerText(), /^3m/)
           const desktop = await browser.newPage({
             viewport: { width: 1320, height: 835 },
             reducedMotion: 'reduce',

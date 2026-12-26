@@ -1,0 +1,139 @@
+.miCheck {
+  color: #bfd2ee;
+  font-variant-numeric: tabular-nums;
+  min-width: 0;
+  font-size: 12px;
+  line-height: 1.5;
+  border: 1px solid #9dbdfa27;
+  border-radius: 12px;
+  background: #070e1b48;
+  --mi-accent: #8fe0d2;
+}
+.lcCard .miCheck {
+  margin: 10px 12px 0;
+}
+.miCheck.miReview {
+  --mi-accent: #f4c384;
+}
+.miCheck :is(summary, .miWaiting) {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  list-style: none;
+  min-height: 42px;
+  padding: 8px 11px;
+  border-radius: 12px;
+}
+.miCheck summary {
+  cursor: pointer;
+}
+.miCheck summary:hover {
+  background: #88aeee0d;
+}
+.miCheck summary::-webkit-details-marker {
+  display: none;
+}
+.miCheck summary:focus-visible {
+  outline: 2px solid #89b6fe;
+}
+.miCheck summary span {
+  margin-right: auto;
+  overflow-wrap: anywhere;
+}
+.miCheck summary b {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--mi-accent);
+}
+.miCheck svg.lucide {
+  width: 16px;
+  height: 16px;
+  flex: none;
+}
+.miCheck summary svg:first-child {
+  color: var(--mi-accent);
+}
+.miCheck details[open] summary svg:last-child {
+  transform: rotate(180deg);
+}
+.miCheck .miBody {
+  display: grid;
+  gap: 10px;
+  padding: 0 12px 13px;
+}
+.miCheck dl,
+.miCheck p,
+.miCheck dd {
+  margin: 0;
+}
+.miCheck dl {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(285px, 100%), 1fr));
+  column-gap: 24px;
+}
+.miCheck dl > div {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  border-top: 1px solid #9dbdfa1c;
+  padding: 5px 0;
+}
+.miCheck dd {
+  text-align: right;
+  color: #edf4ff;
+  font-weight: 500;
+}
+.miCheck .miNote {
+  color: #9eafca;
+  font-size: 11px;
+}
+.miCheck .miIssue {
+  display: grid;
+  gap: 5px;
+  border-top: 1px solid #9dbdfa24;
+  padding-top: 10px;
+}
+.miCheck .miIssue strong {
+  color: var(--mi-accent);
+  font-size: 13px;
+}
+.miCheck .miIssue p {
+  user-select: text;
+  white-space: normal;
+  font-size: 13px;
+}
+.miCheck .miMatches {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  color: #8fe0d2;
+}
+.miCheck .miBody button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  justify-self: start;
+  gap: 7px;
+  font-size: 12px;
+  font-weight: 500;
+  white-space: normal;
+  min-height: 36px;
+  padding: 7px 10px;
+  background: #466dc328;
+  color: #c7dcff;
+  border: 1px solid #86aef83b;
+  border-radius: 9px;
+}
+.miCheck .miBody button:hover {
+  background: #466dc34f;
+}
+@media (max-width: 600px) {
+  .miCheck summary,
+  .miCheck .miBody button {
+    min-height: 44px;
+  }
+  .miCheck summary {
+    gap: 6px;
+    padding-inline: 9px;
+  }
+}

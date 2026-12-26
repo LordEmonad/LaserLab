@@ -8,7 +8,7 @@ const endpoints = {
   openai: 'https://api.openai.com/v1/chat/completions',
   anthropic: 'https://api.anthropic.com/v1/messages',
 } as const
-type Config = { kind: keyof typeof endpoints; model: string; key?: string }
+type Config = { kind: keyof typeof endpoints; model: string; key?: string; vision?: true }
 const local = (c: Config) => c.kind === 'ollama' || c.kind === 'lmstudio'
 const modelName = z.string().min(1).max(256)
 const functionName = z.string().regex(/^[a-zA-Z0-9_-]{1,64}$/)
@@ -172,10 +172,22 @@ function prepare(c: Config, init: RequestInit) {
   try {
     if (typeof init.body !== 'string') throw Error()
     const input = request.parse(JSON.parse(init.body))
+    if (
+      local(c) &&
+      (c.kind !== 'ollama' || c.vision !== true) &&
+      input.messages.some(
+        (m) =>
+          m.role === 'user' &&
+          Array.isArray(m.content) &&
+          m.content.some((part) => part.type === 'image_url'),
+      )
+    )
+      throw new ModelError('Image input is unavailable. Test the selected local model in Manage providers.')
     const body = JSON.stringify(payload(c, input))
     if (c.key && c.key.length >= 12 && body.includes(c.key)) throw Error()
     return { headers, body, input }
-  } catch {
+  } catch (error) {
+    if (error instanceof ModelError) throw error
     throw new ModelError(
       'Unsupported message, tool or output format. Turn off hosted web search for this provider.',
     )

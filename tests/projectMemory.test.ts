@@ -201,5 +201,80 @@ test(
     await btn(tab, 'Review pinned notes').waitFor({ state: 'hidden' })
     assert.doesNotMatch(await send(tab), /CANOE789|MOON918/)
     await row(p, one).waitFor()
+    const harbor = store.projects().find((q) => q.name === 'Harbor')!
+    const hidden = 'Private draft text ZEPHYR241'
+    const turns = [
+      {
+        project: harbor.id,
+        end: Date.now(),
+        prompt: hidden,
+        answer: hidden,
+        patch: {
+          root: harbor.target,
+          state: 'applied',
+          paths: ['private-marker.ts'],
+          baseline: 3,
+          candidate: 0,
+          checks: [],
+          diff: hidden,
+        },
+      },
+    ]
+    store.db
+      .prepare('INSERT INTO chats VALUES (?,?,?,?)')
+      .run(randomUUID(), 'Fixture', Date.now(), JSON.stringify({ turns }))
+    const before = messages.length
+    const editor = p.getByLabel('Note', { exact: true })
+    await btn(p, 'Draft handoff').click()
+    await p.getByText(/Review this draft/).waitFor()
+    assert.match(await editor.inputValue(), /Applied changes to 1 file.*3 to 0/)
+    assert.doesNotMatch(await editor.inputValue(), /ZEPHYR241|private-marker/)
+    assert.equal(await p.locator('.memoryNote').count(), 1)
+    if (process.env.LASERLAB_MEMORY_SHOTS === '1')
+      await p.screenshot({ path: '.data/qa/pilot/memory/handoff.png' })
+    const summary = (await editor.inputValue()) + '\nUse keyboard navigation for onboarding.'
+    await editor.fill(summary)
+    await btn(p, 'Save locally').click()
+    const handoff = row(p, 'keyboard navigation')
+    await handoff.waitFor()
+    assert(!(await handoff.getByRole('checkbox').isChecked()))
+    await handoff.getByRole('button', { name: 'Pin', exact: true }).click()
+    await row(p, one).getByRole('checkbox').check()
+    await btn(p, 'Close').click()
+    await btn(p, 'Choose model').click()
+    await p.locator('dialog .pickLine').filter({ hasText: 'Qwen4-35B-A3B' }).click()
+    assert.equal(messages.length, before)
+    assert.doesNotMatch(await send(p), /keyboard navigation|MOON918|ZEPHYR241/)
+    await btn(p, 'Choose model').click()
+    await p.locator('dialog .pickLine').filter({ hasText: 'Laser Blue' }).click()
+    await btn(p, 'Skip pinned notes once').waitFor()
+    const shared = await send(p)
+    assert.match(shared, /keyboard navigation/)
+    assert.doesNotMatch(shared, /MOON918|ZEPHYR241|private-marker/)
+    await btn(p, 'Review pinned notes').click()
+    await handoff.getByRole('button', { name: 'Edit note' }).click()
+    await editor.fill('Use keyboard shortcuts on desktop.')
+    await btn(p, 'Save changes').click()
+    const edited = row(p, 'keyboard shortcuts')
+    await edited.waitFor()
+    assert(!(await edited.getByRole('checkbox').isChecked()))
+    await p.setViewportSize({ width: 390, height: 844 })
+    await edited.scrollIntoViewIfNeeded()
+    assert(await p.locator('#projectNotes').evaluate((n) => n.scrollWidth <= n.clientWidth))
+    if (process.env.LASERLAB_MEMORY_SHOTS === '1')
+      await p.screenshot({ path: '.data/qa/pilot/memory/mobile.png' })
+    await btn(p, 'Clear project notes').click()
+    await btn(p, 'Cancel').click()
+    assert.equal(await p.locator('.memoryNote').count(), 2)
+    await btn(p, 'Clear project notes').click()
+    await btn(p, 'Clear all notes').click()
+    await edited.waitFor({ state: 'hidden' })
+    assert.equal(await p.locator('.memoryNote').count(), 0)
+    assert.equal(store.db.prepare("SELECT count(*) AS n FROM desk WHERE kind='note'").get()?.n, 0)
+    assert.equal(
+      store.readChat(String(store.chatList().find((row) => row.title === 'Fixture')?.id))?.turns[0].prompt,
+      hidden,
+    )
+    assert(existsSync(join(harbor.target, 'main.ts')))
   },
 )

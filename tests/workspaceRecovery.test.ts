@@ -85,6 +85,12 @@ test(
     assert.equal(await input.inputValue(), '')
     assert.equal(await attached.count(), 0)
     await phone.unroute('**/api/state')
+    // Returning to the real workspace remounts the activity and chat UI.
+    // Complete that transition before opening either device's settings.
+    await phone.reload()
+    await input.waitFor()
+    assert.equal(await input.inputValue(), '')
+    assert.equal(await attached.count(), 0)
     // A second device saves limits while this one is editing a different field.
     await desktop.goto(origin + '/lab#access=' + pass())
     for (const page of [phone, desktop]) {

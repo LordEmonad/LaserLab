@@ -236,10 +236,6 @@
     font-size: 14px;
     border-radius: 24px;
   }
-  .app .studio .responding .composerTools::before {
-    content: 'Next request · text only';
-    padding-left: 6px;
-  }
   .app .studio .attached {
     max-height: min(13cqh, 104px);
     margin: 0 2px 8px;
@@ -650,9 +646,6 @@
   .studio .chatHead .titlebar button svg.lucide {
     display: block;
   }
-  .app .studio .responding .composerTools::before {
-    content: 'Text only';
-  }
   .app .studio .draftPatch.finishReport {
     padding: 10px;
   }
@@ -773,7 +766,34 @@
   }
 }
 
-/* Keep the model name readable alongside the phone's five chat actions. */
+/* Header tools stay reachable as activity, project previews and chat options appear. */
+@container phoneChat (width < 500px) {
+  .app .studio .chatHead .modelButton span {
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+  .app .studio .chatHead:has(.chatHeadActions > :nth-child(5)) .modelButton img {
+    display: none;
+  }
+  .app .studio .chatHead:has(.chatHeadActions > :nth-child(6)) {
+    padding-inline: 6px;
+    gap: 2px;
+  }
+  .app .studio .chatHead:has(.chatHeadActions > :nth-child(6)) button.quiet {
+    min-width: clamp(38px, calc((100cqw - 96px) / 7), 44px);
+    min-height: 44px;
+    padding-inline: 5px;
+  }
+  .app .studio .chatHead:has(.chatHeadActions > :nth-child(6)) button.modelButton {
+    padding-inline: 6px;
+    min-height: 44px;
+    font-size: 13px !important;
+  }
+  .app .studio .chatHead:has(.chatHeadActions > :nth-child(6)) .modelButton svg:last-child {
+    display: none;
+  }
+}
 @container phoneChat (width < 424px) {
   .app .studio .chatHead button.modelButton {
     padding-inline: 6px;
@@ -799,8 +819,64 @@
     font-size: 13px !important;
   }
   .studio .chatHead .modelButton img,
-  .studio .chatHead:has([aria-label='Conversation options']) .modelButton svg {
+  .studio .chatHead:has([aria-label='Conversation options']) .modelButton svg,
+  .app .studio .chatHead:has(.chatHeadActions > :nth-child(5)) .modelButton svg:last-child {
     display: none;
+  }
+}
+/* Six actions plus navigation leave 46px for the model at 320px. */
+@container phoneChat (width < 364px) {
+  .app .studio .chatHead:has(.chatHeadActions > :nth-child(6)) {
+    padding-inline: 3px;
+    gap: 1px;
+  }
+  .app .studio .chatHead:has(.chatHeadActions > :nth-child(6)) button.modelButton {
+    padding: 3px;
+    min-width: 44px;
+  }
+  .app .studio .chatHead:has(.chatHeadActions > :nth-child(6)) .modelButton span {
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    line-height: 1.15;
+    overflow-wrap: anywhere;
+    white-space: normal;
+  }
+}
+
+/* The keyboard can leave room for only one row. Keep selections visible next to the project. */
+@container phoneChat (height < 690px) {
+  .app .studio .composer .attached:has(.attachmentName) {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    max-height: none;
+    scrollbar-width: none;
+    gap: 6px;
+  }
+  .app .studio .attached:has(.attachmentName) > span {
+    flex: none;
+    height: 44px;
+    white-space: nowrap;
+  }
+  .app .studio .attached:has(.attachmentName) > span:has(.folderName) {
+    max-width: min(38%, 180px);
+  }
+  .app .studio .attached:has(.attachmentName) .folderName,
+  .app .studio .attached .attachmentName {
+    display: block;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .app .studio .attached:has(.attachmentName) .folderName svg:last-child {
+    display: none;
+  }
+  .app .studio .attached:has(.attachmentName) .folderName svg:first-child {
+    vertical-align: middle;
+    margin-right: 4px;
+  }
+  .app .studio .attached:has(.folderName) > span:has(.attachmentName) {
+    max-width: calc(62% - 6px);
   }
 }
 

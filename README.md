@@ -35,7 +35,7 @@ Open **Settings → Model providers** to connect a service. Select an enabled mo
 | Full project workflow  | **Fortytwo** is the default. Choose Laser Blue, DeepSeek or Qwen.                                           |
 | On this computer       | Detect a model in **Ollama** or **LM Studio**. Enable **Local models only** to restrict chat model choices. |
 | With an API key        | Connect the **OpenAI API** or **Claude API**.                                                               |
-| With ChatGPT           | Use **Codex** through the official local CLI for text chat.                                                 |
+| With ChatGPT           | Choose **ChatGPT via Codex**, then open **ChatGPT model** for available models or **CLI default**.          |
 
 [Provider setup and limits](docs/Providers.md) covers credentials, model identifiers, costs and privacy. **Compare models**, hosted web search, model-guided browser planning and AI audit reviews use Fortytwo. A new workspace starts with a **$0** spending limit.
 
@@ -46,13 +46,16 @@ Open **Settings → Model providers** to connect a service. Select an enabled mo
   <a href="docs/phone.png"><img src="docs/phone.png" width="22%" alt="The same unsent request in the phone layout"></a>
 </p>
 
-Choose **Open folder** in a Fortytwo chat. Start with an empty folder or a trusted static project. Inspect the eligible files in **Project map & notes**, then try this request.
+Choose **Open folder** in a chat with tool support, such as Fortytwo or [ChatGPT via Codex](docs/Providers.md#codex-with-chatgpt). Start with an empty folder or a trusted static project. Inspect the eligible files in **Project map & notes**, then try this request.
 
 > Build a pocket planetarium in a single index.html. Let me spin the sky and tap a star to hear its story. Include keyboard controls and a text version of every story.
 
 - **Steer** a reply while it runs. Try “Keep it usable without audio.”
+- Ask “Playtest the planetarium on desktop and phone. Check that selecting a star opens its story.” Check [Test draft](docs/Chat.md#test-a-draft-before-writing-files) before sending. Browser findings can reach the model. Screenshots stay on the host unless you opt in.
 - **Play draft** to test an eligible static proposal. Switch to a narrow viewport and use **Point out an issue** to mark a control that is hard to reach.
 - Review the diff and skipped checks before **Apply changes**. **Undo changes** can restore files while their contents still match the applied version.
+
+Switch conversations while work continues. The [Background activity](docs/Chat.md#keep-track-of-work) bell opens replies, media and checks. For your next session, [draft a handoff](docs/Chat.md#pick-up-a-project) from recent project outcomes. Review and save it locally, then decide which model can see it.
 
 For a second opinion, describe the project in a plain text chat and ask “Use three agents to review the launch plan. Give me the biggest risk and a way to test it.” [Agent team](docs/Team.md) shows the context and reservation before starting. A planner, reviewer and tester work independently, then an editor combines their notes. These roles propose checks for you to run.
 
@@ -67,6 +70,8 @@ Choose separate image and video destinations under **Settings → Model defaults
 > Make a five-second video of that scene. Move slowly toward the amber window.
 
 Use a model with tool support. In **Review first**, inspect the editable brief, reference image, destination and estimated cost. Open the result in chat and ask for revisions there. A text description of a scene and an uploaded first frame give the renderer different inputs. Check which one your selected model accepts.
+
+For a single still with [ChatGPT Images](docs/Providers.md#chatgpt-images), choose **ChatGPT via Codex** and ask “Make that poster with ChatGPT.” Choose **Review image**, edit the brief and choose **Generate with ChatGPT**. Sharing a previous PNG from this chat is optional each time. Your signed-in plan must support the image tool.
 
 MiniMax H3 Image, H3 Video and Music 3 need separate local installations. **imgnAI** is an optional online service with its own credits. A hosted chat model can charge for preparing a brief even when rendering runs locally. For a local request, choose **Keep private** before sending to skip hosted planning.
 

@@ -8,6 +8,9 @@ import { studioDefaults } from '../shared'
 import { splitSong } from '../musicBrief'
 import {
   creativeHint,
+  chatGPTImageRequested,
+  imageDirection,
+  reviewDestination,
   mediaTarget,
   directBrief,
   mediaReceipt,
@@ -83,6 +86,49 @@ test('chat models prepare briefs without owning the GPU, provider, or default ch
   assert.equal(ask.ask, 'image')
   assert.equal(ask.target?.via, 'ask')
 })
+test('ChatGPT image requests choose one hosted review without changing local or private routes', () => {
+  const exact = 'maek me a sad cat with chat gpt . ap icture'
+  assert.doesNotMatch(imageDirection(exact), /gpt/i)
+  assert.equal(imageDirection('Draw a cat with ChatGPT.'), 'Draw a cat.')
+  assert.equal(imageDirection('Draw a cat with a ChatGPT logo.'), 'Draw a cat with a ChatGPT logo.')
+  assert.equal(imageDirection('Create a poster with GPT-6.3-astra'), 'Create a poster')
+  const propose = (raw: string, preferred = false) =>
+    chatMedia(raw, prefs, {
+      decision: mediaDefaults(raw, prefs),
+      local: localRoute(raw, []),
+      manual: false,
+      online: true,
+      plannerReady: true,
+      codexImages: chatGPTImageRequested(raw, preferred),
+    })
+  for (const raw of [
+    exact,
+    'Generate a photo of a tugboat using GPT',
+    'Draw an image of a cat with ChatGPT',
+  ]) {
+    assert.equal(propose(raw).target?.via, 'codex', raw)
+    assert.equal(propose(raw).target?.kind, 'image', raw)
+    assert.equal(propose(raw).ask, undefined)
+    assert.equal(propose(raw).route, undefined)
+  }
+  assert.equal(propose('Create a poster of a tugboat').target?.via, 'local')
+  assert.equal(propose('Create a poster of a tugboat', true).target?.via, 'codex')
+  for (const raw of [
+    'Generate a picture with ChatGPT and keep it private',
+    'Make an image locally',
+    'Make a local H3 image',
+    'Use imgnAI to make an image',
+    'Draw a cat without GPT',
+    'Make a photo but do not use ChatGPT',
+    'Make a poster offline',
+    'Create an image carousel with GPT',
+    'Make a video with GPT',
+    'Make a song using GPT',
+    'Make 5 images of tugboats',
+    '/local image kitten',
+  ])
+    assert.notEqual(propose(raw, true).target?.via, 'codex', raw)
+})
 test('direct and private requests stay off the planning path, and negatives stay text', () => {
   for (const s of [
     'Make an image offline',
@@ -140,6 +186,21 @@ test('validated output, exact lyric handoff, input and status isolation', async 
   testWorkspace(store.data)
   t.after(() => store.close())
   const { acceptBrief, prepareTool, targetSchema } = await import('../server/mediaDirector')
+  const priorCard = turn('hi make me an image of a cat with gpt')
+  priorCard.model = 'codex/chatgpt'
+  priorCard.mediaPlan = { ...mediaTarget('image', 'local', priorCard.prompt, prefs), brief }
+  assert.equal(reviewDestination(priorCard, true), 'codex')
+  assert.equal(reviewDestination(priorCard, false), 'local')
+  assert.equal(priorCard.mediaPlan.via, 'local')
+  assert.equal(reviewDestination({ ...priorCard, prompt: 'Make a local picture of a cat' }, true), 'local')
+  const gpt = turn('Draw me a cat with chat gpt')
+  gpt.model = 'codex/chatgpt'
+  acceptBrief(conversation(gpt), JSON.stringify({ kind: 'image', brief }))
+  assert.equal(gpt.mediaPlan?.via, 'codex')
+  const imageTarget = mediaTarget('image', 'codex', gpt.prompt, prefs)
+  assert.ok(targetSchema.safeParse(imageTarget).success)
+  for (const bad of [{ kind: 'music' }, { kind: 'video', seconds: 5 }, { count: 2 }, { montage: true }])
+    assert.ok(!targetSchema.safeParse({ ...imageTarget, ...bad }).success)
   const prior = turn(
     'Write a verse and chorus for the ferry',
     '**Night Ferry**\n\n**[Verse]**\nThis is the first line\n\n**[Chorus]**\nKeep that light',

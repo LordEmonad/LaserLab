@@ -172,3 +172,82 @@ for (const input of ['interrupted', 'zero-filled'])
       assert.equal(sent, 1)
     },
   )
+
+test('a transient mic interruption retries once, never after denial, pause or a second failure', async (t) => {
+  const install = (target: object, key: string, value: unknown) => {
+    const old = Object.getOwnPropertyDescriptor(target, key)
+    Object.defineProperty(target, key, { value, configurable: true })
+    t.after(() => {
+      if (old) Object.defineProperty(target, key, old)
+      else Reflect.deleteProperty(target, key)
+    })
+  }
+  install(globalThis, 'window', globalThis)
+  install(globalThis, 'document', { hidden: false })
+  const errors: string[] = []
+  let attempts = 0,
+    stopped = 0
+  const create = (mode: string) => {
+    attempts = 0
+    const media = {
+      getUserMedia: async () => {
+        attempts++
+        if (
+          mode === 'NotAllowedError' ||
+          mode === 'AbortError' ||
+          (mode === 'NotReadableError' && attempts === 1)
+        )
+          throw new DOMException('Interrupted', mode)
+        const track = {
+          readyState: mode === 'ended' && attempts === 1 ? 'ended' : 'live',
+          stop: () => stopped++,
+        }
+        return { getAudioTracks: () => [track], getTracks: () => [track] }
+      },
+    }
+    Object.defineProperty(navigator, 'mediaDevices', { value: media, configurable: true })
+    let listening = 0
+    const context = {
+      state: 'running',
+      resume: async () => {},
+      createMediaStreamSource: () => ({ connect() {}, disconnect() {} }),
+      createScriptProcessor: () => ({ connect() {}, disconnect() {} }),
+    } as unknown as AudioContext
+    const capture = captureSpeech(context, {
+      listening: () => listening++,
+      level: () => assert.fail(),
+      result: assert.fail,
+      finishing: assert.fail,
+      fail: (message) => errors.push(message),
+    })
+    t.after(capture.release)
+    return { release: capture.release, listening: () => listening }
+  }
+  install(navigator, 'mediaDevices', {})
+  const wait = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms))
+  for (const mode of ['NotReadableError', 'ended']) {
+    const call = create(mode)
+    await wait(550)
+    assert.equal(attempts, 2)
+    assert.equal(call.listening(), 1)
+    call.release()
+  }
+  assert.equal(stopped, 3)
+  assert.deepEqual(errors, [])
+  const denied = create('NotAllowedError')
+  await wait(20)
+  assert.equal(attempts, 1)
+  assert.match(errors.pop()!, /Allow the microphone/)
+  denied.release()
+  const paused = create('AbortError')
+  await wait(20)
+  paused.release()
+  await wait(550)
+  assert.equal(attempts, 1)
+  assert.deepEqual(errors, [])
+  const failed = create('AbortError')
+  await wait(550)
+  assert.equal(attempts, 2)
+  assert.match(errors.pop()!, /other call/)
+  failed.release()
+})

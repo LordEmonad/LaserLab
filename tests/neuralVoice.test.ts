@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { speakNeural, neuralVoiceAvailable, type NeuralVoice } from '../server/neuralVoice'
+import { speakNeural, warmNeuralVoice, neuralVoiceAvailable, type NeuralVoice } from '../server/neuralVoice'
 
 test('neural voice accepts only the installed voices and bounded plain text', async () => {
   const abort = new AbortController()
@@ -26,6 +26,8 @@ test('neural voice worker serializes, interrupts and resumes without reusing a c
   }
   const first = new AbortController(),
     queued = new AbortController()
+  warmNeuralVoice()
+  warmNeuralVoice()
   const one = speakNeural('This phrase is being discarded.', 'af_heart', first.signal)
   const two = speakNeural('This queued phrase is discarded too.', 'bf_emma', queued.signal)
   await assert.rejects(speakNeural('Queue full.', 'am_michael', queued.signal), /busy/)
@@ -35,6 +37,7 @@ test('neural voice worker serializes, interrupts and resumes without reusing a c
   const recovery = speakNeural('Welcome to Laser Lab.', 'af_heart', next.signal)
   first.abort()
   await assert.rejects(one, { name: 'AbortError' })
+  warmNeuralVoice()
   const clips = [await recovery]
   for (const voice of ['am_michael', 'bf_emma'] as const)
     clips.push(await speakNeural('Welcome to Laser Lab.', voice, next.signal))
@@ -48,4 +51,12 @@ test('neural voice worker serializes, interrupts and resumes without reusing a c
     assert(clip.length > 12000 && clip.subarray(44).some((byte) => byte !== 0))
   }
   assert(!clips[0].equals(clips[1]) && !clips[0].equals(clips[2]) && !clips[1].equals(clips[2]))
+
+  // Once READY has fired, interrupt a running synthesis, not just startup.
+  const interrupt = new AbortController()
+  const stale = speakNeural('This must never be the next reply.', 'bf_emma', interrupt.signal)
+  const fresh = speakNeural('Welcome to Laser Lab.', 'af_heart', next.signal)
+  interrupt.abort()
+  await assert.rejects(stale, { name: 'AbortError' })
+  assert.equal((await fresh).length, clips[0].length)
 })

@@ -1,0 +1,132 @@
+.chatSheet .modelHealth {
+  min-width: 0;
+  color: #c8d5e5;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+  font-size: 13px;
+}
+.chatSheet .modelHealth > button[aria-expanded='true'] {
+  background: #16335480;
+}
+.modelHealth [aria-expanded='true'] .mhArrow {
+  transform: rotate(180deg);
+}
+.chatSheet .modelHealth .mhWarning {
+  color: #ffc780;
+}
+.mhBody {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 13px;
+  padding: 12px;
+  border: 1px solid #263951;
+  border-radius: 12px;
+  margin: 5px 0;
+  background: #0d1420;
+}
+.mhBody strong,
+.mhBody caption {
+  display: block;
+  color: #e5f1ff;
+  font-weight: 570;
+}
+.mhBody label {
+  min-width: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 5px;
+}
+.chatSheet .mhBody select {
+  width: 100%;
+  min-width: 0;
+  font-weight: 500;
+  text-overflow: ellipsis;
+}
+.mhBody .mhHost {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 7px;
+}
+.mhHost > div {
+  flex: 1 1 165px;
+}
+.mhBody .mhNotice {
+  display: grid;
+  gap: 5px;
+  justify-items: start;
+  background: #3c2b1e8a;
+  border: 1px solid #755439;
+  border-radius: 10px;
+  padding: 10px;
+  color: #e7d7c7;
+}
+.mhNotice strong {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: #ffd59f;
+}
+.mhBody .mhCosts {
+  font-variant-numeric: tabular-nums;
+  border-left: 2px solid #4c94d9;
+  padding-left: 10px;
+}
+.mhBody svg.lucide {
+  width: 15px;
+  height: 15px;
+  flex-shrink: 0;
+}
+.chatSheet .mhBody button {
+  min-height: 36px;
+  padding: 7px 10px;
+  gap: 6px;
+}
+.mhBody table {
+  width: 100%;
+  font-family: inherit;
+  font-size: inherit;
+  table-layout: fixed;
+  border-collapse: collapse;
+  white-space: normal;
+}
+.mhBody table caption {
+  display: table-caption;
+  text-align: left;
+  padding-bottom: 6px;
+}
+.mhBody table :is(th, td) {
+  padding: 6px 0;
+  border-top: 1px solid #213043;
+  font-size: inherit;
+  font-family: inherit;
+  background: transparent;
+  text-align: left;
+  font-weight: 460;
+  color: #bbc6d7;
+  white-space: normal;
+}
+.mhBody table th {
+  width: 43%;
+  padding-right: 6px;
+  text-transform: none;
+  letter-spacing: inherit;
+  color: #d7e0ed;
+}
+.mhBody table .mhYes {
+  color: #91cdfb;
+}
+.mhBody td > span {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+@media (max-width: 640px) {
+  .chatSheet .mhBody select {
+    font-size: 16px;
+  }
+  .chatSheet .mhBody button {
+    min-height: 44px;
+  }
+}

@@ -104,7 +104,8 @@ export function mountSpokenReply(app: express.Express) {
       const wav = voice
         ? await speakNeural(text, voice, controller.signal)
         : await speakOnPC({ text }, controller.signal)
-      if (!res.destroyed) res.set('Content-Type', 'audio/wav').send(wav)
+      if (!res.destroyed)
+        res.set({ 'Content-Type': 'audio/wav', 'Cache-Control': 'private, no-store' }).send(wav)
     } catch {
       if (!res.destroyed) res.status(503).json({ error: 'PC voice unavailable. Choose a device voice.' })
     } finally {

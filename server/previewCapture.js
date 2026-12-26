@@ -90,9 +90,31 @@
       if (data[i + 3] && (data[i] || data[i + 1] || data[i + 2])) return true
     return false
   }
+  const excluded = 'iframe,object,embed,input,textarea,select,[contenteditable],[data-html2canvas-ignore]'
+  // A canvas game can replace itself with a pause menu the instant it loses
+  // focus. Capture its visible playing surface before focus leaves the iframe.
+  // Ordinary pages still inspect the actual element the user points at.
+  function playingSurface(width, height) {
+    let surface
+    let area = 0
+    for (const canvas of document.querySelectorAll('canvas')) {
+      if (canvas.closest(excluded)) continue
+      const r = canvas.getBoundingClientRect()
+      const left = Math.max(0, r.left),
+        top = Math.max(0, r.top)
+      const right = Math.min(width, r.right),
+        bottom = Math.min(height, r.bottom)
+      if (right <= left || bottom <= top || (right - left) * (bottom - top) <= area) continue
+      const x = (left + right) / 2,
+        y = (top + bottom) / 2
+      if (!document.elementsFromPoint(x, y).includes(canvas)) continue
+      area = (right - left) * (bottom - top)
+      surface = { canvas, x, y, bounds: [left, top, right, bottom] }
+    }
+    return surface
+  }
   async function capture(width, height, target, x, y) {
     const scale = Math.min(1, 1200 / width, 1200 / height, Math.sqrt(680000 / (width * height)))
-    const excluded = 'iframe,object,embed,input,textarea,select,[contenteditable],[data-html2canvas-ignore]'
     const game = target instanceof HTMLCanvasElement && !target.closest(excluded)
     let frame
     try {
@@ -165,9 +187,14 @@
     if (![data.x, data.y].every((v) => Number.isFinite(v) && v >= 0 && v <= 1)) return
     const width = window.innerWidth,
       height = window.innerHeight
-    const x = Math.min(width - 1, Math.floor(width * data.x))
-    const y = Math.min(height - 1, Math.floor(height * data.y))
-    const target = document.elementFromPoint(x, y)
+    const surface = data.freeze === true && playingSurface(width, height)
+    if (data.freeze === true && !surface) {
+      send({ type: 'laserlab:capture', id: data.id, errors })
+      return
+    }
+    const x = surface ? surface.x : Math.min(width - 1, Math.floor(width * data.x))
+    const y = surface ? surface.y : Math.min(height - 1, Math.floor(height * data.y))
+    const target = surface ? surface.canvas : document.elementFromPoint(x, y)
     const selector =
       (target?.localName || 'page').slice(0, 50) +
       (/^[a-zA-Z_][\w-]{0,31}$/.test(target?.id || '') ? '#' + target.id : '')
@@ -180,6 +207,17 @@
     } catch {
       /* Keep the location when capture is unavailable. */
     }
-    send({ type: 'laserlab:capture', id: data.id, x, y, width, height, selector, errors, ...snapshot })
+    send({
+      type: 'laserlab:capture',
+      id: data.id,
+      x,
+      y,
+      width,
+      height,
+      selector,
+      errors,
+      bounds: surface ? surface.bounds : undefined,
+      ...snapshot,
+    })
   })
 })()

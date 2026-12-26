@@ -807,6 +807,120 @@ dialog.chatSheet {
 .chatSheet .pickLine svg {
   color: #69baff;
 }
+.chatSheet .codexPref {
+  margin: 0 6px 12px;
+  padding: 4px 10px;
+  font-size: 14px;
+}
+.chatSheet .codexPref small {
+  display: block;
+  color: #a3b8cf;
+}
+.chatSheet .codexPref input {
+  flex-shrink: 0;
+  accent-color: #84cbff;
+}
+.codexReview {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+  font-size: 14px;
+}
+.chatSheet .codexReview textarea {
+  height: clamp(120px, 31dvh, 260px);
+  min-height: 96px;
+  padding: 12px;
+  line-height: 1.55;
+  width: 100%;
+  font-size: 16px;
+  resize: vertical;
+}
+.codexReview small {
+  color: #b7cce2;
+  line-height: 1.5;
+}
+.codexStills {
+  display: flex;
+  gap: 8px;
+  overflow-x: auto;
+  padding: 3px 0;
+}
+.chatSheet .codexStills button {
+  flex: 0 0 84px;
+  display: grid;
+  padding: 5px;
+  gap: 2px;
+  border: 2px solid transparent;
+  justify-items: center;
+  font-size: 13px;
+  border-radius: 12px;
+  min-height: 80px;
+}
+.codexStills img {
+  height: 54px;
+  width: 70px;
+  object-fit: cover;
+  border-radius: 6px;
+}
+.chatSheet .codexStills button[aria-pressed='true'] {
+  background: #193650;
+  border-color: #75c6ff;
+}
+.studio .lcRecover button.altRenderer {
+  color: #bfe3ff;
+  border: 1px solid #48769d;
+  background: transparent;
+}
+.chatSheet .codexReview .primary {
+  min-height: 48px;
+  color: #092036;
+  background: #a4d9ff;
+}
+.chatSheet .codexChoices {
+  margin: 0 6px 8px;
+  background: #0d1827;
+  border: 1px solid #29415d;
+  border-radius: 12px;
+  overflow: hidden;
+}
+.chatSheet .codexChoices button {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 44px;
+  width: 100%;
+  font-size: 13px;
+  padding: 8px 12px;
+  white-space: normal;
+}
+.chatSheet .codexChoices strong {
+  font-weight: 500;
+  color: #9fd3ff;
+  margin-left: auto;
+  overflow-wrap: anywhere;
+}
+.chatSheet .codexChoices button[aria-expanded='true'] svg {
+  transform: rotate(180deg);
+}
+.chatSheet .codexOptions {
+  max-height: min(285px, 38dvh);
+  overflow: auto;
+  overscroll-behavior: contain;
+  border-top: 1px solid #29415d;
+}
+.chatSheet .codexOptions > small {
+  display: block;
+  padding: 10px 12px;
+}
+.chatSheet .codexOptions button span {
+  margin-right: auto;
+  overflow-wrap: anywhere;
+}
+.chatSheet .codexOptions button[aria-pressed='true'] {
+  color: #99d4ff;
+  background: #1b3351;
+}
 .chatSheet .choiceList {
   overflow: auto;
   max-height: 50vh;
@@ -1074,15 +1188,36 @@ dialog.chatSheet {
 .studio .responding .composerTools .steerButton {
   margin-left: auto;
 }
-.studio .responding .composerTools::before {
-  content: 'Updates at the next model request';
-  font-size: 12px;
-  color: #90a6c2;
-  padding-left: 9px;
+.studio .composerTools .checkRun {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: var(--action-diameter);
+  min-height: var(--action-diameter);
+  padding: 0 10px;
+  gap: 6px;
+  font-size: 13px;
+  border: 1px solid transparent;
+  border-radius: 24px;
+  background: transparent;
+  color: #a3c7e6;
 }
-@media (max-width: 540px) {
-  .studio .responding .composerTools::before {
-    content: 'Text only';
+.studio .composerTools .checkRun svg {
+  width: 17px;
+  height: 17px;
+}
+.studio .composerTools .checkRun:is(:hover, [aria-pressed='true']) {
+  color: #cdf0ff;
+  background: #19334f;
+  border-color: #365a7b;
+}
+.studio .composerTools .checkRun span {
+  display: inline;
+}
+@media (max-width: 359px) {
+  .studio .composerTools .checkRun {
+    padding: 0 5px;
+    gap: 4px;
   }
 }
 

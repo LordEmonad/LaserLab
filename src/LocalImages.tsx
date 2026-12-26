@@ -1,5 +1,5 @@
 import { useEffect, useState, type Dispatch, type SetStateAction } from 'react'
-import { Cpu, Image, Check, ChevronDown, RefreshCw, LoaderCircle } from 'lucide-react'
+import { Cloud, Cpu, Image, Check, ChevronDown, RefreshCw, LoaderCircle } from 'lucide-react'
 import type { ImageTake } from '../localImages'
 import { imageLimit } from '../localImages'
 import type { LocalJob } from '../localMedia'
@@ -12,7 +12,11 @@ import { imageApprovalId } from '../mediaPlan'
 export { imageApprovalId } from '../mediaPlan'
 export function matchingImage(jobs: LocalChatJob[], item: ImageTake) {
   return jobs.findLast(
-    (j) => j.kind === 'image' && j.prompt === item.prompt && !['cancelled', 'failed'].includes(j.status),
+    (j) =>
+      j.kind === 'image' &&
+      j.provider !== 'codex' &&
+      j.prompt === item.prompt &&
+      !['cancelled', 'failed'].includes(j.status),
   )
 }
 export function ImageReview({
@@ -224,15 +228,20 @@ export function ImageGrid({
   }, [live, update])
   const done = jobs.filter((j) => j.status === 'complete').length
   const active = jobs.find((j) => j.status === 'running')
+  const hosted = jobs.some((j) => j.provider === 'codex')
+  const mixed = hosted && jobs.some((j) => j.provider !== 'codex')
   return (
-    <section className="turn lcTurn liGrid" aria-label="Local images">
+    <section
+      className="turn lcTurn liGrid"
+      aria-label={mixed ? 'Local and ChatGPT images' : hosted ? 'ChatGPT images' : 'Local images'}
+    >
       <div className="lcCard">
         <div className="lcTitle">
           <Image />
-          H3 Image{' '}
+          {mixed ? 'Images' : hosted ? 'ChatGPT Image' : 'H3 Image'}
           <small>
-            <Cpu />
-            Local · {done}/{jobs.length}
+            {hosted ? <Cloud /> : <Cpu />}
+            {mixed ? 'Mixed' : hosted ? 'Hosted' : 'Local'} · {done}/{jobs.length}
           </small>
         </div>
         <div className="liTiles">
@@ -244,7 +253,8 @@ export function ImageGrid({
               job.result.kind === 'image' &&
               job.result.url === path
             const title =
-              job.imageTitle || job.prompt.match(/^Scene:\s*(.+)/im)?.[1] || job.prompt.split('\n')[0]
+              (job.provider === 'codex' ? 'ChatGPT · ' : '') +
+              (job.imageTitle || job.prompt.match(/^Scene:\s*(.+)/im)?.[1] || job.prompt.split('\n')[0])
             return (
               <button
                 className="liTile"
@@ -262,7 +272,9 @@ export function ImageGrid({
                   </span>
                 )}
                 <span className="liCaption">
-                  <b>{String(i + 1).padStart(2, '0')}</b>
+                  <b>
+                    {mixed ? (job.provider === 'codex' ? 'ChatGPT' : 'H3') : String(i + 1).padStart(2, '0')}
+                  </b>
                   {ok && <Check />}
                 </span>
               </button>

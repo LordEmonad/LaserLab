@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { AudioLines, Mic, MicOff, PhoneOff, Square, Check, CornerDownLeft, ChevronDown } from 'lucide-react'
 import type { ChatTurn } from '../chat'
-import { recognition, transcript, failure, spokenText, speechChunk } from './voice'
+import { recognition, transcript, failure, spokenText, nextPhrase } from './voice'
 import { api } from './context'
 import { captureSpeech, micError } from './pcMicrophone'
 import { ReplyAudio } from './replyAudio'
@@ -100,6 +100,15 @@ export function VoicePanel(props: VoiceProps) {
   const [alternate, setAlternate] = useState(storedPlayer)
   const [preview, setPreview] = useState<{ id: string; clip?: Blob }>()
   const [preparing, setPreparing] = useState(false)
+  const [loadingVoice, setLoadingVoice] = useState(false)
+  useEffect(() => {
+    if (!preparing) {
+      setLoadingVoice(false)
+      return
+    }
+    const timer = window.setTimeout(() => setLoadingVoice(true), 3500)
+    return () => clearTimeout(timer)
+  }, [preparing])
   const [manual, manualInput] = useState(false)
   const player = useRef<ReplyAudio | null>(null)
   const speaker = () => player.current ?? (player.current = new ReplyAudio(alternate))
@@ -154,6 +163,15 @@ export function VoicePanel(props: VoiceProps) {
   const checkingPC = englishInput && recognizer === 'pc' && host === undefined
   const canUsePC = !!host && englishInput
   const local = canUsePC && (recognizer === 'pc' || !recognition())
+  function warmVoice(transcription = false) {
+    // No transcript is involved. A failed warm-up must never block capture.
+    const neural = live && !!neuralID
+    if (transcription || neural)
+      void api('voice/warm', {
+        transcription: transcription || undefined,
+        neural: neural || undefined,
+      }).catch(() => {})
+  }
   const canHear = local || (!!recognition() && window.isSecureContext)
   useEffect(() => {
     const controller = new AbortController()
@@ -190,7 +208,9 @@ export function VoicePanel(props: VoiceProps) {
   // Arm Web Audio on the initiating tap, before waiting for the recognizer
   // or network. The local microphone path resumes this same context itself.
   function armPlayback() {
-    if (!usePC || !window.AudioContext) return
+    // A device voice can fail after the tap has expired. Unlock its PC
+    // fallback here too, without playing anything over the microphone.
+    if (!pcSpeech || !window.AudioContext) return
     try {
       if (!audio.current || audio.current.state === 'closed') audio.current = new AudioContext()
       void audio.current.resume().catch(() => {})
@@ -207,6 +227,7 @@ export function VoicePanel(props: VoiceProps) {
     release: () => {},
     next: 0,
     playing: false,
+    preparingVoice: undefined as string | undefined,
     spoken: false,
     cut: false,
     replay: false,
@@ -250,6 +271,7 @@ export function VoicePanel(props: VoiceProps) {
     clearTimeout(state.next)
     player.current?.stop()
     state.playing = false
+    state.preparingVoice = undefined
     state.replay = false
     setPreparing(false)
     setTesting(false)
@@ -312,6 +334,7 @@ export function VoicePanel(props: VoiceProps) {
       if (!valid()) return
       finished = true
       state.playing = false
+      state.preparingVoice = undefined
       state.reading = undefined
       clearTimeout(state.next)
       setPreparing(false)
@@ -327,6 +350,7 @@ export function VoicePanel(props: VoiceProps) {
     }
     function pc(voice = neuralID) {
       switched = true
+      let started = false
       setTested(true)
       if (state.reading) {
         state.reading = undefined
@@ -336,16 +360,21 @@ export function VoicePanel(props: VoiceProps) {
       setPreparing(true)
       state.next = window.setTimeout(
         () => fail('No audio started. Try Test speaker or another voice.'),
-        voice ? 32000 : 16000,
+        voice ? 66000 : 21000,
       )
       void speaker()
         .play(
           phrase,
           () => {
             if (!valid()) return
+            started = true
             setPreparing(false)
             clearTimeout(state.next)
             state.next = window.setTimeout(() => fail('Audio stopped. Tap Replay reply to try again.'), 65000)
+            if (voice && latest.current.phase === 'speaking') {
+              state.preparingVoice = voice
+              latest.current.pump()
+            }
           },
           voice,
           audio.current,
@@ -353,11 +382,13 @@ export function VoicePanel(props: VoiceProps) {
         )
         .then(finish, (e: unknown) =>
           fail(
-            e instanceof DOMException && e.name === 'NotAllowedError'
-              ? 'Audio was blocked. Tap Test speaker, then Replay reply.'
-              : deviceSpeech
-                ? 'PC audio couldn’t play. Try Test speaker or select a device voice.'
-                : 'PC audio couldn’t play. Try the private link in Safari, Edge or Chrome.',
+            started && latest.current.phase === 'speaking'
+              ? 'Audio was interrupted. Tap Replay reply to hear it again.'
+              : e instanceof DOMException && e.name === 'NotAllowedError'
+                ? 'Audio was blocked. Tap Test speaker, then Replay reply.'
+                : deviceSpeech
+                  ? 'PC audio couldn’t play. Try Test speaker or select a device voice.'
+                  : 'PC audio couldn’t play. Try the private link in Safari, Edge or Chrome.',
           ),
         )
     }
@@ -382,16 +413,21 @@ export function VoicePanel(props: VoiceProps) {
       if (voice) reading.voice = voice
       reading.lang = voice?.lang || lang
       state.reading = reading
+      let began = false
       reading.onstart = () => {
         if (!valid() || switched) return
+        began = true
         clearTimeout(state.next)
         state.next = window.setTimeout(
           () => fail('Device speech timed out. Choose a different voice.'),
           60000,
         )
       }
-      reading.onend = () => {
-        if (!switched) finish()
+      reading.onend = (event) => {
+        if (switched) return
+        // Some devices acknowledge speech without ever playing a frame.
+        if (!began && event?.elapsedTime === 0) fallback()
+        else finish()
       }
       reading.onerror = fallback
       state.next = window.setTimeout(fallback, 4500)
@@ -407,6 +443,7 @@ export function VoicePanel(props: VoiceProps) {
     if (testing || loadingSample) return
     setTesting(true)
     const sample = neuralID && preview?.id === neuralID ? preview.clip : undefined
+    if (sample) warmVoice()
     if (switchPlayer) {
       speaker().alternate = !alternate
       setAlternate(!alternate)
@@ -447,7 +484,14 @@ export function VoicePanel(props: VoiceProps) {
   }
   function pump() {
     const answer = message
-    if (!answer || state.playing || document.hidden) return
+    if (!answer || document.hidden) return
+    if (state.playing) {
+      if (state.preparingVoice && !answer.error && !state.cut) {
+        const next = nextPhrase(answer.answer, offset.current, !!answer.end)
+        if (next) speaker().prepare(next.text, state.preparingVoice)
+      }
+      return
+    }
     if (state.cut) {
       if (answer.end) continueCall()
       return
@@ -456,16 +500,12 @@ export function VoicePanel(props: VoiceProps) {
       pause(answer.error)
       return
     }
-    while (offset.current < answer.answer.length) {
-      const remaining = answer.answer.slice(offset.current)
-      const count = speechChunk(remaining, !!answer.end)
-      if (!count) break
-      offset.current += count
-      const phrase = spokenText(remaining.slice(0, count))
-      if (!phrase) continue
+    const phrase = nextPhrase(answer.answer, offset.current, !!answer.end)
+    if (phrase) {
+      offset.current = phrase.offset
       state.spoken = true
       transition('speaking')
-      play(phrase, () => {
+      play(phrase.text, () => {
         transition('waiting')
         latest.current.pump()
       })
@@ -526,7 +566,8 @@ export function VoicePanel(props: VoiceProps) {
       pause(current.current.blocked)
       return
     }
-    shutdown(local || (live && usePC))
+    shutdown(local || (live && pcSpeech))
+    if (!resume) warmVoice(local)
     if (live && !local) armPlayback()
     manualInput(false)
     const token = state.id
@@ -546,7 +587,8 @@ export function VoicePanel(props: VoiceProps) {
         warn(message)
       }
       try {
-        const ctx = audio.current ?? (audio.current = new AudioContext())
+        if (!audio.current || audio.current.state === 'closed') audio.current = new AudioContext()
+        const ctx = audio.current
         const recording = captureSpeech(ctx, {
           listening() {
             if (currentSession()) transition('listening')
@@ -743,17 +785,19 @@ export function VoicePanel(props: VoiceProps) {
         <div className="voiceState" role="status">
           {checkingPC
             ? 'Checking PC transcription…'
-            : testing
-              ? preparing
-                ? sampleName
-                  ? 'Starting ' + sampleName + '…'
-                  : 'Preparing audio…'
-                : sampleName
-                  ? 'Playing ' + sampleName
-                  : 'Testing speaker…'
-              : preparing
-                ? 'Preparing audio…'
-                : status}
+            : preparing && loadingVoice
+              ? 'Waiting for ' + (sampleName || 'PC voice') + '…'
+              : testing
+                ? preparing
+                  ? sampleName
+                    ? 'Starting ' + sampleName + '…'
+                    : 'Preparing audio…'
+                  : sampleName
+                    ? 'Playing ' + sampleName
+                    : 'Testing speaker…'
+                : preparing
+                  ? 'Preparing audio…'
+                  : status}
         </div>
         <div className="voiceModel">
           {props.model} {props.project ? ' · ' + props.project : ''}
@@ -871,7 +915,7 @@ export function VoicePanel(props: VoiceProps) {
               <small>
                 Whisper on your PC · 40 seconds per turn. Audio isn’t saved.{' '}
                 {live
-                  ? 'Pause to send. Chat uses your Fortytwo budget and context. Tool requests open in chat. Replies play before the mic reopens.'
+                  ? 'Pause to send. Your selected model uses chat context and may incur charges. Tool requests open in chat. Replies play before the mic reopens.'
                   : 'Review the transcript before adding it to chat.'}
                 {live && props.project && ' Eligible project source is included.'}
               </small>
@@ -881,9 +925,10 @@ export function VoicePanel(props: VoiceProps) {
               </small>
             ) : (
               <small>
-                Pause to send. Chat uses your Fortytwo budget and context
-                {props.project ? ', including eligible project source' : ''}. Tool requests open in chat. Your
-                browser may process speech online. Replies play before the mic reopens.
+                Pause to send. Your selected model uses chat context
+                {props.project ? ', including eligible project source' : ''} and may incur charges. Tool
+                requests open in chat. Your browser may process speech online. Replies play before the mic
+                reopens.
               </small>
             )}
             {live && props.blocked && <small className="amber">{props.blocked}</small>}

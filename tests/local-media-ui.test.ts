@@ -35,6 +35,8 @@ function fakeLibrary() {
       if (path === 'history') return json([...queue.values()].reverse())
       const [op, id] = path.split('/')
       const job = queue.get(id)
+      if (op === 'inspect' && job?.status === 'complete')
+        return json({ unavailable: 'This fixture has no media decoder.' })
       if (op === 'jobs' && job) {
         if (job.status === 'queued' || job.status === 'running') {
           job.status = 'running'

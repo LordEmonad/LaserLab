@@ -31,6 +31,66 @@
   border-left: 2px solid #edba70;
   padding-left: 8px;
 }
+.memoryDraft {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: 8px 10px;
+  border-radius: 12px;
+  padding: 12px;
+  background: linear-gradient(135deg, #183a67, #102842);
+  border: 1px solid #38618f;
+}
+.memoryDraft > svg {
+  color: #8dcbff;
+  align-self: start;
+}
+.memoryDraft strong,
+.memorySharing strong {
+  display: block;
+  font-size: 13px;
+  line-height: 1.45;
+  color: #d6edff;
+  overflow-wrap: anywhere;
+}
+.memoryDraft small,
+.memorySharing small {
+  display: block;
+  margin-top: 3px;
+}
+.fileInspector .memoryDraft button {
+  justify-self: start;
+  grid-column: 2;
+  color: #c6e7ff;
+  background: #1d4f84;
+  border-color: #4475a9;
+}
+.memorySharing {
+  border-top: 1px solid #29405d;
+  padding-top: 10px;
+}
+.projectNotes small.memorySaved {
+  color: #8de0c1;
+}
+.projectNotes .memoryClear {
+  display: flex;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.memoryClear small {
+  width: 100%;
+}
+.chatSheet .projectNotes .memoryClear button {
+  font-size: 12px;
+}
+.chatSheet .memoryEditor textarea {
+  line-height: 1.5;
+  font-family: inherit;
+}
+.memoryNote label > span > small {
+  display: block;
+}
 .memoryNote {
   border: 1px solid #293748;
   border-radius: 10px;
@@ -129,6 +189,17 @@
   color: white;
 }
 @media (max-width: 700px) {
+  .fileInspector .memoryDraft button {
+    grid-column: 1/-1;
+    width: 100%;
+  }
+  .app .studio .projectNotes button,
+  .app .studio .projectNotes .memorySave select {
+    min-height: 44px;
+  }
+  .app .studio .projectNotes .memoryEditor textarea {
+    font-size: 16px;
+  }
   .app .studio .attached .memoryBadge button {
     min-height: 36px;
     min-width: 34px;

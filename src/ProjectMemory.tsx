@@ -1,7 +1,8 @@
 import { useEffect, useState, useSyncExternalStore } from 'react'
 import { Pin, PinOff, RotateCcw, X } from 'lucide-react'
 import type { Note } from '../work'
-import { api } from './context'
+import { api, useLab } from './context'
+import { chatProvider } from '../chatRouting'
 import './projectMemory.css'
 
 const changed = 'laserlab-project-notes'
@@ -59,8 +60,18 @@ export function useProjectMemory(
   pick: (items: Note[]) => void,
   enabled: boolean,
   inspecting: boolean,
+  model: string,
 ) {
-  const key = workspace && project ? 'laserlab.pins.' + workspace + '.' + project : ''
+  const { state } = useLab()
+  const provider = chatProvider(model)
+  const selectedModel = (state.chatCatalog ?? state.catalog).find((m) => m.id === model)
+  const destination = selectedModel
+    ? selectedModel.name + (selectedModel.name.includes(provider) ? '' : ' · ' + provider)
+    : ''
+  const prefix = workspace && project ? 'laserlab.pins.' + workspace + '.' + project : ''
+  // Older browser pins were explicitly labeled Fortytwo. Preserve them only
+  // on the original default, never on a different provider or model.
+  const key = prefix && destination ? prefix + (model === 'fortytwo/laser-blue' ? '' : '.model.' + model) : ''
   const pauseKey = key && key + '.skip.' + (chat || 'new')
   const pinsRaw = useSyncExternalStore(subscribe, () => read(key))
   const pauseRaw = useSyncExternalStore(subscribe, () => read(pauseKey, true))
@@ -73,7 +84,9 @@ export function useProjectMemory(
   const reload = () => revision((v) => v + 1)
   const scope = registry?.project === project && registry.key === key ? registry : undefined
   const saved = scope?.saved ?? []
-  const selected = manual.filter((item) => item.project === project)
+  const selected = manual.filter(
+    (item) => !!key && item.project === project && 'approvedFor' in item && item.approvedFor === key,
+  )
   const pinned = saved.filter((item) => pins.includes(item.id))
   const included = pinned.filter((item) => enabled && !paused.includes(item.id))
   const wanted = !!project && (inspecting || !!pins.length)
@@ -88,7 +101,7 @@ export function useProjectMemory(
         setRegistry({ project, key, saved })
         // Prune deleted IDs only if no other tab changed the selection meanwhile.
         const current = ids(pinsRaw)
-        const valid = current.filter((id) => saved.some((n) => n.id === id))
+        const valid = current.filter((id) => saved.some((n) => n.id === id && !n.protected))
         if (valid.length !== current.length && read(key) === pinsRaw) write(key, valid)
       })
       .catch((e) => {
@@ -97,10 +110,16 @@ export function useProjectMemory(
     return () => request.abort()
   }, [project, key, pinsRaw, wanted, inspecting, version])
 
+  // A selection from a previous model cannot become consent in a new one,
+  // including during the render before this effect runs.
+  useEffect(() => {
+    if (selected.length !== manual.length) pick(selected)
+  }, [manual, project, key, pick])
+
   // A note deleted by a second browser must also leave the manual selection.
   useEffect(() => {
     if (!scope || scope.error || !inspecting) return
-    const next = manual.filter((n) => n.project === project && scope.saved.some((s) => s.id === n.id))
+    const next = selected.filter((n) => scope.saved.some((s) => s.id === n.id && !s.protected))
     if (next.length !== manual.length) pick(next)
   }, [manual, project, scope, inspecting, pick])
 
@@ -117,7 +136,13 @@ export function useProjectMemory(
   }
 
   function pin(note: Note, on: boolean) {
-    if (note.project !== project || !saved.some((n) => n.id === note.id)) return
+    if (
+      !key ||
+      note.protected ||
+      note.project !== project ||
+      !saved.some((n) => n.id === note.id && !n.protected)
+    )
+      return
     const live = ids(read(key))
     const rest = live.filter((id) => id !== note.id)
     if (!write(key, on ? [...rest, note.id] : rest)) {
@@ -133,17 +158,20 @@ export function useProjectMemory(
   }
 
   function toggle(note: Note, on: boolean) {
-    if (note.project !== project) return
+    if (!key || note.protected || note.project !== project) return
     const rest = selected.filter((n) => n.id !== note.id)
     if (pins.includes(note.id)) {
       if (!pause(on ? paused.filter((id) => id !== note.id) : [...new Set([...paused, note.id])])) return
       pick(rest)
-    } else pick(on ? [...rest, note] : rest)
+    } else {
+      const approved = { ...note, approvedFor: key }
+      pick(on ? [...rest, approved] : rest)
+    }
   }
 
   function noteIds() {
     const manualIds = selected.map((n) => n.id)
-    if (!enabled) return manualIds
+    if (!enabled || !key) return []
     if (pinsRaw !== read(key) || pauseRaw !== read(pauseKey, true))
       throw Error('Your note selection changed. Review project notes before sending.')
     if (
@@ -155,7 +183,8 @@ export function useProjectMemory(
   }
 
   return {
-    enabled,
+    enabled: enabled && !!key,
+    destination,
     saved,
     pinned,
     included,
@@ -165,6 +194,14 @@ export function useProjectMemory(
     pin,
     toggle,
     reload,
+    forget: (removed: string[]) => {
+      const keep = (id: string) => !removed.includes(id)
+      pick(selected.filter((n) => keep(n.id)))
+      const live = ids(read(key))
+      if (live.some((id) => removed.includes(id))) write(key, live.filter(keep))
+      const skips = ids(read(pauseKey, true))
+      if (skips.some((id) => removed.includes(id))) write(pauseKey, skips.filter(keep), true)
+    },
     pauseAll: () => {
       if (pause(pins)) pick(selected.filter((n) => !pins.includes(n.id)))
     },

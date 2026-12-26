@@ -14,13 +14,17 @@ If a preview is silent, check the device’s audio route and tap **No sound? Try
 
 LaserLab uses the Windows host CPU to turn short phrases into 24 kHz mono WAV audio. The on-device model is [Kokoro-82M](https://huggingface.co/hexgrad/Kokoro-82M) with Apache 2.0 weights. The [Kokoro ONNX runner](https://github.com/thewh1teagle/kokoro-onnx) uses the MIT license. Voice presets and model weights come from the [v1.0 assets](https://github.com/thewh1teagle/kokoro-onnx/releases/tag/model-files-v1.0). Third-party packages and their dependencies keep their original licenses.
 
-The first synthesized phrase starts a private worker. It stays warm between phrases and closes after two idle minutes. One phrase can wait behind the active one. Cancelling active synthesis discards the phrase and resets the worker. The PC sends audio back through the authenticated workspace. The worker uses no cloud synthesis, GPU or model credits. Live chat turns can still incur Fortytwo charges.
+Starting Live asks the PC to load the selected local speech engines while you speak. This warm-up request contains no text or recording. Testing a bundled preview also prepares the selected neural voice. On a busy PC the first phrase can take longer. The worker gets separate time limits for loading and speaking.
+
+While a neural reply plays, LaserLab can prepare one more complete phrase on the PC. Interrupting playback cancels that pending phrase. The private workers close after two idle minutes. Audio returns through the authenticated workspace. Local speech processing uses no GPU or model credits. Live chat turns can still incur charges with your selected provider.
 
 ## Choose a microphone
 
 Speech input is independent of the selected voice. **Dictate** lets you edit words before adding them to your message. **Live** sends ordinary questions after a pause and can include eligible source from a connected project. Tool requests can open a review in chat. Check the transcript before approving anything. **Replay reply** plays the latest eligible live reply with the microphone off.
 
 **Browser speech** may process audio online. For local English recognition, select **Microphone · Whisper on PC** when available. The browser sends up to 40 seconds of audio per turn to the host. LaserLab processes it in memory. Sent text can remain in chat history. On a phone use the [private HTTPS workspace](Phone.md#voice-and-playback), grant microphone access there and keep the tab in front.
+
+If the phone briefly loses microphone access while switching from playback, LaserLab can retry once before any audio arrives. A permission refusal, pause or backgrounded tab stops capture. If speech playback pauses unexpectedly, Web Audio tries to resume once in the foreground. Use **Replay reply** to hear a completed turn without sending it again.
 
 ### Optional Whisper setup on Windows
 

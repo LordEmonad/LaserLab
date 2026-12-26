@@ -28,7 +28,8 @@ import {
 } from 'lucide-react'
 import Markdown from 'react-markdown'
 import gfm from 'remark-gfm'
-import type { ChatTurn, Conversation, CodePatch } from '../chat'
+import { PlayResults } from './Playtest'
+import { claimsSaved, runSummary, type ChatTurn, type Conversation, type CodePatch } from '../chat'
 import { api, useLab } from './context'
 
 export function download(name: string, content: string) {
@@ -80,11 +81,33 @@ export function estimatedCharge(usage: ChatTurn['usage']) {
   return '$' + usage.cost.toFixed(6) + (usage.hold ? ' est. so far' : ' est.')
 }
 
-function Steering({ t }: { t: ChatTurn }) {
+function Steering({ t, id }: { t: ChatTurn; id: string }) {
+  const { state, error } = useLab()
+  const [removing, setRemoving] = useState('')
+  async function withdraw(instruction: string) {
+    setRemoving(instruction)
+    try {
+      await api('chat/' + id + '/withdraw', { turn: t.id, instruction })
+    } catch (e) {
+      error((e as Error).message)
+    } finally {
+      setRemoving('')
+    }
+  }
   return (
     <div className="steeringHistory" role="log" aria-label="Steering instructions">
       {t.steering?.map((s) => {
-        const status = s.picked ? 'Picked up' : t.end ? 'Undelivered' : 'Queued'
+        const status = s.uncertain
+          ? 'Delivery unconfirmed'
+          : s.live && s.picked
+            ? 'Picked up live'
+            : s.picked
+              ? 'Picked up'
+              : t.end
+                ? 'Undelivered'
+                : s.sending
+                  ? 'Sending'
+                  : 'Queued'
         return (
           <div className="steerUpdate" key={s.id}>
             <CornerDownRight />
@@ -93,14 +116,26 @@ function Steering({ t }: { t: ChatTurn }) {
               <small className={s.picked ? 'green' : t.end ? 'amber' : ''}>
                 {s.picked ? <Check /> : t.end ? <CircleAlert /> : <Clock3 />}
                 <span>{status}</span>
-                {s.picked
-                  ? s.call
-                    ? ' · Request ' + s.call
-                    : ''
-                  : t.end
-                    ? ' · Reply ended before delivery'
-                    : ' · Next request'}
+                {s.uncertain
+                  ? ' · Check the result before sending again'
+                  : s.picked || (s.sending && !t.end)
+                    ? s.call
+                      ? ' · Request ' + s.call
+                      : ''
+                    : t.end
+                      ? ' · Reply ended before delivery'
+                      : ' · After this response'}
               </small>
+              {!s.picked && !s.sending && !s.uncertain && !t.end && state.withdrawSteering && (
+                <button
+                  type="button"
+                  className="withdrawSteer"
+                  disabled={!!removing}
+                  onClick={() => void withdraw(s.id)}
+                >
+                  {removing === s.id ? 'Withdrawing…' : 'Withdraw'}
+                </button>
+              )}
             </div>
             <CopyButton label="Copy steering instruction" get={() => s.text} />
           </div>
@@ -240,6 +275,8 @@ export function Review({
   root,
   disabled,
   onPreview,
+  previewDuringReply,
+  tested,
   request,
 }: {
   patch: CodePatch
@@ -247,6 +284,8 @@ export function Review({
   root?: string
   disabled: boolean
   onPreview?: () => void
+  previewDuringReply?: boolean
+  tested?: boolean
   request?: 'apply' | 'undo' | 'diff'
 }) {
   const [open, set] = useState(request === 'apply' || request === 'undo')
@@ -376,11 +415,15 @@ export function Review({
       <DraftChecks patch={patch} />
       {!undone && !patch.blocked && (
         <small className="finishNext">
-          {copyOnly
-            ? 'Check that the copy loads and its assets work.'
-            : play
-              ? 'Play the draft before approving. In-memory checks can’t verify the browser experience.'
-              : 'Verify the behavior in the full project. Local checks run in memory.'}
+          {previewDuringReply && play
+            ? 'You can play this draft while the reply finishes. Applying changes unlocks afterward.'
+            : copyOnly
+              ? 'Check that the copy loads and its assets work.'
+              : play
+                ? tested
+                  ? 'Desktop and phone runs are recorded above. Review the draft before applying.'
+                  : 'Play the draft before approving. In-memory checks can’t verify the browser experience.'
+                : 'Verify the behavior in the full project. Local checks run in memory.'}
         </small>
       )}
       {patch.notes.map((n) => (
@@ -397,7 +440,11 @@ export function Review({
             {!open ? (
               <>
                 {play && (
-                  <button className="playDraft" disabled={disabled || !root} onClick={play}>
+                  <button
+                    className="playDraft"
+                    disabled={(disabled && !previewDuringReply) || !root}
+                    onClick={play}
+                  >
                     <Play />
                     Play draft
                   </button>
@@ -484,62 +531,155 @@ function Timeline({ t }: { t: ChatTurn }) {
     return () => clearInterval(timer)
   }, [t.end])
   const events = t.activity ?? []
-  const span = (at: number) => (Math.max(0, at - t.start) / 1000).toFixed(1) + 's'
+  const span = (at: number) => {
+    const elapsed = Math.max(0, at - t.start) / 1000
+    return elapsed < 60
+      ? elapsed.toFixed(1) + 's'
+      : Math.floor(elapsed / 60) + 'm ' + Math.floor(elapsed % 60) + 's'
+  }
   const latest = events.at(-1)
   const status = t.patch && t.patch.state !== 'pending' ? outcomeLabel(t.patch) : t.status
   const provider = chatProvider(t.model)
+  // Keepalives can arrive for minutes before the first model update. Measure
+  // silence from this request, even after a tool call earlier in the turn.
+  const streaming =
+    !t.end &&
+    !t.imgn &&
+    [
+      'Waiting for output',
+      'Model processing',
+      'Preparing response',
+      'Receiving tool call',
+      'Writing reply',
+    ].includes(t.status)
+  const since = streaming
+    ? (t.lastOutput ??
+      (t.status === 'Waiting for output'
+        ? events.findLast((row) => row.label === 'Stream connected')?.at
+        : undefined))
+    : undefined
+  const seconds = since === undefined ? 0 : Math.max(0, Math.floor((now - since) / 1000))
+  const quiet = seconds >= 45
+  const lastUpdate = Math.max(
+    latest?.at ?? t.start,
+    streaming ? (t.lastOutput ?? (t.status === 'Waiting for output' ? 0 : (t.lastPacket ?? 0))) : 0,
+  )
+  const recentPacket = !!t.lastPacket && now - t.lastPacket < 30000
+  const duration = (seconds >= 60 ? Math.floor(seconds / 60) + 'm ' : '') + (seconds % 60) + 's'
+  const progress = runSummary(t)
+  const age = t.lastOutput ? Math.max(0, Math.floor((now - t.lastOutput) / 1000)) : undefined
+  const live = !t.end && !t.imgn && !t.team
   return (
-    <details className="trace">
-      <summary>
-        <span className={t.end ? '' : 'liveDot'} />
-        <b>{t.end ? (t.status === 'Complete' ? 'Activity' : 'Activity · ' + status) : t.status}</b>
-        <span>
-          {events.length} events · {span(t.end ?? now)}
-        </span>
-        <ChevronDown />
-      </summary>
-      <div
-        className="traceBody"
-        ref={scroll}
-        onScroll={(e) => {
-          const el = e.currentTarget
-          follow.current = el.scrollHeight - el.clientHeight - el.scrollTop < 36
-        }}
-      >
-        <div className="traceIntro">
-          {t.imgn
-            ? 'Local activity and imgnAI status updates.'
-            : 'Local activity and ' + provider + ' updates. Private model reasoning is unavailable.'}
-        </div>
-        {events.map((row, i) => (
-          <div key={i} className={'traceRow' + (row.problem ? ' problem' : '')}>
-            <time title={new Date(row.at).toLocaleString()}>{span(row.at)}</time>
-            <div>
-              <b>{row.label}</b>
-              {row.detail && <small>{row.detail}</small>}
-            </div>
+    <>
+      {live && (
+        <section aria-label="Live progress" className={'liveRun' + (quiet ? ' stillRun' : '')}>
+          <div className="liveRunTitle">
+            <span className="liveDot" />
+            <b>{quiet ? 'Waiting for output' : progress.stage}</b>
+            <time>{span(now)}</time>
           </div>
-        ))}
-        {!t.end && latest && now - latest.at > 3000 && (
-          <small>
+          <div className="liveRunFacts">
+            <span>Request {Math.max(1, t.usage.calls)}</span>
+            {t.liveSteer && <span>Live steering available</span>}
+            {progress.metric && <span>{progress.metric}</span>}
+            {age !== undefined && streaming && (
+              <span>{age < 2 ? 'Updated just now' : 'Last update ' + age + 's ago'}</span>
+            )}
+          </div>
+          {quiet ? (
+            <p>
+              {recentPacket
+                ? 'Connected, but the model has paused sending output.'
+                : 'No recent connection activity. You can wait or stop this run.'}
+            </p>
+          ) : (
+            progress.detail && <p>{progress.detail}</p>
+          )}
+          {!!progress.queued && (
+            <p className="runQueue">
+              {progress.queued} {progress.queued === 1 ? 'change' : 'changes'} queued for the next request.
+              The current response will finish first.
+            </p>
+          )}
+        </section>
+      )}
+      <details className={quiet ? 'trace traceQuiet' : 'trace'}>
+        <summary>
+          <span className={t.end || quiet ? '' : 'liveDot'} />
+          <b>
+            {live && !quiet
+              ? 'Activity'
+              : quiet
+                ? 'No new output for ' + duration
+                : t.end
+                  ? t.status === 'Complete'
+                    ? 'Activity'
+                    : 'Activity · ' + status
+                  : t.status}
+          </b>
+          <span>
+            {quiet
+              ? recentPacket
+                ? 'Packets only'
+                : 'Stream quiet'
+              : events.length + ' events' + (live ? '' : ' · ' + span(t.end ?? now))}
+          </span>
+          <ChevronDown />
+        </summary>
+        <div
+          className="traceBody"
+          ref={scroll}
+          onScroll={(e) => {
+            const el = e.currentTarget
+            follow.current = el.scrollHeight - el.clientHeight - el.scrollTop < 36
+          }}
+        >
+          <div className="traceIntro">
             {t.imgn
-              ? 'Waiting for imgnAI to report the next update…'
-              : t.status === 'Waiting for output'
-                ? provider +
-                  ' has not returned text or a tool call yet. ' +
-                  (t.lastPacket
-                    ? 'Last stream packet ' + Math.max(0, Math.floor((now - t.lastPacket) / 1000)) + 's ago.'
-                    : '')
-                : t.status === 'Connecting'
-                  ? 'Contacting ' + provider + '…'
-                  : t.status.includes('Checking')
-                    ? 'Running local checks…'
-                    : 'Waiting for another update…'}
-          </small>
-        )}
-        {t.end && t.status === 'Interrupted' && <small>Interrupted · Check usage before retrying.</small>}
-      </div>
-    </details>
+              ? 'Local activity and imgnAI status updates.'
+              : 'Local activity and ' + provider + ' updates. Private model reasoning is unavailable.'}
+          </div>
+          {events.map((row, i) => (
+            <div key={i} className={'traceRow' + (row.problem ? ' problem' : '')}>
+              <time title={new Date(row.at).toLocaleString()}>{span(row.at)}</time>
+              <div>
+                <b>{row.label}</b>
+                {row.detail && <small>{row.detail}</small>}
+              </div>
+            </div>
+          ))}
+          {quiet && (
+            <div className="traceWait">
+              {recentPacket
+                ? 'Connection data is arriving from ' + provider + ', but there are no new model updates.'
+                : 'No recent data from ' + provider + '. The connection may have stalled.'}
+              {' You can keep waiting or stop the reply.'}
+              {t.usage.hold > 0 && ' If you stop, check provider usage before retrying.'}
+            </div>
+          )}
+          {!quiet && !t.end && latest && now - lastUpdate > 3000 && (
+            <small>
+              {t.imgn
+                ? 'Waiting for imgnAI to report the next update…'
+                : t.status === 'Waiting for output'
+                  ? provider +
+                    ' has not returned text or a tool call yet. ' +
+                    (t.lastPacket
+                      ? 'Last stream packet ' +
+                        Math.max(0, Math.floor((now - t.lastPacket) / 1000)) +
+                        's ago.'
+                      : '')
+                  : t.status === 'Connecting'
+                    ? 'Contacting ' + provider + '…'
+                    : t.status.includes('Checking')
+                      ? 'Running local checks…'
+                      : 'Waiting for another update…'}
+            </small>
+          )}
+          {t.end && t.status === 'Interrupted' && <small>Interrupted · Check usage before retrying.</small>}
+        </div>
+      </details>
+    </>
   )
 }
 export function Turn({
@@ -555,7 +695,7 @@ export function Turn({
   t: ChatTurn
   id: string
   onChange: (chat: Conversation) => void
-  onReuse: (t: ChatTurn) => void
+  onReuse: (t: ChatTurn, light?: boolean) => void
   onPreview?: (turn: string) => void
   onAnimate?: (url: string, video: boolean) => void
   onRoutine?: (t: ChatTurn) => void
@@ -566,6 +706,17 @@ export function Turn({
   const project = state.projects.find((p) => p.id === t.project)
   const audit = state.history.find((h) => h.id === t.audit)
   const u = t.usage
+  const restored = !!t.patch && t.activity?.some((e) => e.label === 'Draft recovered')
+  async function recoverDraft() {
+    setSaving(true)
+    try {
+      onChange(await api<Conversation>('chat/' + id + '/recover-draft', { turn: t.id }))
+    } catch (e) {
+      error((e as Error).message)
+    } finally {
+      setSaving(false)
+    }
+  }
   async function review() {
     setSaving(true)
     try {
@@ -644,6 +795,7 @@ export function Turn({
                 t.model}
             </strong>
             {state.catalog.some((c) => c.id === t.model) && <span>{t.effort}</span>}
+            {t.reportedModel && <span>{t.reportedModel}</span>}
             {!t.end && !t.activity && (
               <span className="pulseLabel">
                 <LoaderCircle />
@@ -674,7 +826,23 @@ export function Turn({
         )}
         {!t.imgn &&
           t.answer &&
-          (t.mediaPlan ? (
+          (restored ? (
+            <>
+              <p>Recovered the original draft and rechecked it against this folder.</p>
+              <details className="preparedBrief">
+                <summary>Original reply before recovery</summary>
+                <Answer text={t.answer} />
+              </details>
+            </>
+          ) : t.patch?.state === 'pending' && claimsSaved(t.answer) ? (
+            <>
+              <p>This draft is still pending. No project files have been written.</p>
+              <details className="preparedBrief">
+                <summary>Read the model’s original reply</summary>
+                <Answer text={t.answer} />
+              </details>
+            </>
+          ) : t.mediaPlan ? (
             <details className="preparedBrief">
               <summary>
                 {t.mediaPlan.kind === 'music'
@@ -699,21 +867,37 @@ export function Turn({
             ))}
           </div>
         )}
-        {!!t.steering?.length && <Steering t={t} />}
-        {!!t.priorDrafts?.length && (
+        {!!t.playtests?.length && <PlayResults chat={id} turn={t.id} reports={t.playtests} />}
+        {!!t.steering?.length && <Steering t={t} id={id} />}
+        {t.recoverableDraft && !t.patch && (
+          <section className="lcRecover" aria-label="Recover draft">
+            <div>
+              <strong>Ready to recover</strong>
+              <span>A status question set this draft aside. Recheck it without writing files.</span>
+            </div>
+            <button disabled={busy || saving} onClick={recoverDraft}>
+              {saving ? 'Checking…' : 'Recover draft'}
+            </button>
+          </section>
+        )}
+        {!restored && !!t.priorDrafts?.length && (
           <div className="priorDrafts">
             {t.priorDrafts.map((d, i) => (
               <EarlierDraft key={i} previous={d} index={i} current={t.patch} />
             ))}
           </div>
         )}
-        {t.end &&
+        {(!!t.end || t.previewDuringReply) &&
           !t.imgn &&
           (t.patch ? (
             <Review
               patch={t.patch}
               root={project?.target}
-              disabled={busy || saving}
+              disabled={busy || saving || !t.end}
+              tested={t.playtests?.some(
+                (r) => r.draft && !r.superseded && !r.problem && r.views.length === 2,
+              )}
+              previewDuringReply={!t.end && t.previewDuringReply}
               apply={review}
               onPreview={onPreview && (() => onPreview(t.id))}
             />
@@ -733,6 +917,20 @@ export function Turn({
               <MessageSquareDiff />
               {t.error ? 'Try again' : 'Reuse'}
             </button>
+            {t.error?.startsWith('Output limit reached') &&
+              t.model.startsWith('fortytwo/') &&
+              ['medium', 'high', 'xhigh', 'max'].includes(t.effort) &&
+              !t.patch &&
+              !state.localOnly && (
+                <button
+                  className="quiet"
+                  disabled={busy}
+                  onClick={() => onReuse(t, true)}
+                  title="Return the prompt to the editor at Light reasoning. Review before sending."
+                >
+                  <RotateCcw /> Edit retry on Light
+                </button>
+              )}
             {onRoutine && t.answer.trim() && !t.error && !t.imgn && (
               <button
                 className="quiet"

@@ -56,7 +56,8 @@ export function startRender(
   const still =
     p.kind === 'image' && !p.batch && suggestPriorStill(t.prompt)
       ? history(chat).findLast(
-          (j) => j.kind === 'image' && j.status === 'complete' && !!j.result && j.created < t.start,
+          (j) =>
+            !j.provider && j.kind === 'image' && j.status === 'complete' && !!j.result && j.created < t.start,
         )
       : undefined
   if (
@@ -112,6 +113,19 @@ export async function executeTask(
     return
   }
   const patch = t.patch
+  if (t.playMode && patch?.previewable) {
+    const last = t.playtests?.at(-1)
+    if (
+      !last?.draft ||
+      last.superseded ||
+      last.problem ||
+      last.views.length !== 2 ||
+      last.views.some((v) => v.findings.length)
+    )
+      return review(
+        'Browser verification needs attention. Check the screenshots and findings before applying.',
+      )
+  }
   if (!patch || !root || !snapshot || !t.project) return review('No patch to apply.')
   if (
     patch.copy ||

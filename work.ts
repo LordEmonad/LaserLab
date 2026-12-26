@@ -1,7 +1,22 @@
 import type { LocalKind, LocalResult } from './localMedia'
 
-export const noteKinds = ['Instruction', 'Decision', 'Test command', 'Question'] as const
-export type Note = { id: string; project: string; kind: (typeof noteKinds)[number]; text: string }
+export const noteKinds = [
+  'Instruction',
+  'Decision',
+  'Test command',
+  'Question',
+  'Handoff',
+  'Preference',
+  'Bug',
+  'Follow-up',
+] as const
+export type Note = {
+  id: string
+  project: string
+  kind: (typeof noteKinds)[number]
+  text: string
+  protected?: true
+}
 export type Task = {
   id: string
   project: string
@@ -76,6 +91,7 @@ export type Job = {
   parent?: string
   log: string
   command?: Command
+  checkSummary?: { scope: string; findings: number; failed: number; incomplete: boolean }
   scenario?: Scenario
   result?: Replay
   exit?: number | null
@@ -88,7 +104,7 @@ export type Routine = {
   mode: 'verify' | 'prompt' | 'replay' | 'local-media'
   failureReview?: true
   mediaKind?: LocalKind
-  seconds?: 5|10
+  seconds?: 5 | 10
   allowGpu?: true
   project?: string
   target?: string

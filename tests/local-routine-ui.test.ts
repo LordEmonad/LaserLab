@@ -148,6 +148,9 @@ test(
     app.get('/api/local-media/jobs/' + media.id, (_req, res) => {
       res.json(sample)
     })
+    app.get('/api/local-media/inspect/' + media.id, (_req, res) => {
+      res.json({ unavailable: 'This fixture has no media decoder.' })
+    })
     app.get(url, (_req, res) => res.sendFile('optics.png', { root: resolve('public') }))
     app.use(['/api/work', '/api/local-media', '/api/chat/send', '/api/imgn/generate'], (req, res) => {
       errors.push('Unexpected operation ' + req.originalUrl)

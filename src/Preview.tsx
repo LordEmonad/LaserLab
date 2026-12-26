@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 import {
   ArrowLeft,
   CircleAlert,
@@ -22,6 +23,7 @@ export type PreviewData = { id: string; original: string; draft?: string }
 type Annotate = (text: string, file?: File) => void | Promise<void>
 type Point = { x: number; y: number; width: number; height: number }
 type Capture = Point & { selector?: string; errors: string[]; image?: string; canvasOnly?: boolean }
+type Still = Omit<Capture, 'x' | 'y'> & { image: string; bounds?: number[] }
 const sizes = [
   { name: 'Fit pane', Icon: Fullscreen },
   { name: 'Desktop', Icon: Monitor, width: 1280, height: 800 },
@@ -47,7 +49,7 @@ function readErrors(errors: unknown): string[] {
 }
 
 // Preview scripts are untrusted. Only accept bounded PNGs and send back the reviewed pixels.
-async function markedImage(raw: unknown, point: Point) {
+async function markedImage(raw: unknown, point?: Point) {
   if (
     typeof raw !== 'string' ||
     raw.length > 3 * 1024 * 1024 ||
@@ -70,6 +72,7 @@ async function markedImage(raw: unknown, point: Point) {
     canvas.height = image.naturalHeight
     const ctx = canvas.getContext('2d')!
     ctx.drawImage(image, 0, 0)
+    if (!point) return canvas.toDataURL('image/png')
     ctx.beginPath()
     ctx.arc(
       (point.x * canvas.width) / point.width,
@@ -147,7 +150,7 @@ function ReviewPoint({
     }
   }
   return (
-    <div className="previewReview" role="group" aria-label="Review preview capture">
+    <div className="previewReview" role="group" aria-label="Review preview capture" tabIndex={-1}>
       <div className="previewReviewHead">
         <strong>Review your selection</strong>
         <button className="quiet" aria-label="Cancel selection" disabled={working} onClick={onCancel}>
@@ -183,7 +186,7 @@ function ReviewPoint({
         {notice && <small role="alert">{notice}</small>}
       </div>
       <div className="previewReviewHead">
-        <small>Review in chat before sending to Fortytwo.</small>
+        <small>Review in chat before sending.</small>
         <button className="primary" disabled={working} onClick={append}>
           Add to chat
         </button>
@@ -217,13 +220,17 @@ function BrowserView({
   const [showErrors, toggleErrors] = useState(false)
   const [picking, pick] = useState(!!pinpoint)
   const [point, setPoint] = useState<Point>()
+  const [freezing, freeze] = useState(false)
+  const [still, setStill] = useState<Still>()
   const [cursor, moveCursor] = useState<{ x: number; y: number }>()
   const [capture, setCapture] = useState<Capture>()
   const [connected, connect] = useState(false)
   const [slow, delay] = useState(false)
-  const request = useRef<{ id: string; point: Point; received?: boolean } | undefined>(undefined)
-  const width = device.width ?? space.width
-  const height = device.height ?? space.height
+  const request = useRef<{ id: string; point: Point; received?: boolean; freeze?: boolean } | undefined>(
+    undefined,
+  )
+  const width = still?.width ?? device.width ?? space.width
+  const height = still?.height ?? device.height ?? space.height
   const scale = Math.min(space.width / width, space.height / height, 1)
   const marker = point || cursor
   const origin = new URL(url).origin
@@ -256,6 +263,26 @@ function BrowserView({
         errors: readErrors(data.errors),
         canvasOnly: data.canvasOnly === true,
       }
+      if (pending.freeze) {
+        const { width, height } = pending.point
+        const frameMatches = data.width === width && data.height === height
+        const bounds =
+          Array.isArray(data.bounds) && data.bounds.length === 4 && data.bounds.every(Number.isFinite)
+            ? (data.bounds as number[])
+            : undefined
+        // Only keep the checked, re-encoded pixels. Never sample the game
+        // again after the picker gets focus and triggers its pause handler.
+        void markedImage(frameMatches && /^canvas(#|$)/.test(selector ?? '') ? data.image : undefined).then(
+          (image) => {
+            if (request.current !== pending) return
+            request.current = undefined
+            if (image) setStill({ ...report, image, bounds })
+            freeze(false)
+            pick(true)
+          },
+        )
+        return
+      }
       void markedImage(data.image, report).then((image) => {
         if (request.current === pending) {
           request.current = undefined
@@ -278,35 +305,80 @@ function BrowserView({
     }, 6500)
     return () => clearTimeout(timeout)
   }, [point, capture])
+  useEffect(() => {
+    if (!freezing) return
+    // A blocked or older preview bridge must not trap the picker.
+    const timer = setTimeout(() => {
+      if (!request.current?.freeze) return
+      request.current = undefined
+      freeze(false)
+      pick(true)
+    }, 5500)
+    return () => clearTimeout(timer)
+  }, [freezing])
+  function beginSelection() {
+    toggleErrors(false)
+    const id = crypto.randomUUID()
+    request.current = { id, point: { x: 0, y: 0, width, height }, freeze: true }
+    freeze(true)
+    frame.current?.contentWindow?.postMessage(
+      { type: 'laserlab:point', id, freeze: true, x: 0.5, y: 0.5 },
+      origin,
+    )
+  }
   function cancel() {
     request.current = undefined
+    freeze(false)
+    setStill(undefined)
     setPoint(undefined)
     moveCursor(undefined)
     setCapture(undefined)
     pick(false)
     toggleErrors(false)
   }
+  useLayoutEffect(() => {
+    if (capture && !document.querySelector('dialog[open]'))
+      area.current?.parentElement
+        ?.querySelector<HTMLElement>('.previewReview')
+        ?.focus({ preventScroll: true })
+  }, [capture])
   useEffect(() => {
     const escape = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && (picking || showErrors)) {
+      if (
+        e.key === 'Escape' &&
+        !e.defaultPrevented &&
+        (picking || freezing || showErrors) &&
+        !area.current?.closest('[inert]') &&
+        !document.querySelector('dialog[open]')
+      ) {
         e.preventDefault()
         cancel()
       }
     }
     window.addEventListener('keydown', escape, true)
     return () => window.removeEventListener('keydown', escape, true)
-  }, [picking, showErrors])
+  }, [picking, freezing, showErrors])
   function select(x: number, y: number) {
     const p = { x: Math.floor(x * width), y: Math.floor(y * height), width, height }
     const id = crypto.randomUUID()
     request.current = { id, point: p }
     setPoint(p)
+    if (still) {
+      const { bounds, selector, errors, canvasOnly } = still
+      const inCanvas = bounds && p.x >= bounds[0] && p.y >= bounds[1] && p.x < bounds[2] && p.y < bounds[3]
+      void markedImage(still.image, p).then((image) => {
+        if (request.current?.id !== id) return
+        request.current = undefined
+        setCapture({ ...p, image, selector: inCanvas ? selector : undefined, errors, canvasOnly })
+      })
+      return
+    }
     frame.current?.contentWindow?.postMessage({ type: 'laserlab:point', id, x, y }, origin)
   }
   return (
     <>
       <div className="previewSpace">
-        <div className="previewArea" ref={area}>
+        <div className="previewArea" ref={area} inert={!!capture}>
           {space.width > 0 && (
             <div className="previewFrame" style={{ width: width * scale, height: height * scale }}>
               <iframe
@@ -317,6 +389,14 @@ function BrowserView({
                 sandbox="allow-scripts allow-same-origin allow-pointer-lock"
                 style={{ width, height, transform: 'scale(' + scale + ')' }}
               />
+              {still && (
+                <img
+                  className="previewStill"
+                  alt="Frozen preview for marking"
+                  src={still.image}
+                  draggable={false}
+                />
+              )}
               {picking && (
                 <button
                   className="previewTarget"
@@ -403,10 +483,14 @@ function BrowserView({
         )}
       </div>
       <div className="previewFoot">
-        {picking ? (
+        {picking || freezing ? (
           <>
             <span role="status">
-              {point ? (
+              {freezing ? (
+                <>
+                  <LoaderCircle /> Freezing preview…
+                </>
+              ) : point ? (
                 capture ? (
                   'Selection ready'
                 ) : (
@@ -415,6 +499,8 @@ function BrowserView({
                     Capturing…
                   </>
                 )
+              ) : still ? (
+                'Frame frozen · Pick a spot'
               ) : (
                 'Pick a spot in the preview'
               )}
@@ -460,13 +546,15 @@ function BrowserView({
               disabled={expired}
               aria-label="Point out an issue"
               title="Point out an issue"
-              onClick={() => {
-                toggleErrors(false)
-                pick(true)
-              }}
+              // Moving focus on pointer down lets games paint their pause
+              // menu before the preview bridge can take the screenshot.
+              onPointerDown={(e) => e.preventDefault()}
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={beginSelection}
             >
               <MousePointer2 />
               <span>Point out an issue</span>
+              <span className="previewPointShort">Pinpoint</span>
             </button>
           </>
         )}
@@ -492,13 +580,60 @@ export function Preview({
   const [device, setDevice] = useState(sizes[0])
   const [revision, reload] = useState(0)
   const [expanded, expand] = useState(false)
+  const [mobile, setMobile] = useState(() => matchMedia('(max-width:960px)').matches)
+  const [actions, setActions] = useState<HTMLElement | null>(null)
+  const pane = useRef<HTMLElement>(null)
+  const restore = useRef<HTMLButtonElement>(null)
+  const annotated = useRef(false)
   const [hidden, hide] = useState(false)
   const [expired, expire] = useState(false)
   const url = (draft && data.draft) || data.original
   const name = draft ? 'Draft' : 'Original'
+  const overlay = mobile && !hidden
+  useLayoutEffect(() => {
+    const query = matchMedia('(max-width:960px)')
+    const resize = () => setMobile(query.matches)
+    resize()
+    query.addEventListener('change', resize)
+    setActions(pane.current?.parentElement?.querySelector<HTMLElement>('.chatHeadActions') ?? null)
+    return () => query.removeEventListener('change', resize)
+  }, [])
+  // Keep the iframe live when minimized, while only the visible surface can take focus.
+  useLayoutEffect(() => {
+    const panel = pane.current
+    const chat = panel?.parentElement?.querySelector<HTMLElement>('.studioMain')
+    if (!panel || !chat || !overlay) return
+    const previous = document.activeElement
+    const wasInert = chat.inert
+    chat.inert = true
+    if (!document.querySelector('dialog[open]') && !panel.contains(previous)) {
+      const target =
+        panel.querySelector<HTMLElement>('.previewReview,.previewTarget:enabled') ??
+        panel.querySelector<HTMLElement>('.previewBack')
+      target?.focus({ preventScroll: true })
+    }
+    return () => {
+      chat.inert = wasInert
+      if (!matchMedia('(max-width:960px)').matches || document.querySelector('dialog[open]')) return
+      const trigger =
+        previous instanceof HTMLButtonElement && chat.contains(previous)
+          ? previous
+          : chat.querySelector<HTMLElement>('[aria-label="Tools"]')
+      trigger?.focus({ preventScroll: true })
+    }
+  }, [overlay])
+  useLayoutEffect(() => {
+    if (mobile && hidden && !document.querySelector('dialog[open]')) {
+      const target = annotated.current
+        ? actions?.closest('.studioMain')?.querySelector<HTMLTextAreaElement>('.composer textarea')
+        : restore.current
+      target?.focus({ preventScroll: true })
+    }
+    annotated.current = false
+  }, [mobile, hidden, actions])
   function revealChat() {
     expand(false)
-    if (matchMedia('(max-width:940px)').matches) hide(true)
+    if (mobile) hide(true)
   }
   const closing = useRef<number | undefined>(undefined)
   useEffect(() => {
@@ -525,22 +660,37 @@ export function Preview({
   }, [data.id])
   useEffect(() => {
     const toggle = (e: KeyboardEvent) => {
-      if (!e.defaultPrevented && e.key === 'Escape' && expanded && !document.querySelector('dialog[open]'))
-        expand(false)
+      if (e.defaultPrevented || e.key !== 'Escape' || document.querySelector('dialog[open]')) return
+      if (overlay) hide(true)
+      else if (expanded) expand(false)
     }
     window.addEventListener('keydown', toggle)
     return () => window.removeEventListener('keydown', toggle)
-  }, [expanded])
+  }, [expanded, overlay])
 
   return (
     <>
-      {hidden && (
-        <button className="previewRestore" onClick={() => hide(false)}>
-          <PanelsTopLeft />
-          Show preview
-        </button>
-      )}
+      {mobile &&
+        hidden &&
+        actions &&
+        createPortal(
+          <button
+            ref={restore}
+            className="quiet previewRestore"
+            aria-label="Show preview"
+            title="Show preview"
+            onClick={() => hide(false)}
+          >
+            <PanelsTopLeft />
+            <span>Show preview</span>
+          </button>,
+          actions,
+        )}
       <section
+        ref={pane}
+        role={overlay ? 'dialog' : undefined}
+        aria-modal={overlay || undefined}
+        inert={mobile && hidden}
         aria-label="Local preview"
         className={'previewPane' + (expanded ? ' expandedPreview' : '') + (hidden ? ' hiddenPreview' : '')}
       >
@@ -549,7 +699,7 @@ export function Preview({
             className="quiet previewBack"
             aria-label="Back to chat"
             title="Back to chat"
-            onClick={() => hide(true)}
+            onClick={revealChat}
           >
             <ArrowLeft />
           </button>
@@ -627,6 +777,7 @@ export function Preview({
           expired={expired}
           onAnnotate={async (text, file) => {
             await onAnnotate(text, file)
+            annotated.current = mobile
             revealChat()
           }}
         />

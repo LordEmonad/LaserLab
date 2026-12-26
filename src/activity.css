@@ -1,3 +1,97 @@
+.liveRun {
+  display: grid;
+  gap: 8px;
+  margin: 14px 0 0;
+  border: 1px solid #2d425d;
+  border-radius: 14px 14px 0 0;
+  padding: 14px 15px;
+  background: linear-gradient(115deg, #14263b, #101927);
+  color: #d4e9ff;
+  line-height: 1.45;
+}
+.liveRunTitle,
+.liveRunFacts {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+}
+.liveRunTitle b {
+  font-weight: 600;
+}
+.liveRunTitle time {
+  margin-left: auto;
+  font-size: 13px;
+  color: #a8caee;
+  white-space: nowrap;
+}
+.liveRunTitle .liveDot {
+  width: 7px;
+  height: 7px;
+  flex: none;
+  border-radius: 50%;
+  background: #72e8c2;
+  box-shadow: 0 0 9px #78e5c77a;
+}
+.liveRunFacts {
+  flex-wrap: wrap;
+  row-gap: 4px;
+  color: #a9caeb;
+  font-size: 12px;
+}
+.liveRunFacts span + span:before {
+  content: '·';
+  margin-right: 9px;
+  color: #6085ac;
+}
+.liveRun p,
+.chatNotice.runNotice small {
+  margin: 0;
+  color: #b4c3d7;
+  line-height: 1.5;
+  font-size: 13px;
+  display: block;
+}
+.liveRun .runQueue {
+  border-top: 1px solid #2d425d;
+  padding-top: 9px;
+  color: #a3d8ff;
+}
+.stillRun .liveDot {
+  background: #f7bd7d;
+  box-shadow: none;
+}
+.stillRun p {
+  color: #ffce97;
+}
+.liveRun + .trace {
+  margin-top: 0;
+  border-radius: 0 0 14px 14px;
+  border-top: 0;
+}
+.studio button.withdrawSteer {
+  min-height: 36px;
+  font-size: 13px;
+  color: #b9daff;
+  background: #193353;
+  margin-top: 6px;
+  padding: 6px 12px;
+  border: 1px solid #395d86;
+  border-radius: 10px;
+}
+.studio .chatNotice.runNotice {
+  background: #10213a;
+  border: 1px solid #315377;
+  color: #add7ff;
+  font-size: 13px;
+  line-height: 1.5;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .liveRun:not(.stillRun) .liveDot {
+    animation: tracePulse 1.7s ease infinite;
+  }
+}
 .trace {
   margin: 12px 0 16px;
   font-size: 12px;
@@ -44,6 +138,23 @@
   border-radius: 50%;
   background: #7ad9ff;
   box-shadow: 0 0 9px #44c6ff99;
+}
+.traceQuiet summary span:first-child {
+  background: #f7bd7d;
+  box-shadow: none;
+  flex-shrink: 0;
+}
+.traceQuiet summary b {
+  color: #ffd39a;
+  font-variant-numeric: tabular-nums;
+}
+.traceWait {
+  margin-top: 8px;
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: #f7bd7d0d;
+  color: #f3d9b8;
+  line-height: 1.55;
 }
 .traceBody {
   padding: 10px 15px;

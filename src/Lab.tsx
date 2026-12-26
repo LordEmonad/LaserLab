@@ -1,3 +1,4 @@
+import { ActivityProvider } from './Activity'
 import { lazy, Suspense, useCallback, useEffect, useState, useRef } from 'react'
 import {
   MessageCircle,
@@ -332,250 +333,260 @@ export default function Lab() {
         error,
       }}
     >
-      <div className="app" ref={rootRef}>
-        {chatting ? (
-          <Suspense fallback={<div className="center">Opening chat…</div>}>
-            {view === 'Tasks' ? <Workbench /> : <Chat updateReady={updateReady} />}
-          </Suspense>
-        ) : (
-          <>
-            {mobile && <div className="dim" onClick={() => menu(false)} />}
-            <aside className={mobile ? 'visible' : ''} {...drawerProps}>
-              <Brand />
-              <button
-                type="button"
-                className="drawerClose"
-                data-close-drawer
-                aria-label="Close navigation"
-                onClick={() => menu(false)}
-              >
-                <X />
-              </button>
-              {portfolio ? (
-                <button className="projectPick" onClick={() => modal('switch')}>
-                  <span className="avatar">
-                    <Orbit />
-                  </span>
-                  <span>All projects</span>
-                  <ChevronsUpDown />
+      <ActivityProvider key={state.workspaceId}>
+        <div className="app" ref={rootRef}>
+          {chatting ? (
+            <Suspense fallback={<div className="center">Opening chat…</div>}>
+              {view === 'Tasks' ? <Workbench /> : <Chat updateReady={updateReady} />}
+            </Suspense>
+          ) : (
+            <>
+              {mobile && <div className="dim" onClick={() => menu(false)} />}
+              <aside className={mobile ? 'visible' : ''} {...drawerProps}>
+                <Brand />
+                <button
+                  type="button"
+                  className="drawerClose"
+                  data-close-drawer
+                  aria-label="Close navigation"
+                  onClick={() => menu(false)}
+                >
+                  <X />
                 </button>
-              ) : (
-                <button className="projectPick" onClick={() => modal('switch')}>
-                  <span className="avatar">{project?.name.slice(0, 1) ?? '+'}</span>
-                  <span>{project?.name || 'Add project'}</span>
-                  <ChevronsUpDown />
-                </button>
-              )}
-              <nav>
-                <button onClick={() => go('Chat')}>
-                  <MessageCircle />
-                  Chat
-                </button>
-                <button className={starting ? 'chosen' : ''} onClick={() => go('New task')}>
-                  <SquarePen />
-                  New task
-                </button>
-                {(state.ecosystem.length > 0 || portfolio) && (
-                  <button className={portfolio ? 'chosen' : ''} onClick={() => go('Ecosystem')}>
-                    <Orbit />
-                    Ecosystem{state.batch && <span className="dot" />}
-                  </button>
-                )}
-                {pages.slice(0, -1).map(([v, I], i) =>
-                  repoOnly && (v === 'Performance' || v === 'Visual tests') ? null : (
-                    <div key={v}>
-                      {i === 2 && <div className="group">Analysis</div>}
-                      {i === 7 && <div className="group">Workspace</div>}
-                      <button className={view === v ? 'chosen' : ''} onClick={() => go(v)}>
-                        <I />
-                        {v}
-                        {v === 'Live lab' && busy.length > 0 && <span className="dot" />}
-                      </button>
-                    </div>
-                  ),
-                )}
-              </nav>
-              <Publisher />
-              <div className="sideFoot">
-                <Radio />
-                <div>
-                  <strong>{online ? 'Local engine' : 'Reconnecting'}</strong>
-                  <small>
-                    {busy.length
-                      ? busy.length + ' in queue or running'
-                      : state.ready
-                        ? 'Fortytwo key set'
-                        : 'Browser tests ready'}
-                  </small>
-                </div>
-              </div>
-            </aside>
-            <div className="main">
-              <header className="crumb spread">
-                <div className="flex">
-                  <button
-                    {...triggerProps}
-                    aria-label="Open navigation"
-                    className="hamb"
-                    onClick={() => menu(true)}
-                  >
-                    <Menu />
-                  </button>
-                  <span>{portfolio || view === 'Settings' ? 'Workspace' : project?.name || 'Workspace'}</span>
-                  <ChevronRight />
-                  {view}
-                </div>
-                {portfolio || view === 'Settings' ? (
-                  <span className="muted">The Emonad Foundation</span>
-                ) : starting ? (
-                  <button className="link" onClick={() => modal('new')}>
-                    <Plus />
-                    Add project
-                  </button>
-                ) : (
-                  historyList.length > 0 && (
-                    <label className="runPicker">
-                      <History />
-                      <select
-                        aria-label="Audit history"
-                        value={id}
-                        onChange={(e) => select(pid, e.target.value, view)}
-                      >
-                        {historyList.map((h) => (
-                          <option key={h.id} value={h.id}>
-                            {uid(h.id)} · {date(h.start)}
-                            {active(h) ? ' · ' + h.status : ''}
-                          </option>
-                        ))}
-                      </select>
-                    </label>
-                  )
-                )}
-              </header>
-              <main className="body">
                 {portfolio ? (
-                  <Portfolio />
+                  <button className="projectPick" onClick={() => modal('switch')}>
+                    <span className="avatar">
+                      <Orbit />
+                    </span>
+                    <span>All projects</span>
+                    <ChevronsUpDown />
+                  </button>
                 ) : (
-                  <>
-                    {!starting && (
-                      <div className="titlebar spread">
-                        <div>
-                          <h1>{view === 'Overview' ? 'Audit overview' : view}</h1>
-                          {run && !['Projects', 'Settings'].includes(view) && (
-                            <div className="byline flex">
-                              <Status status={stopping ? 'cancelling' : run.status} />
-                              <span>{run.project.environment}</span>
-                              <span className="mono">{run.hash?.slice(0, 9) || uid(run.id)}</span>
-                            </div>
+                  <button className="projectPick" onClick={() => modal('switch')}>
+                    <span className="avatar">{project?.name.slice(0, 1) ?? '+'}</span>
+                    <span>{project?.name || 'Add project'}</span>
+                    <ChevronsUpDown />
+                  </button>
+                )}
+                <nav>
+                  <button onClick={() => go('Chat')}>
+                    <MessageCircle />
+                    Chat
+                  </button>
+                  <button className={starting ? 'chosen' : ''} onClick={() => go('New task')}>
+                    <SquarePen />
+                    New task
+                  </button>
+                  {(state.ecosystem.length > 0 || portfolio) && (
+                    <button className={portfolio ? 'chosen' : ''} onClick={() => go('Ecosystem')}>
+                      <Orbit />
+                      Ecosystem{state.batch && <span className="dot" />}
+                    </button>
+                  )}
+                  {pages.slice(0, -1).map(([v, I], i) =>
+                    repoOnly && (v === 'Performance' || v === 'Visual tests') ? null : (
+                      <div key={v}>
+                        {i === 2 && <div className="group">Analysis</div>}
+                        {i === 7 && <div className="group">Workspace</div>}
+                        <button className={view === v ? 'chosen' : ''} onClick={() => go(v)}>
+                          <I />
+                          {v}
+                          {v === 'Live lab' && busy.length > 0 && <span className="dot" />}
+                        </button>
+                      </div>
+                    ),
+                  )}
+                </nav>
+                <Publisher />
+                <div className="sideFoot">
+                  <Radio />
+                  <div>
+                    <strong>{online ? 'Local engine' : 'Reconnecting'}</strong>
+                    <small>
+                      {busy.length
+                        ? busy.length + ' in queue or running'
+                        : state.ready
+                          ? 'Fortytwo key set'
+                          : 'Browser tests ready'}
+                    </small>
+                  </div>
+                </div>
+              </aside>
+              <div className="main">
+                <header className="crumb spread">
+                  <div className="flex">
+                    <button
+                      {...triggerProps}
+                      aria-label="Open navigation"
+                      className="hamb"
+                      onClick={() => menu(true)}
+                    >
+                      <Menu />
+                    </button>
+                    <span>
+                      {portfolio || view === 'Settings' ? 'Workspace' : project?.name || 'Workspace'}
+                    </span>
+                    <ChevronRight />
+                    {view}
+                  </div>
+                  {portfolio || view === 'Settings' ? (
+                    <span className="muted">The Emonad Foundation</span>
+                  ) : starting ? (
+                    <button className="link" onClick={() => modal('new')}>
+                      <Plus />
+                      Add project
+                    </button>
+                  ) : (
+                    historyList.length > 0 && (
+                      <label className="runPicker">
+                        <History />
+                        <select
+                          aria-label="Audit history"
+                          value={id}
+                          onChange={(e) => select(pid, e.target.value, view)}
+                        >
+                          {historyList.map((h) => (
+                            <option key={h.id} value={h.id}>
+                              {uid(h.id)} · {date(h.start)}
+                              {active(h) ? ' · ' + h.status : ''}
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+                    )
+                  )}
+                </header>
+                <main className="body">
+                  {portfolio ? (
+                    <Portfolio />
+                  ) : (
+                    <>
+                      {!starting && (
+                        <div className="titlebar spread">
+                          <div>
+                            <h1>{view === 'Overview' ? 'Audit overview' : view}</h1>
+                            {run && !['Projects', 'Settings'].includes(view) && (
+                              <div className="byline flex">
+                                <Status status={stopping ? 'cancelling' : run.status} />
+                                <span>{run.project.environment}</span>
+                                <span className="mono">{run.hash?.slice(0, 9) || uid(run.id)}</span>
+                              </div>
+                            )}
+                          </div>
+                          {view === 'Settings' ? (
+                            <button onClick={() => go('Chat')}>Back to chat</button>
+                          ) : view === 'Projects' || !project ? (
+                            <button className="primary" onClick={() => modal('new')}>
+                              <Plus />
+                              Add project
+                            </button>
+                          ) : active(run) ? (
+                            <button
+                              className="stopAudit"
+                              disabled={stopping}
+                              onClick={() => cancelAudit(run!)}
+                            >
+                              <Square />
+                              {stopping ? 'Cancelling…' : 'Cancel audit'}
+                            </button>
+                          ) : (
+                            <button
+                              className="primary"
+                              onClick={() => modal(view === 'Benchmarks' ? 'benchmark' : 'audit')}
+                            >
+                              <Play />{' '}
+                              {view === 'Benchmarks'
+                                ? 'Compare models'
+                                : project.kind === 'repository'
+                                  ? 'New task'
+                                  : 'New audit'}
+                            </button>
                           )}
                         </div>
-                        {view === 'Settings' ? (
-                          <button onClick={() => go('Chat')}>Back to chat</button>
-                        ) : view === 'Projects' || !project ? (
-                          <button className="primary" onClick={() => modal('new')}>
-                            <Plus />
-                            Add project
-                          </button>
-                        ) : active(run) ? (
-                          <button className="stopAudit" disabled={stopping} onClick={() => cancelAudit(run!)}>
-                            <Square />
-                            {stopping ? 'Cancelling…' : 'Cancel audit'}
-                          </button>
-                        ) : (
-                          <button
-                            className="primary"
-                            onClick={() => modal(view === 'Benchmarks' ? 'benchmark' : 'audit')}
-                          >
-                            <Play />{' '}
-                            {view === 'Benchmarks'
-                              ? 'Compare models'
-                              : project.kind === 'repository'
-                                ? 'New task'
-                                : 'New audit'}
-                          </button>
+                      )}
+                      {state.batch && (
+                        <button className="notice" onClick={() => go('Ecosystem')}>
+                          <Orbit />
+                          View ecosystem audit
+                          <ChevronRight />
+                        </button>
+                      )}
+                      {busy.length > 0 && (!active(run) || starting) && (
+                        <button
+                          className="notice"
+                          onClick={() => select(busy[0].project.id, busy[0].id, 'Live lab')}
+                        >
+                          <Activity />
+                          View active audit · {busy[0].project.name}
+                          <ChevronRight />
+                        </button>
+                      )}
+                      {!starting && view !== 'Settings' && run?.error && (
+                        <div className="notice red">{run.error}</div>
+                      )}
+                      {!starting && stopping && (
+                        <div role="status" className="notice">
+                          {run?.cancelRequestedAt
+                            ? 'Stopping the worker and saving completed evidence…'
+                            : 'Sending cancellation request…'}
+                        </div>
+                      )}
+                      {!starting &&
+                        run?.status === 'cancelled' &&
+                        !['Projects', 'Settings'].includes(view) && (
+                          <div role="status" className="notice wrapLine">
+                            <span>
+                              Audit cancelled.{' '}
+                              {run.results.some((m) => m.reviews?.length)
+                                ? 'Completed reviews are in Findings. '
+                                : ''}
+                              {charges(run.results).reserved > 0 &&
+                                'Final usage is unavailable. The outstanding amount is a budget hold. Check Fortytwo for the actual charge.'}
+                            </span>
+                            {project?.kind === 'repository' && !run.plan.verifyFrom && (
+                              <button onClick={() => modal('retry')}>Prepare rerun</button>
+                            )}
+                          </div>
                         )}
-                      </div>
-                    )}
-                    {state.batch && (
-                      <button className="notice" onClick={() => go('Ecosystem')}>
-                        <Orbit />
-                        View ecosystem audit
-                        <ChevronRight />
-                      </button>
-                    )}
-                    {busy.length > 0 && (!active(run) || starting) && (
-                      <button
-                        className="notice"
-                        onClick={() => select(busy[0].project.id, busy[0].id, 'Live lab')}
-                      >
-                        <Activity />
-                        View active audit · {busy[0].project.name}
-                        <ChevronRight />
-                      </button>
-                    )}
-                    {!starting && view !== 'Settings' && run?.error && (
-                      <div className="notice red">{run.error}</div>
-                    )}
-                    {!starting && stopping && (
-                      <div role="status" className="notice">
-                        {run?.cancelRequestedAt
-                          ? 'Stopping the worker and saving completed evidence…'
-                          : 'Sending cancellation request…'}
-                      </div>
-                    )}
-                    {!starting && run?.status === 'cancelled' && !['Projects', 'Settings'].includes(view) && (
-                      <div role="status" className="notice wrapLine">
-                        <span>
-                          Audit cancelled.{' '}
-                          {run.results.some((m) => m.reviews?.length)
-                            ? 'Completed reviews are in Findings. '
-                            : ''}
-                          {charges(run.results).reserved > 0 &&
-                            'Final usage is unavailable. The outstanding amount is a budget hold. Check Fortytwo for the actual charge.'}
-                        </span>
-                        {project?.kind === 'repository' && !run.plan.verifyFrom && (
-                          <button onClick={() => modal('retry')}>Prepare rerun</button>
-                        )}
-                      </div>
-                    )}
-                    {!starting && run?.status === 'partial' && !['Projects', 'Settings'].includes(view) && (
-                      <div className="notice amber wrapLine" role="status">
-                        <span>
-                          Model analysis incomplete. Local evidence is saved.{' '}
-                          {run.results.find((m) => m.error)?.error}
-                        </span>
-                        {project?.kind === 'repository' && (
-                          <button onClick={() => modal('retry')}>Prepare rerun</button>
-                        )}
-                      </div>
-                    )}
-                    {run || ['Projects', 'Settings', 'New task'].includes(view) ? (
-                      <Page key={starting ? pid : run?.id || view} />
-                    ) : (
-                      <div className="panel">
-                        <Empty title={project ? 'Ready for the first audit' : 'Connect your first project'}>
-                          <p>
-                            {project
-                              ? project.kind === 'repository'
-                                ? 'Set a goal to inspect this repository.'
-                                : 'Start a new audit to collect browser evidence.'
-                              : 'Choose a repository, static build folder or authorized HTTPS address.'}
-                          </p>
-                          <button onClick={() => modal(project ? 'audit' : 'new')}>
-                            {project ? 'Configure audit' : 'Add project'}
-                          </button>
-                        </Empty>
-                      </div>
-                    )}
-                  </>
-                )}
-              </main>
-            </div>
-          </>
-        )}
-        {dialog && <Forms dialog={dialog} />}
-        {toast}
-      </div>
+                      {!starting && run?.status === 'partial' && !['Projects', 'Settings'].includes(view) && (
+                        <div className="notice amber wrapLine" role="status">
+                          <span>
+                            Model analysis incomplete. Local evidence is saved.{' '}
+                            {run.results.find((m) => m.error)?.error}
+                          </span>
+                          {project?.kind === 'repository' && (
+                            <button onClick={() => modal('retry')}>Prepare rerun</button>
+                          )}
+                        </div>
+                      )}
+                      {run || ['Projects', 'Settings', 'New task'].includes(view) ? (
+                        <Page key={starting ? pid : run?.id || view} />
+                      ) : (
+                        <div className="panel">
+                          <Empty title={project ? 'Ready for the first audit' : 'Connect your first project'}>
+                            <p>
+                              {project
+                                ? project.kind === 'repository'
+                                  ? 'Set a goal to inspect this repository.'
+                                  : 'Start a new audit to collect browser evidence.'
+                                : 'Choose a repository, static build folder or authorized HTTPS address.'}
+                            </p>
+                            <button onClick={() => modal(project ? 'audit' : 'new')}>
+                              {project ? 'Configure audit' : 'Add project'}
+                            </button>
+                          </Empty>
+                        </div>
+                      )}
+                    </>
+                  )}
+                </main>
+              </div>
+            </>
+          )}
+          {dialog && <Forms dialog={dialog} />}
+          {toast}
+        </div>
+      </ActivityProvider>
     </context.Provider>
   )
 }

@@ -76,6 +76,7 @@ export function chatMedia(
     manual: boolean
     online: boolean
     plannerReady: boolean
+    codexImages?: boolean
     once?: 'local' | 'imgn'
     keepPrivate?: boolean
     detected?: 'image' | 'video'
@@ -114,6 +115,8 @@ export function chatMedia(
       (kind === 'music' && explicit.source === 'script')) &&
     !options.keepPrivate &&
     options.plannerReady
+  if (shouldPlan && options.codexImages && !once && !options.local && !explicit?.batch && kind === 'image')
+    return { kind, target: mediaTarget('image', 'codex', raw, prefs) }
   const target = shouldPlan && via ? mediaTarget(kind, via, raw, prefs, explicit?.batch?.length) : undefined
   const route: LocalRoute | undefined = target
     ? undefined

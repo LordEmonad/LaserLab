@@ -54,7 +54,7 @@ import {
 import type { ControlView } from '../control'
 import { previewIntent } from './previewIntent'
 import { Preview, type PreviewData } from './Preview'
-import { CornerDownLeft } from 'lucide-react'
+import { CornerDownLeft, Clock3 } from 'lucide-react'
 import { ProjectFiles } from './ProjectFiles'
 import { MemoryBadge, useProjectMemory } from './ProjectMemory'
 import {
@@ -72,6 +72,8 @@ import { api, useLab, uid, date, workspaceFunds } from './context'
 import {
   animateReference,
   creativeHint,
+  chatGPTImageRequested,
+  reviewDestination,
   needsReview,
   cloudApprovalId,
   directorMessage,
@@ -85,6 +87,8 @@ import { mediaIntent } from './imgnIntent'
 import { availableBudget, studioDefaults } from '../shared'
 import {
   latestCopy,
+  statusQuestion,
+  runSummary,
   chatScope,
   maxUpload,
   type Conversation,
@@ -108,6 +112,9 @@ import type { Generate, ImgnJob, Model as ImgnModel } from '../imgn'
 import './imgnComposer.css'
 import { Mic } from 'lucide-react'
 import { Team, TeamProgress } from './Team'
+import { playIntent } from '../playtest'
+import { ModelDiagnostics } from './ModelDiagnostics'
+import { ActivityButton } from './Activity'
 import { PermissionButton, PermissionSheet, TaskReceipt, usePermissions } from './Permissions'
 import { wantsEdit, reviewOnly, requestedPreview } from '../pilot'
 import { VoicePanel } from './VoicePanel'
@@ -240,6 +247,124 @@ function Sheet({
     </dialog>
   )
 }
+function CodexImageReview({
+  brief,
+  model,
+  prior,
+  pending,
+  send,
+}: {
+  brief: string
+  model?: string
+  prior: LocalJob[]
+  pending: boolean
+  send: (prompt: string, referenceId?: string) => void
+}) {
+  const [value, edit] = useState(brief)
+  const [share, select] = useState('')
+  return (
+    <div className="codexReview">
+      <label htmlFor="chatgpt-brief">Image brief</label>
+      <textarea
+        id="chatgpt-brief"
+        value={value}
+        disabled={pending}
+        maxLength={4000}
+        onChange={(e) => edit(e.target.value)}
+      />
+      {prior.length > 0 && (
+        <>
+          <span>
+            Share a reference with ChatGPT <small>Optional</small>
+          </span>
+          <div className="codexStills" role="group" aria-label="Share one image with ChatGPT">
+            <button type="button" disabled={pending} aria-pressed={!share} onClick={() => select('')}>
+              No image
+            </button>
+            {prior.map((j, i) => (
+              <button
+                key={j.id}
+                type="button"
+                disabled={pending}
+                aria-pressed={share === j.id}
+                aria-label={'Share ' + (j.provider === 'codex' ? 'ChatGPT' : 'local') + ' image ' + (i + 1)}
+                onClick={() => select(share === j.id ? '' : j.id)}
+              >
+                <img alt="" src={'/api/local-media/download/' + encodeURIComponent(j.id)} loading="lazy" />
+                <small>{j.provider === 'codex' ? 'ChatGPT' : 'Local'}</small>
+              </button>
+            ))}
+          </div>
+        </>
+      )}
+      <small>
+        {model || 'Codex default'} will use ChatGPT Images. Your ChatGPT plan limits apply.
+        {share ? ' Sends the brief and selected image to OpenAI.' : ' Sends only the brief to OpenAI.'}
+      </small>
+      <button
+        type="button"
+        className="primary"
+        disabled={pending || !value.trim() || value.length > 4000}
+        onClick={() => send(value.trim(), share || undefined)}
+      >
+        {pending ? 'Starting…' : 'Generate with ChatGPT'}
+      </button>
+    </div>
+  )
+}
+function CodexChoices({ choice, pick }: { choice: string; pick: (id: string) => void }) {
+  const [open, expand] = useState(false)
+  const [models, setModels] = useState<{ id: string; isDefault: boolean }[]>()
+  const [problem, warn] = useState('')
+  useEffect(() => {
+    if (!open) return
+    let current = true
+    warn('')
+    setModels(undefined)
+    api<{ models: { id: string; isDefault: boolean }[] }>('providers/codex/models')
+      .then((data) => {
+        if (current) setModels(data.models)
+      })
+      .catch(() => {
+        if (current) warn('Could not list models. Test your Codex connection in Providers.')
+      })
+    return () => {
+      current = false
+    }
+  }, [open])
+  return (
+    <div className="codexChoices">
+      <button
+        type="button"
+        aria-expanded={open}
+        aria-label="Choose ChatGPT model"
+        onClick={() => expand(!open)}
+      >
+        <span>ChatGPT model</span>
+        <strong>{choice || 'CLI default'}</strong>
+        <ChevronDown />
+      </button>
+      {open && (
+        <div className="codexOptions" role="group" aria-label="ChatGPT models">
+          <button type="button" onClick={() => pick('')} aria-pressed={!choice}>
+            <span>CLI default</span>
+            {!choice && <Check />}
+          </button>
+          {!models && !problem && <small role="status">Checking available models…</small>}
+          {problem && <small role="alert">{problem}</small>}
+          {models?.length === 0 && <small>No other models available.</small>}
+          {models?.map((m) => (
+            <button type="button" key={m.id} aria-pressed={choice === m.id} onClick={() => pick(m.id)}>
+              <span>{m.id}</span>
+              {m.isDefault && <small>Default</small>}
+              {choice === m.id && <Check />}
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
+  )
+}
 const modes = [
   ['none', 'Instant', 'Skip reasoning for simple requests'],
   ['low', 'Light', 'Short questions and quick edits'],
@@ -296,7 +421,9 @@ export default function Chat({ updateReady }: { updateReady: boolean }) {
       undefined,
   )
   const [notes, pickNotes] = useState<Note[]>(resume?.notes ?? [])
-  const [preview, setPreview] = useState<PreviewData & { project?: string; pinpoint?: boolean }>()
+  const [preview, setPreview] = useState<
+    PreviewData & { project?: string; pinpoint?: boolean; pendingDraft?: { turn: string; diff: string } }
+  >()
   const [cardRev, advanceCard] = useState(0)
   const [projectCard, setProjectCard] = useState<ProjectIntent>()
   const [control, setControl] = useState<ControlLaunch>()
@@ -307,6 +434,7 @@ export default function Chat({ updateReady }: { updateReady: boolean }) {
   const [startingPreview, starting] = useState(false)
   const previewRequest = useRef(0)
   const [steering, sendingSteer] = useState(false)
+  const [statusTurn, showStatus] = useState('')
   function closePreview() {
     previewRequest.current++
     setPreview(undefined)
@@ -323,10 +451,15 @@ export default function Chat({ updateReady }: { updateReady: boolean }) {
         turn ? { turn } : { embedded: true },
       )
       if (seq === previewRequest.current) {
+        const source = turn ? chat?.turns.find((t) => t.id === turn) : undefined
         setPreview({
           ...result,
           pinpoint,
-          project: turn ? chat?.turns.find((t) => t.id === turn)?.project : project,
+          pendingDraft:
+            source?.previewDuringReply && source.patch
+              ? { turn: source.id, diff: source.patch.diff }
+              : undefined,
+          project: turn ? source?.project : project,
         })
         if (window.innerWidth <= 1350 && window.innerWidth > 960) toggle(true)
       } else void api('chat/preview/close', { id: result.id }).catch(() => {})
@@ -366,6 +499,11 @@ export default function Chat({ updateReady }: { updateReady: boolean }) {
   }
   const [id, setID] = useState(discussing || handoff ? '' : sessionStorage.getItem(sessionKey) || '')
   const [chat, setChat] = useState<Conversation>()
+  useEffect(() => {
+    const pending = preview?.pendingDraft
+    if (pending && chat?.turns.find((t) => t.id === pending.turn)?.patch?.diff !== pending.diff)
+      closePreview()
+  }, [chat, preview])
   const [list, setList] = useState<ChatList>([])
   const [panel, popup] = useState('')
   const { mode: grants, save: grant } = usePermissions(state.workspaceId)
@@ -408,6 +546,14 @@ export default function Chat({ updateReady }: { updateReady: boolean }) {
   const model =
     choices.find((c) => c.id === chosen.id) ??
     (state.localOnly && !isLocalChat(chosen.id) ? preferredModel() : missing(chosen.id))
+  const [codexChoice, setCodexChoice] = useState(() => localStorage.getItem('laserlab.codexModel') || '')
+  const [preferGPTImages, preferImages] = useState(
+    () => localStorage.getItem('laserlab.codexImages') !== 'no',
+  )
+  const codexImagesReady =
+    !!state.codexImages && !state.localOnly && choices.some((m) => m.id === 'codex/chatgpt')
+  const codexModel =
+    state.codexModels && model.id === 'codex/chatgpt' && codexChoice ? codexChoice : undefined
   const isFortytwo = chatProvider(model.id) === 'Fortytwo' && !state.localOnly
   const connected = choices.some((c) => c.id === model.id) && (!isFortytwo || state.ready)
   const providerName = chatProvider(model.id)
@@ -436,10 +582,14 @@ export default function Chat({ updateReady }: { updateReady: boolean }) {
     picker = useRef<HTMLInputElement>(null)
   const follow = useRef(true),
     feedTop = useRef(0),
+    feedViewport = useRef({ width: 0, height: 0 }),
     switching = useRef(0)
   const drafts = useRef(resume?.otherDrafts ?? new Map<string, ChatDraft>())
   const last = chat?.turns.at(-1)
   const busy = !!last && !last.end
+  const checkingStatus = busy && statusQuestion(prompt)
+  const progress = busy && last?.id === statusTurn ? runSummary(last) : undefined
+  useEffect(() => showStatus(''), [id, last?.id, busy])
   const [reviewing, setReviewing] = useState<ChatTurn>()
   const [cloudModel, setCloudModel] = useState<ImgnModel>()
   const [writingPlan, setWritingPlan] = useState<MediaTarget>()
@@ -497,6 +647,17 @@ export default function Chat({ updateReady }: { updateReady: boolean }) {
   const manualMedia = !!(local || imgn.manual)
   const plannerId = imgn.textChoice
   const planner = imgn.models.find((m) => m.kind === 'text' && m.id === plannerId && !m.disabledReason)
+  const wantsGPTImages =
+    codexImagesReady &&
+    model.id === 'codex/chatgpt' &&
+    !plannerId &&
+    !manualMedia &&
+    !once &&
+    !direct &&
+    chatGPTImageRequested(
+      prompt,
+      preferGPTImages || (last?.mediaPlan?.via === 'codex' && suggestPriorStill(prompt)),
+    )
   const {
     kind,
     target,
@@ -504,11 +665,14 @@ export default function Chat({ updateReady }: { updateReady: boolean }) {
     route,
   } = chatMedia(prompt, prefs, {
     turns: chat?.turns,
+    codexImages: wantsGPTImages,
     local: direct,
     decision: imgn.decision,
     manual: manualMedia,
     online: imgn.enabled,
-    plannerReady: (!!plannerId && !state.localOnly) || (connected && model.id !== 'codex/chatgpt'),
+    plannerReady:
+      (!!plannerId && !state.localOnly) ||
+      (connected && (model.id !== 'codex/chatgpt' || !!state.codexModels)),
     once,
     keepPrivate: prompt === bypass,
     detected: imgn.kind === 'text' ? undefined : imgn.kind,
@@ -516,6 +680,14 @@ export default function Chat({ updateReady }: { updateReady: boolean }) {
   const guided = !!target
   const localKind = route?.kind ?? local
   const plan = reviewing?.mediaPlan
+  const retryImage =
+    reviewing &&
+    jobs.find(
+      (j) =>
+        j.id === reviewing.id &&
+        j.provider === 'codex' &&
+        (j.status === 'failed' || j.status === 'cancelled'),
+    )
   const priorStills =
     reviewing && plan?.kind === 'image' && !plan.batch
       ? jobs
@@ -582,7 +754,35 @@ export default function Chat({ updateReady }: { updateReady: boolean }) {
         (!nextReview || (requestedKind && requestedKind !== nextReview.mediaPlan?.kind))
           ? undefined
           : navigation))
-  const action = !disabled && !manualMedia && prompt !== skipTool && !web ? matchedTool : undefined
+  const [testChoice, chooseTest] = useState<boolean>()
+  const [shareProof, setProof] = useState(false)
+  useEffect(() => {
+    chooseTest(undefined)
+    setProof(false)
+  }, [model.id, codexModel, project, id, last?.id])
+  const mayTest = !!(
+    state.playtesting &&
+    project &&
+    !web &&
+    !audit &&
+    !generating &&
+    !manualMedia &&
+    !usingImgn &&
+    !busy &&
+    !disabled &&
+    prompt.trim() &&
+    choices.find((m) => m.id === model.id)?.tools
+  )
+  // An explicit preview command has its own local shortcut. Never turn that
+  // command into a paid model request just because a folder is attached.
+  const requestedTest = mayTest && !previewIntent(prompt) && playIntent(prompt)
+  const playRequested = mayTest && (testChoice ?? requestedTest)
+  const shareAllowed =
+    playRequested && choices.find((m) => m.id === model.id)?.vision && !privateBrief(prompt) && !files.length
+  const action =
+    !disabled && !manualMedia && prompt !== skipTool && !web && !(playRequested && matchedTool !== 'routines')
+      ? matchedTool
+      : undefined
   const repos = state.projects.filter((p) => p.kind === 'repository')
   const current = repos.find((p) => p.id === project)
   const memory = useProjectMemory(
@@ -593,6 +793,7 @@ export default function Chat({ updateReady }: { updateReady: boolean }) {
     pickNotes,
     !!current && !generating && !web && !audit && !privateBrief(prompt),
     panel === 'files',
+    model.id,
   )
   const [skipPreview, setSkipPreview] = useState('')
   const previewAction =
@@ -603,7 +804,8 @@ export default function Chat({ updateReady }: { updateReady: boolean }) {
     !files.length &&
     !notes.length &&
     !audit &&
-    prompt !== skipPreview
+    prompt !== skipPreview &&
+    !playRequested
       ? previewIntent(prompt)
       : undefined
   const previewLabel = !current
@@ -642,7 +844,7 @@ export default function Chat({ updateReady }: { updateReady: boolean }) {
     if (v !== 'compare') setComparePrompt('')
     if (v !== 'local' && v !== 'imgn') chooseOnce(undefined)
     if (v !== 'local') selectReview(undefined)
-    if (v !== 'local' && v !== 'imgn' && v !== 'provider') setReviewing(undefined)
+    if (v !== 'local' && v !== 'imgn' && v !== 'provider' && v !== 'codexImage') setReviewing(undefined)
     if (v !== 'imgn') {
       setCreditGrant(undefined)
       setWritingPlan(undefined)
@@ -657,7 +859,7 @@ export default function Chat({ updateReady }: { updateReady: boolean }) {
     showLibrary({ jobId })
   }
   function routineFromJob(job: LocalJob) {
-    if (job.status !== 'complete') return
+    if (job.status !== 'complete' || job.provider) return
     primeRoutine({ mode: 'local-media', mediaKind: job.kind, prompt: job.prompt, seconds: job.seconds })
     studio(false, true)
   }
@@ -810,7 +1012,9 @@ export default function Chat({ updateReady }: { updateReady: boolean }) {
           return
         }
         setChat((prev) =>
-          prev?.id === id ? { ...prev, turns: [...prev.turns.slice(0, -1), { ...last, ...update }] } : prev,
+          prev?.id === id
+            ? { ...prev, turns: [...prev.turns.slice(0, -1), { ...update, attachments: last.attachments }] }
+            : prev,
         )
         if (update.end) {
           if (localJobs) setJobs(localJobs)
@@ -840,6 +1044,7 @@ export default function Chat({ updateReady }: { updateReady: boolean }) {
     if (!follow.current) return
     el.scrollTop = el.scrollHeight
     feedTop.current = el.scrollTop
+    feedViewport.current = { width: el.clientWidth, height: el.clientHeight }
   }, [])
   useLayoutEffect(() => {
     if (feed.current) anchorFeed(feed.current)
@@ -951,6 +1156,16 @@ export default function Chat({ updateReady }: { updateReady: boolean }) {
     focus()
   }
   async function steer() {
+    if (checkingStatus && last && !pending && !loading && !steering) {
+      showStatus(last.id)
+      follow.current = true
+      showArrow(false)
+      write('')
+      warn('')
+      if (feed.current) anchorFeed(feed.current)
+      focus()
+      return
+    }
     if (
       !busy ||
       imgnBusy ||
@@ -973,6 +1188,7 @@ export default function Chat({ updateReady }: { updateReady: boolean }) {
       return
     }
     warn('')
+    showStatus('')
     sendingSteer(true)
     try {
       await api('chat/' + id + '/steer', { turn: last.id, text: prompt.trim() })
@@ -1072,6 +1288,7 @@ export default function Chat({ updateReady }: { updateReady: boolean }) {
         parent: last?.id,
         prompt: text,
         model: model.id,
+        codexModel,
         effort: 'none',
         project: project || undefined,
         web: false,
@@ -1294,10 +1511,42 @@ export default function Chat({ updateReady }: { updateReady: boolean }) {
       setPending(false)
     }
   }
-  function reviewBrief(t: ChatTurn, destination = t.mediaPlan?.via) {
+  async function sendGPTImage(brief: string, referenceId?: string) {
+    if (!reviewing || !id || disabled || submitting.current || !codexImagesReady || panel !== 'codexImage')
+      return
+    submitting.current = true
+    setPending(true)
+    setError('')
+    try {
+      const job = await api<LocalJob>('local-media/start', {
+        kind: 'image',
+        provider: 'codex',
+        chatId: id,
+        id: reviewing.id,
+        retryAt: retryImage?.updated,
+        prompt: brief,
+        codexModel: reviewing.reportedModel ?? reviewing.codexModel,
+        ...(referenceId ? { referenceId, shareReference: true } : {}),
+      })
+      setJobs((prev) => [...prev.filter((j) => j.id !== job.id), { ...job, sourcePrompt: reviewing.prompt }])
+      follow.current = true
+      showArrow(false)
+      close()
+      focus()
+    } catch (e) {
+      setError((e as Error).message)
+    } finally {
+      submitting.current = false
+      setPending(false)
+    }
+  }
+  const reviewVia = (t: ChatTurn) => reviewDestination(t, codexImagesReady)
+  function reviewBrief(t: ChatTurn, destination = reviewVia(t)) {
     const p = t.mediaPlan
     if (!p || !t.end || t.error || disabled) return
+    if (destination === 'codex' && !codexImagesReady) return showProviders()
     setReviewing(t)
+    if (destination === 'codex') return link('codexImage')
     if (destination === 'local') {
       selectReview({ kind: p.kind, brief: p.brief, batch: p.batch })
       link('local')
@@ -1424,7 +1673,7 @@ export default function Chat({ updateReady }: { updateReady: boolean }) {
         model: plannerId || model.id,
         project: project || undefined,
         prompt: prior?.prompt,
-        job,
+        job: job?.provider ? undefined : job,
       })
       studio(false, true)
       return
@@ -1704,6 +1953,7 @@ export default function Chat({ updateReady }: { updateReady: boolean }) {
       return
     }
     if (imgnBusy) return
+    if (busy && checkingStatus) return steer()
     if (busy) return last?.team ? warn('Wait for the team or stop this run first.') : steer()
     if (steering) return
     if (disabled || !prompt.trim()) return
@@ -1747,6 +1997,14 @@ export default function Chat({ updateReady }: { updateReady: boolean }) {
         parent: last?.id,
         prompt,
         model: model.id,
+        codexModel,
+        codexImages: (!target && wantsGPTImages) || undefined,
+        playMode:
+          !target && !search && playRequested && !spokenHandoff.current
+            ? shareAllowed && shareProof
+              ? 'visual'
+              : 'measure'
+            : undefined,
         effort,
         mediaTarget: target,
         auto:
@@ -1775,9 +2033,16 @@ export default function Chat({ updateReady }: { updateReady: boolean }) {
           !target &&
           prompt !== skipTool &&
           prompt !== skipPreview &&
-          !!(prefs.music || prefs.image !== 'auto' || prefs.video !== 'auto' || imgn.enabled),
+          !!(
+            wantsGPTImages ||
+            prefs.music ||
+            prefs.image !== 'auto' ||
+            prefs.video !== 'auto' ||
+            imgn.enabled
+          ),
         project: target ? undefined : project || undefined,
         notes: target || search ? [] : memory.noteIds(),
+        noteModel: !target && !search ? model.id : undefined,
         audit: audit || undefined,
         web: search,
         attachments: files,
@@ -1818,6 +2083,7 @@ export default function Chat({ updateReady }: { updateReady: boolean }) {
           'Write an original song for local Music 3. Return only a plain text block with Caption: and Lyrics: including verse and chorus sections. Text draft only. Brief follows.\n' +
           idea.trim(),
         model: model.id,
+        codexModel,
         effort,
         web: false,
         attachments: [],
@@ -1852,7 +2118,11 @@ export default function Chat({ updateReady }: { updateReady: boolean }) {
       setError((e as Error).message)
     }
   }
-  function reuse(t: ChatTurn) {
+  function reuse(t: ChatTurn, light = false) {
+    if (light && selected(t.model)) {
+      choose(selected(t.model)!)
+      reason('low')
+    }
     pickLocal(undefined)
     if (imgn.enabled) imgn.select(imgnChoice(t) ?? 'fortytwo')
     write(t.team ? 'use ' + (t.team.steps.length - 1) + ' agents to ' + t.prompt : t.prompt)
@@ -1945,7 +2215,9 @@ export default function Chat({ updateReady }: { updateReady: boolean }) {
         ? localModels[localKind].name
         : usingImgn
           ? (imgn.model?.name ?? 'imgnAI')
-          : model.name
+          : codexModel
+            ? codexModel
+            : model.name
   const empty = !chat && !jobs.length && !loading && !projectCard
   const updateSafe =
     updateReady &&
@@ -2184,6 +2456,16 @@ export default function Chat({ updateReady }: { updateReady: boolean }) {
           </button>
           <span className="headTitle">{chat?.title}</span>
           <div className="chatHeadActions">
+            <ActivityButton
+              chatId={id}
+              hasNewDraft={!!id && !!(drafts.current.get('')?.prompt || drafts.current.get('')?.files.length)}
+              list={list}
+              saveDraft={saveDraft}
+              openChat={openChat}
+              openLibrary={openLibrary}
+              navigate={navigate}
+              pending={pending || steering || loading}
+            />
             <PermissionButton active={!!grants} open={() => link('permissions')} />
             {!state.projects.length && (
               <div className="titlebar">
@@ -2229,8 +2511,14 @@ export default function Chat({ updateReady }: { updateReady: boolean }) {
                   // A scroll event may arrive after an earlier photo has decoded and
                   // grown the feed. Only stop following if the reader moved up.
                   const gap = el.scrollHeight - el.clientHeight - el.scrollTop
+                  // A collapsed attachment can clamp scrollTop just before the
+                  // keyboard or rotation resizes the viewport. Let the resize
+                  // observer finish that reflow before inferring a scroll up.
+                  const { width, height } = feedViewport.current
+                  const resized = width !== el.clientWidth || height !== el.clientHeight
                   if (gap < 68) follow.current = true
-                  else if (el.scrollTop < feedTop.current) follow.current = false
+                  else if (!resized && el.scrollTop < feedTop.current) follow.current = false
+                  if (resized) feedViewport.current = { width: el.clientWidth, height: el.clientHeight }
                   feedTop.current = el.scrollTop
                   showArrow(!follow.current)
                 }}
@@ -2241,7 +2529,18 @@ export default function Chat({ updateReady }: { updateReady: boolean }) {
                       <ImageGrid key={t[0].id + '-images'} jobs={t} library={openLibrary} update={setJobs} />
                     ) : 'created' in t ? (
                       <LocalTurn
-                        key={'job-' + t.id}
+                        key={'job-' + t.id + '-' + t.created}
+                        retryImage={
+                          !disabled &&
+                          t.provider === 'codex' &&
+                          chat?.turns.some((x) => x.id === t.id && x.mediaPlan)
+                            ? () =>
+                                reviewBrief(
+                                  chat!.turns.find((x) => x.id === t.id)!,
+                                  'codex',
+                                )
+                            : undefined
+                        }
                         initial={t}
                         onStatus={(latest) =>
                           setJobs((prev) => prev.map((j) => (j.id === latest.id ? { ...j, ...latest } : j)))
@@ -2309,19 +2608,23 @@ export default function Chat({ updateReady }: { updateReady: boolean }) {
                               <strong>
                                 {t.mediaPlan.count > 1
                                   ? t.mediaPlan.count + ' images'
-                                  : t.mediaPlan.via === 'local'
-                                    ? localModels[t.mediaPlan.kind].name
-                                    : t.mediaPlan.kind === 'video'
-                                      ? 'Video'
-                                      : 'Image'}{' '}
+                                  : reviewVia(t) === 'codex'
+                                    ? 'ChatGPT Images'
+                                    : reviewVia(t) === 'local'
+                                      ? localModels[t.mediaPlan.kind].name
+                                      : t.mediaPlan.kind === 'video'
+                                        ? 'Video'
+                                        : 'Image'}{' '}
                                 · Brief ready
                               </strong>
                               <span>
-                                {t.mediaPlan.via === 'ask'
+                                {reviewVia(t) === 'ask'
                                   ? 'Choose a provider'
-                                  : t.mediaPlan.via === 'local'
+                                  : reviewVia(t) === 'local'
                                     ? 'On this computer'
-                                    : 'imgnAI · Review credits'}
+                                    : reviewVia(t) === 'codex'
+                                      ? 'Uses your signed-in ChatGPT plan'
+                                      : 'imgnAI · Review credits'}
                                 {t.mediaPlan.seconds
                                   ? ' · ' +
                                     t.mediaPlan.seconds +
@@ -2330,6 +2633,20 @@ export default function Chat({ updateReady }: { updateReady: boolean }) {
                                   : ''}
                               </span>
                             </div>
+                            {codexImagesReady &&
+                              t.model === 'codex/chatgpt' &&
+                              reviewVia(t) !== 'codex' &&
+                              t.mediaPlan.kind === 'image' &&
+                              t.mediaPlan.count === 1 &&
+                              !privateBrief(t.prompt) && (
+                                <button
+                                  className="altRenderer"
+                                  disabled={disabled}
+                                  onClick={() => reviewBrief(t, 'codex')}
+                                >
+                                  Use ChatGPT Images
+                                </button>
+                              )}
                             <button disabled={disabled} onClick={() => reviewBrief(t)}>
                               <ArrowUpRight />
                               Review {t.mediaPlan.kind}
@@ -2476,6 +2793,18 @@ export default function Chat({ updateReady }: { updateReady: boolean }) {
                     <ArrowDown />
                   </button>
                 )}
+                {progress && !notice && (
+                  <div className="chatNotice runNotice" role="status">
+                    <span>
+                      <b>Live status · {progress.stage}</b>
+                      {progress.metric ? ' · ' + progress.metric : ''}
+                      {progress.detail && <small>{progress.detail}</small>}
+                    </span>
+                    <button className="quiet" aria-label="Dismiss status" onClick={() => showStatus('')}>
+                      <X />
+                    </button>
+                  </div>
+                )}
                 {notice && (
                   <div className="chatNotice" role="alert">
                     {notice}
@@ -2553,6 +2882,39 @@ export default function Chat({ updateReady }: { updateReady: boolean }) {
                     <ArrowUpRight />
                   </button>
                 )}
+                {mayTest && current && !action && !previewAction && (
+                  <div className="playOptions">
+                    <label title="Test in an isolated desktop and phone preview before review. Allows one bounded continuation for a truncated manual draft.">
+                      <input
+                        type="checkbox"
+                        checked={playRequested}
+                        onChange={(e) => {
+                          chooseTest(e.target.checked)
+                          setProof(false)
+                        }}
+                      />
+                      Test draft
+                    </label>
+                    {shareAllowed && (
+                      <label title="Allow this model to inspect the automatically captured desktop and phone images for this turn only.">
+                        <input
+                          type="checkbox"
+                          checked={shareProof}
+                          onChange={(e) => setProof(e.target.checked)}
+                        />
+                        Share frames with {providerName}
+                      </label>
+                    )}
+                    {playRequested && (
+                      <small>
+                        {shareProof && shareAllowed
+                          ? 'Screenshots included for this turn'
+                          : 'Screenshots stay here'}{' '}
+                        · Up to 4 passes
+                      </small>
+                    )}
+                  </div>
+                )}
                 <div className={'composer ' + (busy && !imgnBusy ? 'responding' : '')}>
                   {(files.length > 0 ||
                     current ||
@@ -2608,7 +2970,9 @@ export default function Chat({ updateReady }: { updateReady: boolean }) {
                       {files.map((a, i) => (
                         <span key={i}>
                           {a.image ? <img src={a.image} alt="" /> : <FileText />}
-                          {a.name}
+                          <b className="attachmentName" style={{ fontWeight: 'inherit' }}>
+                            {a.name}
+                          </b>
                           <button
                             aria-label={'Remove ' + a.name}
                             onClick={() => setFiles(files.filter((_, n) => i !== n))}
@@ -2631,7 +2995,9 @@ export default function Chat({ updateReady }: { updateReady: boolean }) {
                         : busy
                           ? last.team
                             ? 'Draft a follow-up while the team works…'
-                            : 'Steer this run with a new instruction…'
+                            : last.liveSteer
+                              ? 'Steer this turn now…'
+                              : 'Ask for status or steer this run…'
                           : localKind
                             ? 'Describe your ' + localKind + '…'
                             : usingImgn
@@ -2751,6 +3117,18 @@ export default function Chat({ updateReady }: { updateReady: boolean }) {
                         <ChevronDown />
                       </button>
                     ) : null}
+                    {busy && !imgnBusy && !checkingStatus && (
+                      <button
+                        type="button"
+                        className="checkRun"
+                        aria-label="Status"
+                        aria-pressed={!!progress}
+                        title="Show live progress without sending a message"
+                        onClick={() => showStatus(progress ? '' : last.id)}
+                      >
+                        <Clock3 /> <span>Status</span>
+                      </button>
+                    )}
                     <button
                       className="voiceLaunch quiet"
                       title="Dictation and live voice (Alt+V)"
@@ -2766,22 +3144,27 @@ export default function Chat({ updateReady }: { updateReady: boolean }) {
                       </button>
                     ) : busy ? (
                       <>
-                        {!last.team && last.auto?.stage !== 'checking' && (
+                        {(checkingStatus || (!last.team && last.auto?.stage !== 'checking')) && (
                           <button
                             className="steerButton"
-                            title="Send a text instruction at the next model request"
-                            aria-label="Steer"
+                            title={
+                              checkingStatus
+                                ? 'Show live progress without changing the request'
+                                : last.liveSteer
+                                  ? 'Send a change to this active Codex turn'
+                                  : 'Queue a change for the next model request'
+                            }
+                            aria-label={checkingStatus ? 'Status' : 'Steer'}
                             disabled={
                               steering ||
                               pending ||
-                              !!localKind ||
-                              !!asking ||
-                              !!imgn.decision.imgn ||
+                              (!checkingStatus && (!!localKind || !!asking || !!imgn.decision.imgn)) ||
                               !prompt.trim()
                             }
                             onClick={steer}
                           >
-                            {steering ? <LoaderCircle /> : <CornerDownLeft />}Steer
+                            {steering ? <LoaderCircle /> : checkingStatus ? <Clock3 /> : <CornerDownLeft />}
+                            {checkingStatus ? 'Status' : 'Steer'}
                           </button>
                         )}
                         <button
@@ -2837,11 +3220,13 @@ export default function Chat({ updateReady }: { updateReady: boolean }) {
                         ? localModels[target.kind].name +
                           ' on PC' +
                           (grants?.renders && !reviewOnly(prompt) && !plannerId ? ' · Auto-render' : '')
-                        : target.via === 'ask'
-                          ? 'Choose provider'
-                          : grants?.credits && !files.length && !plannerId && !reviewOnly(prompt)
-                            ? 'imgnAI · Auto up to ' + grants.credits + ' credits'
-                            : 'imgnAI review'}
+                        : target.via === 'codex'
+                          ? 'ChatGPT Images · Review first'
+                          : target.via === 'ask'
+                            ? 'Choose provider'
+                            : grants?.credits && !files.length && !plannerId && !reviewOnly(prompt)
+                              ? 'imgnAI · Auto up to ' + grants.credits + ' credits'
+                              : 'imgnAI review'}
                     </span>
                     {target.via === 'local' && (
                       <button className="quiet" onClick={() => setBypass(prompt)}>
@@ -3015,7 +3400,7 @@ export default function Chat({ updateReady }: { updateReady: boolean }) {
         <Sheet
           key={panel}
           close={close}
-          locked={(panel === 'imgn' || panel === 'local') && pending}
+          locked={(panel === 'imgn' || panel === 'local' || panel === 'codexImage') && pending}
           title={
             (
               {
@@ -3029,6 +3414,7 @@ export default function Chat({ updateReady }: { updateReady: boolean }) {
                 models: 'Choose a model',
                 provider: 'Choose a provider',
                 local: 'Review local generation',
+                codexImage: 'ChatGPT Images',
                 imgn: 'Review imgnAI request',
                 search: 'Search chats',
                 folder: 'Work in a folder',
@@ -3119,6 +3505,23 @@ export default function Chat({ updateReady }: { updateReady: boolean }) {
               started={loadList}
             />
           )}
+          {panel === 'codexImage' &&
+            plan &&
+            reviewing &&
+            (codexImagesReady ? (
+              <CodexImageReview
+                key={reviewing.id}
+                brief={retryImage?.prompt ?? plan.brief}
+                model={reviewing.reportedModel ?? reviewing.codexModel}
+                prior={priorStills}
+                pending={pending}
+                send={sendGPTImage}
+              />
+            ) : (
+              <small role="alert">
+                ChatGPT Images is unavailable. Check your connection and privacy settings.
+              </small>
+            ))}
           {panel === 'provider' && plan && reviewing && (
             <>
               <button className="pickLine" onClick={() => reviewBrief(reviewing, 'local')}>
@@ -3191,7 +3594,7 @@ export default function Chat({ updateReady }: { updateReady: boolean }) {
               key={reviewing?.id ?? reviewKind}
               approvalId={reviewing?.id}
               planned={plan}
-              priorStills={priorStills}
+              priorStills={priorStills.filter((j) => !j.provider)}
               suggestStill={!!reviewing && suggestPriorStill(reviewing.prompt)}
               kind={reviewKind}
               draftSong={
@@ -3267,36 +3670,85 @@ export default function Chat({ updateReady }: { updateReady: boolean }) {
                     </small>
                   </span>
                 </button>
+                <ModelDiagnostics
+                  model={model.id}
+                  chat={chat}
+                  project={!!project}
+                  web={web}
+                  webBlocked={!!webBlocked}
+                  openProviders={showProviders}
+                  openSettings={() => navigate('Settings')}
+                  openSetup={() => link('setup')}
+                />
                 {choices.length > 0 && <p>Chat models · prices per million tokens</p>}
                 {choices.map((c) => (
-                  <button
-                    className="pickLine"
-                    key={c.id}
-                    onClick={() => {
-                      if (explicitLocal && !isLocalChat(c.id)) {
-                        setError(
-                          'This draft requests local generation. Remove that instruction before selecting an online model.',
-                        )
-                        return
-                      }
-                      choose(c)
-                      if (chatProvider(c.id) !== 'Fortytwo') online(false)
-                      localStorage.setItem('laserlab.model', c.id)
-                      useFortytwo()
-                    }}
-                  >
-                    <span>
-                      {c.name}
-                      <small>
-                        {isLocalChat(c.id)
-                          ? 'On this PC · text only'
-                          : c.id === 'codex/chatgpt'
-                            ? 'Signed-in plan · text only'
-                            : chatProvider(c.id) + ' · $' + c.input + ' input · $' + c.output + ' output'}
-                      </small>
-                    </span>
-                    {!generating && model.id === c.id && <Check />}
-                  </button>
+                  <Fragment key={c.id}>
+                    <button
+                      className="pickLine"
+                      onClick={() => {
+                        if (explicitLocal && !isLocalChat(c.id)) {
+                          setError(
+                            'This draft requests local generation. Remove that instruction before selecting an online model.',
+                          )
+                          return
+                        }
+                        choose(c)
+                        if (chatProvider(c.id) !== 'Fortytwo') online(false)
+                        localStorage.setItem('laserlab.model', c.id)
+                        useFortytwo()
+                      }}
+                    >
+                      <span>
+                        {c.name}
+                        <small>
+                          {isLocalChat(c.id)
+                            ? c.vision
+                              ? 'On this PC · text and images'
+                              : 'On this PC · text only'
+                            : c.id === 'codex/chatgpt'
+                              ? state.codexModels
+                                ? 'Signed-in plan · Images and tools'
+                                : 'Signed-in plan'
+                              : chatProvider(c.id) + ' · $' + c.input + ' input · $' + c.output + ' output'}
+                        </small>
+                      </span>
+                      {!generating && model.id === c.id && <Check />}
+                    </button>
+                    {c.id === 'codex/chatgpt' && state.codexModels && !state.localOnly && !explicitLocal && (
+                      <>
+                        <CodexChoices
+                          choice={codexChoice}
+                          pick={(id) => {
+                            if (id) localStorage.setItem('laserlab.codexModel', id)
+                            else localStorage.removeItem('laserlab.codexModel')
+                            setCodexChoice(id)
+                            choose(c)
+                            online(false)
+                            localStorage.setItem('laserlab.model', c.id)
+                            useFortytwo()
+                          }}
+                        />
+                        {codexImagesReady && (
+                          <label className="chatPermission codexPref">
+                            <input
+                              type="checkbox"
+                              checked={preferGPTImages}
+                              onChange={(e) => {
+                                preferImages(e.target.checked)
+                                localStorage.setItem('laserlab.codexImages', e.target.checked ? 'yes' : 'no')
+                              }}
+                            />
+                            <span>
+                              Prefer ChatGPT Images
+                              <small>
+                                Single images in ChatGPT chats on this device. Review before generating.
+                              </small>
+                            </span>
+                          </label>
+                        )}
+                      </>
+                    )}
+                  </Fragment>
                 ))}
                 <small>
                   The selected provider receives eligible chat context and attachments. Local chat turns stay

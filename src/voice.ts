@@ -86,3 +86,16 @@ export function speechChunk(raw: string, done: boolean) {
   }
   return done || fence > 0 ? safe.length : 0
 }
+
+// Peek without moving the playback cursor. This keeps streaming lookahead
+// and the spoken transcript aligned even when Markdown fences are skipped.
+export function nextPhrase(raw: string, offset: number, done: boolean) {
+  while (offset < raw.length) {
+    const remaining = raw.slice(offset)
+    const count = speechChunk(remaining, done)
+    if (!count) return
+    offset += count
+    const text = spokenText(remaining.slice(0, count))
+    if (text) return { text, offset }
+  }
+}

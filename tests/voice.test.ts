@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { once } from 'node:events'
 import { existsSync, readdirSync } from 'node:fs'
 import { chromium } from 'playwright'
-import { insertTranscript, spokenText, speechChunk, transcript } from '../src/voice'
+import { insertTranscript, nextPhrase, spokenText, speechChunk, transcript } from '../src/voice'
 
 test('voice · merge alternatives, replace selections and skip incomplete code', () => {
   assert.equal(
@@ -29,6 +29,12 @@ test('voice · merge alternatives, replace selections and skip incomplete code',
   assert.equal(speechChunk('Wait for the full sentence', false), 0)
   assert.equal(speechChunk('~~~js\nHidden content.', false), 0)
   assert.equal(speechChunk('Hello. More', false), 6)
+  const text = 'Hello. ~~~js\nprivateData();\n~~~ **Welcome** back. Last sentence'
+  const next = nextPhrase(text, 6, false)!
+  assert.equal(next.text, 'Welcome back.')
+  assert.equal(nextPhrase(text, next.offset, false), undefined)
+  assert.equal(nextPhrase(text, next.offset, true)?.text, 'Last sentence')
+  assert.equal(nextPhrase('Hello. ~~~js\nprivateData();', 6, false), undefined)
 })
 
 type SpeechLog = {
@@ -39,7 +45,7 @@ type SpeechLog = {
   read: { text: string; lang: string; name: string }[]
 }
 type EventData = {
-  op: 'interim' | 'final' | 'end' | 'denied' | 'network' | 'complete' | 'hide' | 'show'
+  op: 'interim' | 'final' | 'end' | 'denied' | 'network' | 'complete' | 'silent' | 'hide' | 'show'
   text?: string
 }
 type FakeWindow = Window & { voiceTest: { log: SpeechLog; emit: (event: EventData) => void } }
@@ -72,7 +78,7 @@ function installFakeDevice() {
     lang = ''
     voice?: { name: string }
     text: string
-    onend!: () => void
+    onend!: (event?: { elapsedTime: number }) => void
     constructor(text: string) {
       this.text = text
     }
@@ -105,6 +111,7 @@ function installFakeDevice() {
           } else if (op === 'denied') mic.onerror({ error: 'not-allowed' })
           else if (op === 'network') mic.onerror({ error: 'network' })
           else if (op === 'complete') utterance.onend()
+          else if (op === 'silent') utterance.onend({ elapsedTime: 0 })
           else if (op === 'end') mic.onend()
           else mic.onresult({ results: [{ 0: { transcript: text }, isFinal: op === 'final' }] })
         },
@@ -170,7 +177,7 @@ test(
         'Partial response without a final event',
         'Waiting for the next chunk',
         'A last reply.',
-        'Welcome back.',
+        'Welcome back. ~~~js\nprivateData();\n~~~ This is the next sentence.',
         JSON.stringify({ kind: 'image', brief: ferryBrief }),
       ][n - 1]
       assert(text)
@@ -517,6 +524,12 @@ test(
       await btn('Test speaker').waitFor({ timeout: 12000 })
       assert.equal(await output.inputValue(), 'pc')
       assert.equal(clips, 2)
+      await output.selectOption('fake-en')
+      await btn('Test speaker').click()
+      await emit('silent')
+      await btn('Test speaker').waitFor()
+      assert.equal(await output.inputValue(), 'pc')
+      assert.equal(clips, 3)
       assert.equal(calls.length, 7)
       assert.equal((await log()).languages.length, started)
       await btn('Close').click()
@@ -526,11 +539,15 @@ test(
         r.fulfill({ json: { english: true, playback: true, neural: true } }),
       )
       const heard: string[] = []
+      const phrases: string[] = []
       const introductions: string[] = []
       await page.route(origin + '/api/voice/speak', async (r) => {
         const { voice, text } = r.request().postDataJSON()
         if (text === 'Hey, it’s Laser Lab. What would you like to work on today?') introductions.push(voice)
-        else heard.push(voice)
+        else {
+          heard.push(voice)
+          phrases.push(text)
+        }
         await r.fulfill({ contentType: 'audio/wav', body: audio })
       })
       await btn('Voice').click()
@@ -602,13 +619,28 @@ test(
       // A new Live turn with browser recognition must still arm Web Audio
       // from the tap even though the recorder does not need a context.
       await source.selectOption('browser')
+      await page.evaluate(() => {
+        const start = AudioBufferSourceNode.prototype.start
+        AudioBufferSourceNode.prototype.start = function (...args: Parameters<typeof start>) {
+          document.body.dataset.phrasePlaying = 'yes'
+          this.addEventListener('ended', () => delete document.body.dataset.phrasePlaying)
+          return start.apply(this, args)
+        }
+      })
       await btn('Start live voice').click()
       await state('listening')
+      const lookahead = page.waitForRequest(
+        (r) => r.url().endsWith('/voice/speak') && r.postDataJSON().text === 'This is the next sentence.',
+      )
       await emit('final', 'Say welcome back.')
       await emit('end')
       await state('speaking')
+      // The second phrase is synthesized before the first has finished.
+      await lookahead
+      assert.equal(await page.locator('body').getAttribute('data-phrase-playing'), 'yes')
       await state('listening')
-      assert.deepEqual(heard, ['bf_emma'])
+      assert.deepEqual(heard, ['bf_emma', 'bf_emma'])
+      assert.deepEqual(phrases, ['Welcome back.', 'This is the next sentence.'])
       assert.equal(await page.locator('body').getAttribute('data-standard'), null)
       const activeMic = (await log()).aborted
       await page.evaluate(() => window.dispatchEvent(new Event('pagehide')))

@@ -135,7 +135,10 @@ const generate = z.strictObject({
       id: id.optional(),
       parent: id.optional(),
       direction: z
-        .strictObject({ request: z.string().trim().min(1).max(32000), target: targetSchema })
+        .strictObject({
+          request: z.string().trim().min(1).max(32000),
+          target: targetSchema.refine((t) => t.via !== 'codex'),
+        })
         .optional(),
     })
     .optional(),

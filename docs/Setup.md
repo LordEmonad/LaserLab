@@ -18,7 +18,7 @@ Use **Settings → Model providers** to choose where chat runs. [Compare provide
 
 - **Ollama or LM Studio** uses a local model server on the same computer. Start the service, select **Detect models**, choose a model, then select **Use model**. Enable **Local models only** to restrict chat model choices. Check media services separately.
 - **OpenAI API or Claude API** accepts a key for the current server session, a Windows-protected key when available, or a key supplied through the server environment.
-- **Codex** uses the official CLI and **Sign in with ChatGPT** for online text chat. Account limits apply.
+- **[Codex with ChatGPT](Providers.md#codex-with-chatgpt)** uses the official CLI on the host. Choose **Sign in with ChatGPT** or, if already signed in, **Test connection** and **Enable**. Open **ChatGPT model** under **ChatGPT via Codex** in the chat picker. Your ChatGPT plan limits apply.
 
 ### Fortytwo, the default
 
@@ -43,6 +43,8 @@ The environment takes priority over a saved key.
 New workspaces start with a **$0** lifetime limit. In **Settings → Spending and resource limits**, save a workspace limit and optionally a lower per-audit or chat-turn limit. Fortytwo, OpenAI API and Claude API requests share the dollar budget. The app records estimates and reserves funds for pending or uncertain requests. Each provider handles its own billing. These limits do not add credit to an account.
 
 ## Optional media
+
+For [ChatGPT Images](Providers.md#chatgpt-images), connect Codex and select **ChatGPT via Codex**. Ask for one image. The model picker has **Prefer ChatGPT Images** on by default for ChatGPT chats on this device. Review and approve each image. This uses the signed-in ChatGPT plan when the image tool is available. LaserLab never switches to another renderer automatically if it fails.
 
 For imgnAI, open its settings and enable the catalog. To generate, enter the Katana API key and secret together. The server can keep them in memory for that session or save them with Windows protection when selected. A valid `IMGN_API_KEY` and `IMGN_API_SECRET` pair in the server environment takes priority.
 

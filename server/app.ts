@@ -4,6 +4,7 @@ import { join, resolve } from 'node:path'
 import express from 'express'
 import { mountWork } from './work'
 import { mountChat } from './chat'
+import { mountActivity } from './activity'
 import { mountTeam } from './team'
 import { mountImgn } from './imgn'
 import { mountControl } from './control'
@@ -131,6 +132,11 @@ export function createApp() {
       studio: db.studioConfig(),
       ready: modelReady(),
       voicePrompts: true,
+      codexModels: true,
+      codexImages: true,
+      withdrawSteering: true,
+      liveSteering: true,
+      playtesting: true,
       batch: activePortfolio(),
       ...db.spending(),
       catalog: CATALOG,
@@ -165,6 +171,7 @@ export function createApp() {
   })
   mountProviders(app, db)
   mountChat(app)
+  mountActivity(app)
   mountTeam(app)
   mountImgn(app)
   mountControl(app)

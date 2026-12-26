@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 import { constants } from 'node:fs'
 import { lstat, open } from 'node:fs/promises'
 import { isAbsolute } from 'node:path'
@@ -14,20 +14,24 @@ import { imageLimit } from '../localImages'
 import { sameFile } from './fileIdentity'
 import { h3Status, runH3, H3ReferenceError, checkEditSource } from './localH3'
 import { musicStatus, runMusic } from './localMusic'
-import { providerKey } from './credential'
+import { codexImage, codexModelId } from './codexProvider'
+import { ModelError } from './modelStream'
+import { isLocalOnly, providerConfig } from './providers'
 import { redact } from './modelPrivacy'
 import { sensitiveText } from './repoSource'
-import { db } from './store'
+import { data, db } from './store'
+import { inspectionQueue } from './mediaInspection'
 import { galleryPreviews, phonePreviews } from './phoneVideo'
 
 type Progress = (message: string) => void
 type Adapter = {
+  codexImage?: typeof codexImage
   h3Status: typeof h3Status
   musicStatus: typeof musicStatus
   runH3: typeof runH3
   runMusic: typeof runMusic
 }
-const adapters: Adapter = { h3Status, musicStatus, runH3, runMusic }
+const adapters: Adapter = { h3Status, musicStatus, runH3, runMusic, codexImage }
 const base = '/api/local-media'
 const chunk = 1024 * 1024
 const idField = z.uuid().transform((id) => id.toLowerCase())
@@ -39,6 +43,10 @@ const startRequest = z
     id: idField.optional(),
     chatId: idField.optional(),
     referenceId: idField.optional(),
+    provider: z.literal('codex').optional(),
+    codexModel: codexModelId.optional(),
+    shareReference: z.literal(true).optional(),
+    retryAt: z.number().int().positive().optional(),
     newChat: z.literal(true).optional(),
     seconds: z.union([z.literal(5), z.literal(10)]).optional(),
   })
@@ -89,10 +97,8 @@ class Problem extends Error {
   }
 }
 function privateText(text: string) {
-  return (
-    sensitiveText(text) ||
-    [providerKey(), process.env.IMGN_API_KEY, process.env.IMGN_API_SECRET].some((k) => k && text.includes(k))
-  )
+  // Includes all registered provider secrets, including current session keys.
+  return sensitiveText(text)
 }
 function message(raw: string | undefined, fallback: string) {
   if (
@@ -134,7 +140,16 @@ export function localMediaStatus() {
   return status(adapters)
 }
 
-type Slot = { job: LocalJob; controller: AbortController; notify?: Progress; finish: (job: LocalJob) => void }
+type ApprovedReference = { id: string; digest: string }
+const digest = (bytes: Buffer) => createHash('sha256').update(bytes).digest('hex')
+type Slot = {
+  job: LocalJob
+  controller: AbortController
+  notify?: Progress
+  // Never expose or persist consent in a reusable job object.
+  approvedReference?: ApprovedReference
+  finish: (job: LocalJob) => void
+}
 
 // One shared queue services HTTP requests and scheduled routines. Only this
 // process owns the workspace lease. Reopening never replays an interrupted job.
@@ -148,7 +163,7 @@ export function createLocalMediaService(database: DatabaseSync, api: Adapter) {
   const purge = database.prepare('DELETE FROM local_media_chunks WHERE id=?')
   const insert = database.prepare('INSERT INTO local_media_chunks VALUES(?,?,?)')
   function save(job: LocalJob) {
-    job.updated = Date.now()
+    job.updated = Math.max(job.created, Date.now())
     write.run(job.status, JSON.stringify(job), job.id)
   }
   function lookup(id: string): LocalJob {
@@ -156,9 +171,17 @@ export function createLocalMediaService(database: DatabaseSync, api: Adapter) {
     if (!raw) throw new Problem('This item is no longer in the local library.', 404)
     return JSON.parse(String(raw))
   }
+  function hostedEngine(job: Pick<LocalJob, 'prompt' | 'codexModel'>) {
+    if (isLocalOnly()) throw new Problem('Local-only mode is on. ChatGPT image generation is paused.', 403)
+    if (!api.codexImage || providerConfig('codex/chatgpt')?.kind !== 'codex')
+      throw new Problem('Enable Codex and sign in with ChatGPT in Providers to generate an image.', 503)
+    if (privateText(job.prompt) || (job.codexModel && privateText(job.codexModel)))
+      throw new Problem('Remove private credentials from the prompt or model.')
+    return api.codexImage
+  }
   // Read only immutable, completed local results. Check again at dispatch so
   // deleting a queued edit's source cannot turn it into a text-only render.
-  function referenceImage(id: string, chatId?: string | null) {
+  function referenceImage(id: string, chatId?: string | null, approval?: ApprovedReference) {
     const source = lookup(id)
     const file = source.result
     if (
@@ -194,18 +217,50 @@ export function createLocalMediaService(database: DatabaseSync, api: Adapter) {
         return data
       }),
     )
-    // Check the header before decoding. The H3 still workflow saves non-interlaced PNGs.
-    if (!formats.image.valid(bytes) || bytes.readUInt32BE(8) !== 13 || bytes[28] !== 0) throw invalid
+    if (!approval) return checkedPng(bytes, invalid)
+    // The exact bytes were decoded at approval. Do not decode them again on
+    // the event loop or trust a same-ID replacement while waiting for Codex.
+    if (approval.id !== id || approval.digest !== digest(bytes))
+      throw new Problem('The selected reference changed before sending.')
+    return bytes
+  }
+  function checkedPng(bytes: Buffer, invalid: Problem) {
+    // Bound both hosted results and references before decoding any pixels.
+    if (!Buffer.isBuffer(bytes) || bytes.length < 45 || bytes.length > 16 * chunk) throw invalid
+    if (
+      !formats.image.valid(bytes) ||
+      bytes.readUInt32BE(8) !== 13 ||
+      bytes[28] !== 0 ||
+      bytes.readBigUInt64BE(bytes.length - 8) !== 0x49454e44ae426082n
+    )
+      throw invalid
     const width = bytes.readUInt32BE(16),
       height = bytes.readUInt32BE(20)
     if (!width || !height || width > 4096 || height > 4096 || width * height > 8_000_000)
-      throw new Problem('Choose a reference up to 8 megapixels and 4,096 pixels per side.')
+      throw new Problem('Images must be at most 8 megapixels and 4,096 pixels per side.')
     try {
       PNG.sync.read(bytes)
     } catch {
       throw invalid
     }
     return bytes
+  }
+  function storeHosted(slot: Slot, output: Buffer): LocalResult {
+    const bytes = checkedPng(output, new Problem('ChatGPT did not return a valid PNG image.'))
+    const { id } = slot.job
+    const url = base + '/download/' + id
+    for (let offset = 0; offset < bytes.length; offset += chunk) {
+      slot.controller.signal.throwIfAborted()
+      insert.run(id, offset / chunk, bytes.subarray(offset, offset + chunk))
+    }
+    return {
+      id,
+      kind: 'image',
+      url,
+      download: url + '?download=1',
+      bytes: bytes.length,
+      mime: formats.image.mime,
+    }
   }
   for (const item of database
     .prepare("SELECT id FROM local_media_jobs WHERE status IN ('running','queued')")
@@ -222,6 +277,7 @@ export function createLocalMediaService(database: DatabaseSync, api: Adapter) {
 
   const previews = phonePreviews()
   const tiles = galleryPreviews()
+  const inspections = inspectionQueue(data)
   const waiting: Slot[] = []
   let active: Slot | undefined
 
@@ -272,7 +328,10 @@ export function createLocalMediaService(database: DatabaseSync, api: Adapter) {
 
   function progress(slot: Slot, raw: string) {
     if (active !== slot || slot.controller.signal.aborted || slot.job.status !== 'running') return
-    const line = message(raw, 'Generating locally…')
+    const line = message(
+      raw,
+      slot.job.provider === 'codex' ? 'Generating with ChatGPT…' : 'Generating locally…',
+    )
     if (slot.job.progress === line) return
     slot.job.progress = line
     save(slot.job)
@@ -291,22 +350,53 @@ export function createLocalMediaService(database: DatabaseSync, api: Adapter) {
       signal.throwIfAborted()
       job.status = 'running'
       const report = (line: string) => progress(slot, line)
-      report('Starting local generation…')
+      report(job.provider === 'codex' ? 'Starting ChatGPT image generation…' : 'Starting local generation…')
       signal.throwIfAborted()
-      const output =
-        job.kind === 'music'
-          ? await api.runMusic(job.prompt, signal, report)
-          : await api.runH3(
-              job.kind,
-              job.prompt,
-              signal,
-              report,
-              job.seconds,
-              job.referenceId ? referenceImage(job.referenceId, job.chatId) : undefined,
-            )
-      signal.throwIfAborted()
-      report('Saving to the local library…')
-      const result = await store(slot, output)
+      let result: LocalResult
+      if (job.provider === 'codex') {
+        const generate = hostedEngine(job)
+        if (job.referenceId !== slot.approvedReference?.id)
+          throw new Problem('Approve the selected image before sharing it with ChatGPT.')
+        const reference = job.referenceId
+          ? referenceImage(job.referenceId, job.chatId, slot.approvedReference)
+          : undefined
+        const output = await generate(job.prompt, signal, {
+          model: job.codexModel,
+          progress: report,
+          reference,
+          // Authentication and model discovery can take time. Recheck privacy
+          // and the exact reference before any user content leaves the host.
+          beforeSend: () => {
+            signal.throwIfAborted()
+            try {
+              hostedEngine(job)
+              if (slot.approvedReference)
+                referenceImage(slot.approvedReference.id, job.chatId, slot.approvedReference)
+            } catch (error) {
+              if (error instanceof Problem) throw new ModelError(error.message)
+              throw error
+            }
+          },
+        })
+        signal.throwIfAborted()
+        report('Saving to the local library…')
+        result = storeHosted(slot, output)
+      } else {
+        const output =
+          job.kind === 'music'
+            ? await api.runMusic(job.prompt, signal, report)
+            : await api.runH3(
+                job.kind,
+                job.prompt,
+                signal,
+                report,
+                job.seconds,
+                job.referenceId ? referenceImage(job.referenceId, job.chatId) : undefined,
+              )
+        signal.throwIfAborted()
+        report('Saving to the local library…')
+        result = await store(slot, output)
+      }
       signal.throwIfAborted()
       job.result = result
       job.status = 'complete'
@@ -320,7 +410,12 @@ export function createLocalMediaService(database: DatabaseSync, api: Adapter) {
         job.error =
           error instanceof Problem || error instanceof H3ReferenceError
             ? error.message
-            : 'Local generation failed. Check the engine and available disk space.'
+            : job.provider === 'codex'
+              ? message(
+                  error instanceof ModelError ? error.message : undefined,
+                  'ChatGPT image generation failed. Check your sign-in and usage limits.',
+                )
+              : 'Local generation failed. Check the engine and available disk space.'
       purge.run(job.id)
       save(job)
     } finally {
@@ -353,7 +448,8 @@ export function createLocalMediaService(database: DatabaseSync, api: Adapter) {
     }
     if (active?.job.id === id) {
       active.controller.abort()
-      active.job.progress = 'Stopping local generation…'
+      active.job.progress =
+        active.job.provider === 'codex' ? 'Stopping ChatGPT image generation…' : 'Stopping local generation…'
       save(active.job)
       return active.job
     }
@@ -364,11 +460,29 @@ export function createLocalMediaService(database: DatabaseSync, api: Adapter) {
     const { kind, prompt, id = randomUUID() } = input
     const seconds = kind === 'video' ? (input.seconds ?? 5) : undefined
     if (privateText(prompt)) throw new Problem('Remove private credentials from the prompt.')
-    if (read.get(id)) {
+    if (input.provider === 'codex') hostedEngine(input)
+    // Retry only the exact failed attempt the user just reviewed. Claim its slot
+    // inside submit's transaction so double taps and stale tabs cannot rerun it.
+    if (input.retryAt !== undefined) {
+      const prior = lookup(id)
+      if (
+        !input.chatId ||
+        input.provider !== 'codex' ||
+        prior.provider !== 'codex' ||
+        prior.kind !== 'image' ||
+        prior.chatId !== input.chatId ||
+        prior.updated !== input.retryAt ||
+        (prior.status !== 'failed' && prior.status !== 'cancelled') ||
+        prior.result
+      )
+        throw new Problem('This image request has changed. Reopen the chat before retrying.', 409)
+    } else if (read.get(id)) {
       const existing = lookup(id)
       if (
         (existing.chatId ?? null) !== (input.chatId ?? null) ||
         existing.referenceId !== input.referenceId ||
+        existing.provider !== input.provider ||
+        existing.codexModel !== input.codexModel ||
         existing.kind !== kind ||
         existing.prompt !== prompt ||
         (kind === 'video' && (existing.seconds ?? 5) !== seconds)
@@ -378,33 +492,45 @@ export function createLocalMediaService(database: DatabaseSync, api: Adapter) {
     }
     if (waiting.length + Number(!!active) >= imageLimit)
       throw new Problem('The local queue is full. Wait for a job or cancel one.', 429)
+    let approvedReference: ApprovedReference | undefined
     if (input.referenceId) {
-      checkEditSource(kind, prompt)
-      referenceImage(input.referenceId, input.chatId)
+      if (!input.provider) checkEditSource(kind, prompt)
+      const bytes = referenceImage(input.referenceId, input.chatId)
+      if (input.shareReference) approvedReference = { id: input.referenceId, digest: digest(bytes) }
     }
-    const available = status(api)
-    if (!available[kind])
+    const available = !input.provider && status(api)
+    if (available && !available[kind])
       throw new Problem(
         (kind === 'music' ? available.musicReason : available.h3Reason) ?? 'This local model is unavailable.',
         503,
       )
-    const now = Date.now()
+    const now = Math.max(Date.now(), (input.retryAt ?? 0) + 1)
     const job: LocalJob = {
       id,
       chatId: input.chatId ?? null,
       ...(input.referenceId ? { referenceId: input.referenceId } : {}),
+      ...(input.provider ? { provider: input.provider } : {}),
+      ...(input.codexModel ? { codexModel: input.codexModel } : {}),
       ...(input.title ? { imageTitle: input.title } : {}),
       kind,
       prompt,
       ...(seconds ? { seconds } : {}),
       status: 'queued',
-      progress: 'In the local queue.',
+      progress: input.provider === 'codex' ? 'Queued for ChatGPT image generation.' : 'In the local queue.',
       created: now,
       updated: now,
     }
-    database.prepare('INSERT INTO local_media_jobs VALUES(?,?,?)').run(id, job.status, JSON.stringify(job))
+    if (input.retryAt !== undefined) write.run(job.status, JSON.stringify(job), id)
+    else
+      database.prepare('INSERT INTO local_media_jobs VALUES(?,?,?)').run(id, job.status, JSON.stringify(job))
     const done = new Promise<LocalJob>((finish) =>
-      waiting.push({ job, notify, finish, controller: new AbortController() }),
+      waiting.push({
+        job,
+        notify,
+        finish,
+        controller: new AbortController(),
+        approvedReference,
+      }),
     )
     return { job, done }
   }
@@ -424,17 +550,18 @@ export function createLocalMediaService(database: DatabaseSync, api: Adapter) {
       return id
     }
     const now = Date.now()
-    const name = { image: 'H3 Image', video: 'H3 Video', music: 'Music 3' }[kind]
+    const hosted = items[0].provider === 'codex'
+    const name = hosted ? 'ChatGPT Image' : { image: 'H3 Image', video: 'H3 Video', music: 'Music 3' }[kind]
     const chat: Conversation = {
       id,
-      title: 'Local · ' + name,
+      title: hosted ? name : 'Local · ' + name,
       updated: now,
       turns: [
         {
           localOnly: true,
           id: randomUUID(),
           prompt: name,
-          model: 'On this computer',
+          model: hosted ? 'ChatGPT via Codex' : 'On this computer',
           effort: '',
           start: now,
           end: now,
@@ -480,6 +607,17 @@ export function createLocalMediaService(database: DatabaseSync, api: Adapter) {
   }
   function start(body: unknown) {
     const { newChat, ...input } = startRequest.parse(body)
+    if ((input.provider && input.kind !== 'image') || (input.codexModel && !input.provider))
+      throw new Problem('Only ChatGPT image requests can choose a Codex model.')
+    if (input.retryAt !== undefined && (!input.id || !input.chatId || newChat || !input.provider))
+      throw new Problem('Retry a ChatGPT image from its original conversation.')
+    const sharing = input.provider === 'codex' && !!input.referenceId
+    if (sharing !== !!input.shareReference)
+      throw new Problem(
+        sharing
+          ? 'Approve the selected image before sharing it with ChatGPT.'
+          : 'Only a ChatGPT image edit can share a reference.',
+      )
     if (input.referenceId && (newChat || !input.chatId || input.kind !== 'image'))
       throw new Problem('Only a still image in an existing conversation can use a local reference.')
     return submit([input], newChat)[0]
@@ -523,6 +661,7 @@ export function createLocalMediaService(database: DatabaseSync, api: Adapter) {
       purge.run(id)
       previews.forget(id)
       tiles.forget(id)
+      inspections.forget(id)
       // Keep only the request ID to avoid replaying an old submission.
       write.run('deleted', null, id)
       database.exec('COMMIT')
@@ -531,8 +670,29 @@ export function createLocalMediaService(database: DatabaseSync, api: Adapter) {
       throw e
     }
   }
+  function readFileBytes(id: string, size: number) {
+    const rows = database.prepare('SELECT data FROM local_media_chunks WHERE id=? ORDER BY n').all(id)
+    const bytes = Buffer.concat(rows.map((row) => row.data as Uint8Array))
+    if (bytes.length !== size) throw Error('Missing media')
+    return bytes
+  }
   return {
     status: () => status(api),
+    async inspect(id: string) {
+      const job = lookup(id)
+      const file = job.result
+      if (!file || job.status !== 'complete') throw new Problem('This item is not ready to check.', 409)
+      if (!inspections.supported)
+        return { unavailable: 'Install FFmpeg and ffprobe together on this PC, then restart LaserLab.' }
+      if (file.bytes > 64 * 1024 * 1024) return { unavailable: 'Local checks support files up to 64 MB.' }
+      const checking = inspections.get(job, () => readFileBytes(id, file.bytes))
+      if (!checking) throw new Problem('Other files are being checked. Try again shortly.', 429)
+      const result = await checking.catch(() => ({
+        unavailable: 'Could not decode this file for local checks. Preview it before using it.',
+      }))
+      lookup(id)
+      return result
+    },
     startImages,
     favorite(id: string, favorite: boolean) {
       const job = lookup(id)
@@ -558,12 +718,7 @@ export function createLocalMediaService(database: DatabaseSync, api: Adapter) {
       if (!file || job.status !== 'complete') throw new Problem('This item is not ready for playback.', 404)
       const mobile = req.query.view === 'phone'
       const cover = req.query.view === 'cover'
-      const readMedia = () => {
-        const rows = database.prepare('SELECT data FROM local_media_chunks WHERE id=? ORDER BY n').all(id)
-        const bytes = Buffer.concat(rows.map((row) => row.data as Uint8Array))
-        if (bytes.length !== file.bytes) throw Error('Missing media')
-        return bytes
-      }
+      const readMedia = () => readFileBytes(id, file.bytes)
       const jpeg = (bytes?: Buffer) => {
         if (res.destroyed) return
         lookup(id)
@@ -699,6 +854,9 @@ export function mountLocalMedia(app: express.Router, queue: LocalMediaService = 
   routes.get('/status', (_req, res) => res.json(queue.status()))
   routes.get('/history', (_req, res) => res.json(queue.history()))
   routes.get('/jobs/:id', (req, res) => res.json(queue.lookup(idField.parse(req.params.id))))
+  routes.get('/inspect/:id', async (req, res) => {
+    res.set('Cache-Control', 'private, no-store').json(await queue.inspect(idField.parse(req.params.id)))
+  })
   routes.post('/images', (req, res) => res.json(queue.startImages(req.body)))
   routes.post('/progress', (req, res) => {
     const { ids } = z.strictObject({ ids: z.array(idField).min(1).max(imageLimit) }).parse(req.body)
@@ -737,7 +895,7 @@ export function mountLocalMedia(app: express.Router, queue: LocalMediaService = 
         error: error instanceof H3ReferenceError ? error.message : 'Choose a valid local image reference.',
       })
     if (error instanceof z.ZodError)
-      return res.status(400).json({ error: 'Choose a local model and enter up to 4,000 characters.' })
+      return res.status(400).json({ error: 'Choose a supported model and enter up to 4,000 characters.' })
     res.status(500).json({ error: 'The local media library is unavailable.' })
   }) as express.ErrorRequestHandler)
   app.use(base, routes)

@@ -44,7 +44,8 @@ const turn = (c: Config, signal = new AbortController().signal, options: object 
     },
     body: JSON.stringify({
       model: alias(c),
-      messages,
+      messages:
+        c.kind === 'ollama' || c.kind === 'lmstudio' ? [{ role: 'user', content: 'Say hello' }] : messages,
       stream: true,
       max_tokens: 4096,
       reasoning_effort: 'high',
@@ -177,6 +178,17 @@ test('Ollama and LM Studio use only their loopback endpoints and discard local t
     assert.equal(c.body.max_tokens, 4096)
     assert(!('reasoning_effort' in c.body))
   }
+})
+
+test('local image data is blocked at dispatch except for a confirmed Ollama model', async (t) => {
+  const calls = intercept(t, () => stream(choice({ content: 'ready' }, 'stop') + done))
+  for (const config of [ollama, studio, { ...studio, vision: true as const }])
+    await assert.rejects(turn(config, undefined, { messages }), /Image input is unavailable/)
+  assert.equal(calls.length, 0)
+  const response = await turn({ ...ollama, vision: true }, undefined, { messages })
+  await response.text()
+  assert.equal(calls.length, 1)
+  assert.deepEqual(calls[0].body.messages, messages)
 })
 
 test('local tool requests preserve split arguments and synthesize a missing call ID only for local models', async (t) => {

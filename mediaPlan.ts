@@ -8,7 +8,7 @@ import { splitSong } from './musicBrief'
 
 export type MediaTarget = {
   kind: LocalKind
-  via: 'local' | 'imgn' | 'ask'
+  via: 'local' | 'imgn' | 'ask' | 'codex'
   count: number
   seconds?: 5 | 10 | 15
   montage: boolean
@@ -49,7 +49,60 @@ export function mediaRequest(raw: string) {
     .replace(/^(?:genrate|genarate|generete)\b/, 'generate')
     .replace(/\b(?:vidoe|viedo|vido)\b/g, 'video')
     .replace(/\b(?:iamge|imgae|imge)\b/g, 'image')
+    .replace(/\b(a\s*)?p\s+icture\b/g, 'picture')
     .replace(/\b(?:muisc|msuic|musci)\b/g, 'music')
+}
+
+// The language model decides whether the user wants an image. This hint only
+// selects the review destination for a single image. It cannot start a job.
+export function chatGPTImageRequested(raw: string, preferred = false) {
+  if (
+    directBrief(raw) ||
+    textOnly(raw) ||
+    /^\s*\//.test(raw) ||
+    /\b(?:local(?:ly)?|mini[ -]?max|h[ -]?3|imgn(?:ai)?|on (?:my|this) (?:gpu|computer|pc)|(?:no|not|without|never|avoid|instead of|don['’]?t|do not) (?:us(?:e|ing) )?(?:chat\s*)?gpt)\b/i.test(
+      raw,
+    )
+  )
+    return false
+  return (
+    preferred ||
+    /\b(?:(?:with|using|via|in|through|use|on|by|from)\s+(?:my\s+)?(?:chat\s*)?gpt|(?:chat\s*)?gpt[- ]images?)\b/i.test(
+      raw,
+    )
+  )
+}
+
+// Older ChatGPT turns could only point at H3 even when GPT was named.
+// Correct the suggested review without rewriting any saved turn or starting a job.
+export function reviewDestination(turn: ChatTurn, codexEnabled: boolean) {
+  const plan = turn.mediaPlan
+  if (
+    codexEnabled &&
+    turn.model === 'codex/chatgpt' &&
+    plan?.via === 'local' &&
+    plan.kind === 'image' &&
+    plan.count === 1 &&
+    !plan.batch &&
+    chatGPTImageRequested(turn.prompt)
+  )
+    return 'codex' as const
+  return plan?.via
+}
+
+// In image direction, a trailing "with ChatGPT" identifies the renderer.
+// Leave the user's original words in the transcript and keep explicit design details.
+export function imageDirection(raw: string) {
+  if (
+    /\b(?:logo|icon|wordmark|branding|mascot|text|caption|spelled|label|lettering|brand|screen|interface|character)\b/i.test(
+      raw,
+    )
+  )
+    return raw
+  return raw.replace(
+    /\s+\b(?:with|using|via|through|on)\s+(?:my\s+)?(?:chat\s*)?gpt(?:[- ]images?)?(?:-\d+(?:\.\d+)?(?:-astra)?)?\b(?=\s*(?:$|[.!?,]))/i,
+    '',
+  )
 }
 
 // Only offer an existing local still by default for a visual continuation.
@@ -175,6 +228,12 @@ export function creativeHint(text: string, turns: readonly ChatTurn[] = []): Loc
       /\b(music video|video|vid|clip|animation|movie|image|photo|still|picture|pic|portrait|illustration|wallpaper|poster|artwork|album cover|cover art|song|track|music|beat|beats|edm|soundtrack|instrumental|jingle|anthem|banger|remix)\b/.exec(
         object,
       )?.[1]
+    if (
+      !subject &&
+      chatGPTImageRequested(text) &&
+      /\b(?:image|photo|picture|pic|portrait|painting|illustration)\b/.test(item)
+    )
+      return 'image'
     if (subject)
       return /^(?:music video|video|vid|clip|animation|movie)$/.test(subject)
         ? 'video'
@@ -219,6 +278,9 @@ export function directorNotes(target?: MediaTarget) {
         ' for review using prepare_media. Do not echo the request. If this is not a generation request, respond normally.'
       : 'If generation is intended call prepare_media for review. Never claim a render started.',
     'Use the conversation to infer subject, continuity and changes. Deliver self-contained professional creative direction for an artist without access to the chat. Preserve concrete choices unless changed. Exclude logistics, tool names, private data, paths, links, dialogue about the request and markdown.',
+    target?.via === 'codex'
+      ? 'ChatGPT is the selected renderer. Treat phrases like "with GPT" as tool selection. Keep generator names, logos, interfaces, phones and watermarks out of the composition unless requested as visible subjects.'
+      : '',
     !target || target.kind === 'image'
       ? 'Image: specify composition, focal point, camera height, light, material details, color and style. One coherent frame. ' +
         (target && target.count > 1

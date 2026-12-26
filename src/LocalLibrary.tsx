@@ -1,5 +1,7 @@
 import { useViewerSwipe } from './useViewerSwipe'
 import { LocalVideo } from './LocalVideo'
+import { LocalInspection } from './LocalInspection'
+import { musicPrompt, splitSong } from '../musicBrief'
 import { checkLocalPC } from './localStatus'
 import { useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
@@ -10,6 +12,7 @@ import {
   ChevronRight,
   CircleAlert,
   Clock3,
+  Cloud,
   Columns2,
   Copy,
   Share,
@@ -178,12 +181,20 @@ function Output({ job }: { job: LocalJob }) {
   const [failed, fail] = useState(false)
   const result = file(job)
   const Icon = modes[job.kind].icon
-  if (!result || failed)
+  if (!result || failed) {
+    const recovery =
+      job.provider === 'codex'
+        ? 'Check your ChatGPT connection in Providers.'
+        : 'Try another prompt or check the local runtime.'
+    const detail =
+      job.status === 'complete'
+        ? 'The saved file could not be opened.'
+        : job.error || job.progress || (job.status === 'failed' && recovery)
     return (
       <div className="lmState" role="status">
         <CircleAlert />
         <strong>{job.status === 'complete' ? 'File unavailable' : labels[job.status]}</strong>
-        <small>{job.error || job.progress || 'Try another prompt or check the local runtime.'}</small>
+        {detail && <small>{detail}</small>}
         {failed && (
           <button type="button" onClick={() => fail(false)}>
             <RefreshCw />
@@ -192,8 +203,10 @@ function Output({ job }: { job: LocalJob }) {
         )}
       </div>
     )
+  }
   const source = { src: result.url, onError: () => fail(true) }
-  if (job.kind === 'image') return <img {...source} alt="Local image" />
+  if (job.kind === 'image')
+    return <img {...source} alt={job.provider === 'codex' ? 'ChatGPT image' : 'Local image'} />
   if (job.kind === 'video') return <LocalVideo src={result.url} label="Local video" />
   return (
     <div className="lmState lmTrack">
@@ -221,12 +234,16 @@ function Progress({ job }: { job: LocalJob }) {
         <Icon />
       </div>
       <strong role="status">{job.progress || labels[job.status]}</strong>
-      <div role="progressbar" aria-label="Local generation progress" aria-valuenow={value}>
+      <div
+        role="progressbar"
+        aria-label={job.provider === 'codex' ? 'ChatGPT generation progress' : 'Local generation progress'}
+        aria-valuenow={value}
+      >
         <i style={{ width: value === undefined ? undefined : value + '%' }} />
       </div>
       <small>
-        {Math.floor(seconds / 60)}m {String(seconds % 60).padStart(2, '0')}s since submission · Runs on this
-        PC
+        {Math.floor(seconds / 60)}m {String(seconds % 60).padStart(2, '0')}s since submission ·{' '}
+        {job.provider === 'codex' ? 'Hosted by ChatGPT' : 'Runs on this PC'}
       </small>
     </div>
   )
@@ -331,6 +348,7 @@ export function LocalLibrary({
   const [saving, savingNow] = useState<number | null>(null)
   const exporting = useRef<AbortController | null>(null)
   const job = jobs?.find((j) => j.id === selected)
+  const hosted = job?.provider === 'codex'
   const result = job && file(job)
   const available = status?.[kind]
   const waiting = jobs?.filter(active).length ?? 0
@@ -346,7 +364,15 @@ export function LocalLibrary({
       return false
     return (
       !needle ||
-      [j.imageTitle, j.prompt, modes[j.kind].name, labels[j.status], stamp(j.created)]
+      [
+        j.imageTitle,
+        j.prompt,
+        j.provider === 'codex' ? 'ChatGPT Image Hosted Codex' : modes[j.kind].engine,
+        j.codexModel,
+        modes[j.kind].name,
+        labels[j.status],
+        stamp(j.created),
+      ]
         .join(' ')
         .toLowerCase()
         .includes(needle)
@@ -369,7 +395,11 @@ export function LocalLibrary({
   const previous = linked && job ? versions([linked, job]) : undefined
   const requested = kind === 'image' ? imageSource : undefined
   const reference =
-    requested && jobs?.find((j) => j.id === requested.id && j.chatId === requested.chatId && canReference(j))
+    requested &&
+    jobs?.find(
+      (j) =>
+        j.id === requested.id && j.chatId === requested.chatId && j.provider !== 'codex' && canReference(j),
+    )
   const bytes = chosen.reduce((sum, j) => sum + j.result!.bytes, 0)
   const allPicked = chosen.length === usable.length && chosen.length > 0
   function exitPicking() {
@@ -588,7 +618,8 @@ export function LocalLibrary({
     reload((n) => n + 1)
   }
   const reuse = (j: LocalJob, withReference = false) => {
-    if (withReference && !canReference(j)) return
+    // This editor always submits to a local generator. Hosted edits need fresh approval in chat.
+    if (j.provider === 'codex' || (withReference && !canReference(j))) return
     // An outstanding readiness check must not switch an explicit image edit to
     // another available medium.
     first.current = false
@@ -610,7 +641,36 @@ export function LocalLibrary({
     })
   }
 
-  const ResultIcon = job ? modes[job.kind].icon : ImageIcon
+  function revise(job: LocalJob, note: string) {
+    if (pending || job.provider === 'codex') return
+    const original = job.prompt
+    const song = splitSong(original)
+    const prompt =
+      job.kind === 'music'
+        ? musicPrompt(song.caption + ' ' + note, song.lyrics)
+        : job.kind === 'video' && /^summary:.+/im.test(original)
+          ? original.replace(/^summary:.+/im, (line) => line.trimEnd() + ' ' + note)
+          : original + '\n' + note
+    if (prompt.length > 4000) {
+      alert('This change would exceed 4,000 characters. Shorten the prompt before adding the suggestion.')
+      return
+    }
+    if (
+      drafts[job.kind] &&
+      drafts[job.kind] !== original &&
+      drafts[job.kind] !== prompt &&
+      !window.confirm('Replace the unsent draft in this local editor? The saved result will stay unchanged.')
+    )
+      return
+    reuse({ ...job, prompt })
+  }
+  const openChat = onChat
+    ? (id: string) => {
+        onClose()
+        onChat(id)
+      }
+    : undefined
+  const ResultIcon = hosted ? Cloud : job ? modes[job.kind].icon : ImageIcon
   const isGallery = view === 'gallery'
   const backToPreview = view === 'compare' && comparison?.fromPreview && job
   const leaveView = () => (backToPreview ? focusJob(backToPreview.id) : browse())
@@ -681,7 +741,9 @@ export function LocalLibrary({
         </h2>
         {isGallery && (
           <small className="lmCount">
-            {jobs ? jobs.length + ' item' + (jobs.length === 1 ? '' : 's') + ' on this PC' : 'Loading…'}
+            {jobs
+              ? jobs.length + ' item' + (jobs.length === 1 ? '' : 's') + ' stored on this PC'
+              : 'Loading…'}
           </small>
         )}
         {isGallery && !picking && (
@@ -853,7 +915,8 @@ export function LocalLibrary({
           ) : (
             <div className="lmHistory" aria-label="Local history">
               {rows.map((j) => {
-                const title = brief(j).slice(0, 120)
+                const summary = brief(j).slice(0, 120)
+                const title = (j.provider === 'codex' ? 'Hosted by ChatGPT · ' : '') + summary
                 const checked = picked.includes(j.id)
                 const ready = !!file(j)
                 return (
@@ -876,6 +939,7 @@ export function LocalLibrary({
                       onClick={() => (picking ? toggle(j.id) : focusJob(j.id))}
                     >
                       <Thumb job={j} />
+                      {j.provider === 'codex' && <span className="lmDuration">ChatGPT</span>}
                       {picking && ready && <span className="lmPick">{checked && <Check />}</span>}
                       {ready && j.kind === 'video' && (
                         <span className="lmDuration">
@@ -884,7 +948,7 @@ export function LocalLibrary({
                         </span>
                       )}
                       <span className={'lmCaption' + (j.kind === 'music' || !ready ? ' lmVisible' : '')}>
-                        <span>{title}</span>
+                        <span>{summary}</span>
                         <small>{stamp(j.created)}</small>
                       </span>
                     </button>
@@ -938,7 +1002,7 @@ export function LocalLibrary({
       </section>
       {view === 'compare' &&
         (comparing ? (
-          <LocalCompare pair={comparing} reuse={reuse} />
+          <LocalCompare pair={comparing} reuse={reuse} openChat={openChat} />
         ) : (
           <div className="lmState lmEmpty" role="alert">
             <strong>One of these images is no longer available.</strong>
@@ -1068,7 +1132,12 @@ export function LocalLibrary({
         </div>
       )}
       {view === 'preview' && (
-        <section ref={stage} tabIndex={-1} className="lmOutput" aria-label="Local output">
+        <section
+          ref={stage}
+          tabIndex={-1}
+          className="lmOutput"
+          aria-label={hosted ? 'ChatGPT output' : 'Local output'}
+        >
           <div className="lmCanvas">
             <div ref={swipe} className={'lmStage' + (result ? ' lmFull' : '')}>
               {job ? (
@@ -1111,9 +1180,15 @@ export function LocalLibrary({
                 <ResultIcon />
                 <div>
                   <strong>
-                    {job.imageTitle || (job.kind === 'music' ? 'Music 3' : 'H3 ' + modes[job.kind].name)}
+                    {job.imageTitle ||
+                      (hosted
+                        ? 'ChatGPT Image'
+                        : job.kind === 'music'
+                          ? 'Music 3'
+                          : 'H3 ' + modes[job.kind].name)}
                     {job.kind === 'video' ? ' · ' + (job.seconds ?? 5) + ' s' : ''}
                   </strong>
+                  {hosted && <small>Hosted by ChatGPT{job.codexModel ? ' · ' + job.codexModel : ''}</small>}
                   <small>
                     {stamp(job.created)}
                     {result ? ' · ' + filesize(result.bytes) : ' · ' + labels[job.status]}
@@ -1133,8 +1208,14 @@ export function LocalLibrary({
                   </button>
                 )}
               </div>
+              {result && (
+                <LocalInspection
+                  job={job}
+                  edit={hosted || rowBusy ? undefined : (note) => revise(job, note)}
+                />
+              )}
               <div className="lmActions">
-                {isStill(job) && (canReference(job) || hasOtherStill) && (
+                {isStill(job) && ((!hosted && canReference(job)) || hasOtherStill) && (
                   <div className="lvActions">
                     {hasOtherStill && (
                       <button
@@ -1146,7 +1227,7 @@ export function LocalLibrary({
                         {previous ? 'Compare with source' : 'Compare'}
                       </button>
                     )}
-                    {canReference(job) && (
+                    {!hosted && canReference(job) && (
                       <button type="button" disabled={rowBusy} onClick={() => reuse(job, true)}>
                         <ImagePlus />
                         Use as reference
@@ -1155,11 +1236,21 @@ export function LocalLibrary({
                   </div>
                 )}
                 <div className="lmRow lmTools">
-                  <button type="button" disabled={!!pending} onClick={() => reuse(job)}>
-                    <PencilLine />
-                    Reuse prompt
-                  </button>
-                  {result && onRoutine && (
+                  {hosted ? (
+                    job.chatId &&
+                    openChat && (
+                      <button type="button" disabled={!!pending} onClick={() => openChat(job.chatId!)}>
+                        <MessageSquare />
+                        Open original chat
+                      </button>
+                    )
+                  ) : (
+                    <button type="button" disabled={!!pending} onClick={() => reuse(job)}>
+                      <PencilLine />
+                      Reuse prompt
+                    </button>
+                  )}
+                  {!hosted && result && onRoutine && (
                     <button
                       type="button"
                       disabled={!!pending}
@@ -1210,15 +1301,12 @@ export function LocalLibrary({
                   <p tabIndex={0}>{job.prompt}</p>
                 </details>
                 <CopyPrompt text={job.prompt} />
-                {job.chatId && onChat && (
+                {!hosted && job.chatId && openChat && (
                   <button
                     className="lmIcon lmSourceChat"
                     title="Open original chat"
                     aria-label="Open original chat"
-                    onClick={() => {
-                      onClose()
-                      onChat(job.chatId!)
-                    }}
+                    onClick={() => openChat(job.chatId!)}
                   >
                     <MessageSquare />
                   </button>

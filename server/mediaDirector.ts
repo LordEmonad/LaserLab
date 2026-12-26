@@ -1,6 +1,6 @@
 import { z } from 'zod'
 import type { ChatTurn, Conversation } from '../chat'
-import { mediaTarget, textOnly, type MediaTarget } from '../mediaPlan'
+import { chatGPTImageRequested, mediaTarget, textOnly, type MediaTarget } from '../mediaPlan'
 import { musicPrompt, splitSong, recentSong } from '../musicBrief'
 import { lockImageCast } from '../localImages'
 import { studioConfig } from './store'
@@ -11,7 +11,7 @@ import { providerKey } from './credential'
 export const targetSchema = z
   .strictObject({
     kind: z.enum(['image', 'video', 'music']),
-    via: z.enum(['local', 'imgn', 'ask']),
+    via: z.enum(['local', 'imgn', 'ask', 'codex']),
     count: z.number().int().min(1).max(12),
     seconds: z.union([z.literal(5), z.literal(10), z.literal(15)]).optional(),
     montage: z.boolean(),
@@ -20,6 +20,7 @@ export const targetSchema = z
   .refine(
     (t) =>
       ((t.kind === 'image' && t.via === 'local') || t.count === 1) &&
+      (t.via !== 'codex' || (t.kind === 'image' && !t.montage)) &&
       (t.kind !== 'music' || t.via === 'local') &&
       (t.kind === 'video' ? !!t.seconds && (t.seconds !== 15 || t.via === 'imgn') : !t.seconds),
   )
@@ -126,7 +127,12 @@ export function acceptBrief(chat: Conversation, raw: string) {
   }
   const prefs = studioConfig().values
   const { kind, images } = data
-  const via = kind === 'music' ? 'local' : prefs[kind]
+  const via =
+    kind === 'music'
+      ? 'local'
+      : kind === 'image' && t.model === 'codex/chatgpt' && chatGPTImageRequested(t.prompt, t.codexImages)
+        ? 'codex'
+        : prefs[kind]
   const target = t.mediaTarget ?? mediaTarget(kind, via === 'auto' ? 'ask' : via, t.prompt, prefs)
   if (
     textOnly(t.prompt) ||

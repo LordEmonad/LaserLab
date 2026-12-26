@@ -42,9 +42,6 @@
   margin-left: 1px;
 }
 @media (max-width: 640px) {
-  .app .studio .responding .composerTools::before {
-    content: 'Text only';
-  }
   .app .studio .composerTools button.quiet.effort {
     justify-content: center;
   }

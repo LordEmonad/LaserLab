@@ -31,7 +31,7 @@ let deadline: NodeJS.Timeout | undefined
 let idle: NodeJS.Timeout | undefined
 
 function startWorker() {
-  const proc = spawn(python, ['-I', '-B', '-u', script], {
+  const proc = spawn(python, ['-I', '-B', '-u', script, '--ready'], {
     windowsHide: true,
     stdio: ['pipe', 'pipe', 'ignore'],
     env: {
@@ -45,6 +45,11 @@ function startWorker() {
     },
   })
   const lines = createInterface({ input: proc.stdout })
+  // Loading the runtime, checking the weights and initialising ONNX can be
+  // slow on a busy host. Give inference its own bounded deadline after READY.
+  const startup = setTimeout(() => {
+    if (worker?.proc === proc) finish(undefined, Error('Neural voice startup timed out.'))
+  }, 35000).unref()
   function disconnect() {
     if (worker?.proc === proc) finish(undefined, Error('Local neural voice disconnected.'))
   }
@@ -52,8 +57,18 @@ function startWorker() {
   proc.once('exit', disconnect)
   proc.stdin.on('error', disconnect)
   proc.stdout.on('error', disconnect)
+  lines.on('error', disconnect)
   lines.on('line', (line) => {
-    if (worker?.proc !== proc || !active) return
+    if (worker?.proc !== proc) return
+    if (!worker.ready) {
+      if (line !== 'READY') return disconnect()
+      clearTimeout(startup)
+      worker.ready = true
+      if (active) dispatch()
+      else park()
+      return
+    }
+    if (!active) return
     if (line === 'ERROR') {
       finish(undefined, Error('Could not voice this phrase.'), true)
       return
@@ -77,14 +92,42 @@ function startWorker() {
     proc[method]()
     for (const pipe of [proc.stdin, proc.stdout]) if (pipe instanceof Socket) pipe[method]()
   }
-  return { proc, keepAlive }
+  return { proc, keepAlive, startup, ready: false }
 }
 
 function closeWorker() {
   clearTimeout(idle)
+  clearTimeout(worker?.startup)
   const proc = worker?.proc
   worker = undefined
+  proc?.stdin.destroy()
+  proc?.stdout.destroy()
   proc?.kill()
+}
+
+function park() {
+  if (!worker) return
+  clearTimeout(idle)
+  worker.keepAlive(false)
+  if (worker.ready) idle = setTimeout(closeWorker, 120000).unref()
+}
+
+// The Live button can overlap cold startup with recording the first turn.
+// Do not issue a synthetic phrase, reserve a queue slot or restart an active worker.
+export function warmNeuralVoice() {
+  if (!neuralVoiceAvailable || worker) return
+  worker = startWorker()
+  worker.keepAlive(false)
+}
+
+function dispatch() {
+  if (!worker?.ready || !active) return
+  try {
+    deadline = setTimeout(() => finish(undefined, Error('Neural voice timed out.')), 22000)
+    worker.proc.stdin.write(JSON.stringify({ text: active.text, voice: active.voice }) + '\n')
+  } catch {
+    finish(undefined, Error('Cannot send to the neural voice worker.'))
+  }
 }
 
 function run(request: Request) {
@@ -93,8 +136,7 @@ function run(request: Request) {
   try {
     worker ??= startWorker()
     worker.keepAlive(true)
-    deadline = setTimeout(() => finish(undefined, Error('Neural voice timed out.')), 22000)
-    worker.proc.stdin.write(JSON.stringify({ text: request.text, voice: request.voice }) + '\n')
+    dispatch()
   } catch {
     finish(undefined, Error('Cannot start the neural voice worker.'))
   }
@@ -113,10 +155,7 @@ function finish(audio?: Buffer, problem?: Error, keepWorker = !!audio) {
     const next = queued
     queued = undefined
     run(next)
-  } else if (worker) {
-    worker.keepAlive(false)
-    idle = setTimeout(closeWorker, 120000).unref()
-  }
+  } else park()
 }
 
 export async function speakNeural(text: string, voice: NeuralVoice, signal: AbortSignal): Promise<Buffer> {
@@ -143,8 +182,9 @@ export async function speakNeural(text: string, voice: NeuralVoice, signal: Abor
           queued = undefined
           reject(signal.reason)
         } else if (active === request) {
-          // Never deliver the discarded phrase to a later request.
-          finish(undefined, signal.reason)
+          // Nothing has crossed stdin while the model is loading. If a phrase
+          // has been sent, reset the worker so its output can never leak through.
+          finish(undefined, signal.reason, !!worker && !worker.ready)
         }
       },
     }

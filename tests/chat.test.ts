@@ -261,7 +261,23 @@ test(
         const el = document.querySelector('.transcript')!
         return el.scrollHeight - el.scrollTop - el.clientHeight < 3
       })
-      await feed.evaluate((el) => el.querySelector('#delayed-still')?.remove())
+      // If the still collapses and the keyboard opens before the browser
+      // delivers its scroll event, the clamped offset is not a scroll up.
+      const clamped = await feed.evaluate((el) => {
+        const top = el.scrollTop
+        el.querySelector('#delayed-still')?.remove()
+        const offset = el.scrollTop
+        el.style.maxHeight = Math.max(100, el.clientHeight - 180) + 'px'
+        el.dispatchEvent(new Event('scroll'))
+        return offset < top
+      })
+      assert(clamped)
+      await p.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))))
+      assert(
+        await feed.evaluate((el) => el.scrollHeight - el.scrollTop - el.clientHeight < 3),
+        'follow the keyboard resize',
+      )
+      await feed.evaluate((el) => el.style.removeProperty('max-height'))
       await p.setViewportSize({ width: 320, height: 568 })
       await p.waitForFunction(() => {
         const el = document.querySelector('.transcript')!
