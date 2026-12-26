@@ -50,6 +50,7 @@ License metadata from the lockfile includes optional platform packages. Review u
 | [@napi-rs/canvas-linux-x64-musl](https://www.npmjs.com/package/@napi-rs/canvas-linux-x64-musl/v/0.1.100) | 0.1.100 | MIT |
 | [@napi-rs/canvas-win32-arm64-msvc](https://www.npmjs.com/package/@napi-rs/canvas-win32-arm64-msvc/v/0.1.100) | 0.1.100 | MIT |
 | [@napi-rs/canvas-win32-x64-msvc](https://www.npmjs.com/package/@napi-rs/canvas-win32-x64-msvc/v/0.1.100) | 0.1.100 | MIT |
+| [@primno/dpapi](https://www.npmjs.com/package/@primno/dpapi/v/2.0.1) | 2.0.1 | MIT |
 | [@rollup/rollup-android-arm-eabi](https://www.npmjs.com/package/@rollup/rollup-android-arm-eabi/v/4.71.1) | 4.71.1 | MIT |
 | [@rollup/rollup-android-arm64](https://www.npmjs.com/package/@rollup/rollup-android-arm64/v/4.71.1) | 4.71.1 | MIT |
 | [@rollup/rollup-android-x64](https://www.npmjs.com/package/@rollup/rollup-android-x64/v/4.71.1) | 4.71.1 | MIT |
@@ -219,6 +220,7 @@ License metadata from the lockfile includes optional platform packages. Review u
 | [ms](https://www.npmjs.com/package/ms/v/2.1.3) | 2.1.3 | MIT |
 | [nanoid](https://www.npmjs.com/package/nanoid/v/3.3.20) | 3.3.20 | MIT |
 | [negotiator](https://www.npmjs.com/package/negotiator/v/1.1.0) | 1.1.0 | MIT |
+| [node-gyp-build](https://www.npmjs.com/package/node-gyp-build/v/4.8.4) | 4.8.4 | MIT |
 | [node-readable-to-web-readable-stream](https://www.npmjs.com/package/node-readable-to-web-readable-stream/v/0.4.2) | 0.4.2 | MIT |
 | [object-inspect](https://www.npmjs.com/package/object-inspect/v/1.14.0) | 1.14.0 | MIT |
 | [on-finished](https://www.npmjs.com/package/on-finished/v/2.4.2) | 2.4.2 | MIT |

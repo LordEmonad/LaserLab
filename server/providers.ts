@@ -1,4 +1,4 @@
-import { execFileSync } from 'node:child_process'
+import { Dpapi, isPlatformSupported } from '@primno/dpapi'
 import { randomUUID } from 'node:crypto'
 import { lstatSync, mkdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
@@ -65,7 +65,7 @@ function bind(store: Workspace) {
   folder = join(store.data, 'providers')
   file = join(folder, 'connections.json')
 }
-const windows = process.platform === 'win32'
+const windows = process.platform === 'win32' && isPlatformSupported
 let current: Settings | undefined
 let damaged = false
 const keys: Partial<Record<Hosted, string>> = {}
@@ -76,44 +76,17 @@ const env = (kind: Hosted) =>
   keyField.safeParse(process.env[kind === 'openai' ? 'OPENAI_API_KEY' : 'ANTHROPIC_API_KEY']).data
 const credential = (kind: Hosted) => env(kind) ?? keys[kind]
 
-// Windows current-user DPAPI. Only a fixed command is visible to process
-// inspection. Pass the value through private pipes and discard diagnostics.
+// Match the existing Windows SecureString format. Keep secrets out of child
+// processes and avoid starting a shell on the server's request path.
 function protect(value: string, save: boolean) {
-  const root = process.env.SystemRoot || 'C:\\Windows'
-  const script =
-    "$ErrorActionPreference='Stop';$v=[Console]::In.ReadLine();" +
-    (save
-      ? '$s=ConvertTo-SecureString -String $v -AsPlainText -Force;try{[Console]::Out.Write((ConvertFrom-SecureString -SecureString $s))}finally{$s.Dispose()}'
-      : "$s=ConvertTo-SecureString -String $v;try{[Console]::Out.Write([System.Net.NetworkCredential]::new('', $s).Password)}finally{$s.Dispose()}")
-  // Keys and DPAPI envelopes are single-line ASCII. Delimit the record explicitly
-  // so that the child never waits on an inherited pipe handle for end-of-file.
-  if (/[\r\n]/.test(value)) throw Error('Invalid credential record.')
-  const input = Buffer.from(value + '\n', 'ascii')
-  let result: Buffer | undefined
+  if (!windows || /[\r\n]/.test(value)) throw Error('Invalid credential record.')
+  const input = Buffer.from(value, save ? 'utf16le' : 'hex')
+  let result: Uint8Array | undefined
   try {
-    result = execFileSync(
-      join(root, 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe'),
-      ['-NoProfile', '-NonInteractive', '-Command', script],
-      {
-        input,
-        windowsHide: true,
-        // First launch of Windows PowerShell can include module initialization.
-        timeout: 30000,
-        maxBuffer: 32768,
-        stdio: ['pipe', 'pipe', 'ignore'],
-        env: {
-          SystemRoot: root,
-          WINDIR: root,
-          TEMP: process.env.TEMP,
-          TMP: process.env.TMP,
-          PSModulePath: join(root, 'System32', 'WindowsPowerShell', 'v1.0', 'Modules'),
-          USERPROFILE: process.env.USERPROFILE,
-          APPDATA: process.env.APPDATA,
-          LOCALAPPDATA: process.env.LOCALAPPDATA,
-        },
-      },
-    )
-    return result.toString('utf8')
+    result = save
+      ? Dpapi.protectData(input, null, 'CurrentUser')
+      : Dpapi.unprotectData(input, null, 'CurrentUser')
+    return Buffer.from(result.buffer, result.byteOffset, result.byteLength).toString(save ? 'hex' : 'utf16le')
   } finally {
     input.fill(0)
     result?.fill(0)
