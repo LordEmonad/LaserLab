@@ -2,7 +2,17 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { EventEmitter } from 'node:events'
 import { randomFillSync, randomUUID } from 'node:crypto'
-import { readdirSync, mkdirSync, mkdtempSync, writeFileSync, rmSync, linkSync, unlinkSync } from 'node:fs'
+import {
+  readdirSync,
+  mkdirSync,
+  mkdtempSync,
+  writeFileSync,
+  rmSync,
+  linkSync,
+  unlinkSync,
+  symlinkSync,
+  realpathSync,
+} from 'node:fs'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { PNG } from 'pngjs'
@@ -899,6 +909,40 @@ test('uses only the current generation’s verified PNG under CLI storage for fi
   unlinkSync(path)
   linkSync(other, path)
   await assert.rejects(run(path), /valid PNG/)
+})
+
+test('accepts an aliased parent of the CLI home while rejecting redirects inside image storage', async (t) => {
+  const root = mkdtempSync(join(tmpdir(), 'laserlab-home-test-'))
+  t.after(() => rmSync(root, { recursive: true, force: true }))
+  const profile = join(root, 'long profile name')
+  const alias = join(root, 'alias')
+  const home = join(alias, 'cli')
+  const storage = join(profile, 'cli', 'generated_images')
+  const dir = join(storage, 'thread')
+  mkdirSync(dir, { recursive: true })
+  const linkType = process.platform === 'win32' ? 'junction' : 'dir'
+  symlinkSync(profile, alias, linkType)
+  const png = samplePng()
+  const path = join(dir, 'ig_fixture.png')
+  writeFileSync(path, png)
+  const run = (savedPath?: string) =>
+    fake({
+      change: (method, r) => (method === 'initialize' ? { ...r, codexHome: home } : r),
+      turn(send) {
+        send(generated({ fileId: 'opaque', savedPath }))
+        send(complete)
+      },
+    }).codexImage('A kitten', new AbortController().signal)
+  assert.deepEqual(await run(join(home, 'generated_images', 'thread', 'ig_fixture.png')), png)
+  assert.deepEqual(await run(realpathSync.native(path)), png)
+  assert.deepEqual(await run(), png)
+  const other = join(root, 'elsewhere')
+  mkdirSync(other)
+  writeFileSync(join(other, 'ig_fixture.png'), png)
+  rmSync(dir, { recursive: true })
+  symlinkSync(other, dir, linkType)
+  await assert.rejects(run(), /valid PNG/)
+  await assert.rejects(run(join(other, 'ig_fixture.png')), /valid PNG/)
 })
 
 test('rejects damaged, oversized and disguised PNG references before any account connection', async () => {

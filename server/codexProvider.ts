@@ -871,10 +871,18 @@ async function outputPng(session: Session, threadId: string, raw: unknown) {
     (!item.savedPath && !item.fileId)
   )
     throw new ModelError(invalidPicture)
-  const path = join(home, 'generated_images', threadId, item.id + '.png')
-  if (item.savedPath && (!isAbsolute(item.savedPath) || relative(path, item.savedPath)))
-    throw new ModelError(invalidPicture)
   try {
+    // A Windows profile may be spelled with an 8.3 alias. Resolve the CLI
+    // home first, then require every component below it to stay canonical.
+    const suffix = join('generated_images', threadId, item.id + '.png')
+    if (!(await lstat(home)).isDirectory()) throw new ModelError(invalidPicture)
+    const path = join(await realpath(home), suffix)
+    if (
+      item.savedPath &&
+      (!isAbsolute(item.savedPath) ||
+        (relative(join(home, suffix), item.savedPath) && relative(path, item.savedPath)))
+    )
+      throw new ModelError(invalidPicture)
     if (relative(path, await realpath(path))) throw new ModelError(invalidPicture)
     const stats = await lstat(path)
     if (!stats.isFile() || stats.nlink !== 1 || stats.size < 45 || stats.size > imageBytes)
