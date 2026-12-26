@@ -81,11 +81,14 @@ const credential = (kind: Hosted) => env(kind) ?? keys[kind]
 function protect(value: string, save: boolean) {
   const root = process.env.SystemRoot || 'C:\\Windows'
   const script =
-    "$ErrorActionPreference='Stop';$v=[Console]::In.ReadToEnd();" +
+    "$ErrorActionPreference='Stop';$v=[Console]::In.ReadLine();" +
     (save
       ? '$s=ConvertTo-SecureString -String $v -AsPlainText -Force;try{[Console]::Out.Write((ConvertFrom-SecureString -SecureString $s))}finally{$s.Dispose()}'
       : "$s=ConvertTo-SecureString -String $v;try{[Console]::Out.Write([System.Net.NetworkCredential]::new('', $s).Password)}finally{$s.Dispose()}")
-  const input = Buffer.from(value)
+  // Keys and DPAPI envelopes are single-line ASCII. Delimit the record explicitly
+  // so that the child never waits on an inherited pipe handle for end-of-file.
+  if (/[\r\n]/.test(value)) throw Error('Invalid credential record.')
+  const input = Buffer.from(value + '\n', 'ascii')
   let result: Buffer | undefined
   try {
     result = execFileSync(
@@ -94,11 +97,16 @@ function protect(value: string, save: boolean) {
       {
         input,
         windowsHide: true,
-        timeout: 10000,
+        // First launch of Windows PowerShell can include module initialization.
+        timeout: 30000,
         maxBuffer: 32768,
         stdio: ['pipe', 'pipe', 'ignore'],
         env: {
           SystemRoot: root,
+          WINDIR: root,
+          TEMP: process.env.TEMP,
+          TMP: process.env.TMP,
+          PSModulePath: join(root, 'System32', 'WindowsPowerShell', 'v1.0', 'Modules'),
           USERPROFILE: process.env.USERPROFILE,
           APPDATA: process.env.APPDATA,
           LOCALAPPDATA: process.env.LOCALAPPDATA,

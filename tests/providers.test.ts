@@ -288,7 +288,9 @@ test('extra provider connections, privacy and credential boundaries', async (t) 
       await call(save, 400)
       return
     }
+    await call({ ...save, key: protectedKey + '\n' + protectedKey }, 400)
     const persisted = await call(save)
+    assert.match(JSON.parse(readFileSync(file, 'utf8')).anthropic.encrypted, /^[a-f0-9]{64,}$/i)
     assert.equal(row(persisted, 'anthropic').storage, 'windows')
     assert(!readFileSync(file, 'utf8').includes(protectedKey))
     const restored = await fresh()
