@@ -1,0 +1,113 @@
+.slashMenu {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 0 0 6px;
+  padding: 4px;
+  max-height: 220px;
+  overflow: auto;
+  border: 1px solid #2a2a33;
+  border-radius: 10px;
+  background: #14141b;
+}
+.slashItem {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  padding: 6px 8px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.slashItem:hover,
+.slashItem:focus-visible {
+  background: #1f1f2a;
+}
+.slashItem b {
+  font-family: 'IBM Plex Mono', ui-monospace, monospace;
+  font-weight: 600;
+}
+.slashItem small {
+  opacity: 0.72;
+  font-size: 0.82em;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 100%;
+}
+.agentPick {
+  max-width: 170px;
+  font: inherit;
+  font-size: 0.86em;
+}
+.queuedChip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0 0 6px;
+  padding: 4px 8px;
+  border: 1px solid #2a2a33;
+  border-radius: 8px;
+  background: #14141b;
+  font-size: 0.86em;
+  max-width: 100%;
+}
+.queuedChip span {
+  opacity: 0.85;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 420px;
+}
+.queuedChip button {
+  background: transparent;
+  border: 0;
+  color: inherit;
+  cursor: pointer;
+  padding: 0;
+  display: inline-flex;
+}
+.composerModes {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin: 4px 0 2px;
+}
+.studio .composerModes .quiet {
+  font-size: 13px;
+  color: #b5c1d3;
+  min-height: 34px;
+  padding: 6px 8px;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  border-radius: 10px;
+}
+.studio .composerModes .quiet svg {
+  width: 18px;
+  height: 18px;
+}
+.studio .composerModes .quiet.agentPick {
+  min-width: 0;
+  max-width: 190px;
+}
+.studio .composerModes .queueButton {
+  border: 1px solid #4175a3;
+  background: #153452;
+  color: #b0e4ff;
+  border-radius: 18px;
+  font-weight: 590;
+  padding: 6px 12px;
+}
+.studio .composerModes .queueButton:not(:disabled):hover {
+  color: #ecfaff;
+  background: #225589;
+}
+.studio .composerModes .queueButton:disabled {
+  opacity: 0.5;
+}

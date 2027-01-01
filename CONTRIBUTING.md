@@ -10,7 +10,7 @@ Use Node.js 22.14 or newer, npm and Git. Work in a writable, non-hidden director
 node start.mjs --setup-only
 ```
 
-The launcher installs locked packages and builds the client without starting the server. Browser tests use Microsoft Edge on Windows and Playwright Chromium elsewhere. For Chromium, run `npx playwright install chromium`. See [Setup](docs/Setup.md) for host dependencies and troubleshooting.
+The launcher installs locked packages and builds the client without starting the server. Browser tests use Microsoft Edge on Windows and Playwright Chromium elsewhere. Run `npx playwright install chromium webkit` for the Mac browser checks. See [Setup](docs/Setup.md) for host dependencies and troubleshooting.
 
 Use `npm start` to test the full launch path. For server work, `npm run dev` watches TypeScript and serves the last built client. Stop the existing worker before switching between them. Run `npm run build` after changing the interface.
 
@@ -27,6 +27,10 @@ Use `npm start` to test the full launch path. For server work, `npm run dev` wat
 | Packaging                  | `tools/build-inputs.mjs`, `release.mjs`                                             | A clean source copy includes new runtime files and excludes workspace data.            |
 
 ## Verify a change
+
+The [desktop workflow](.github/workflows/ci.yml) builds and checks formatting on Windows and macOS. Both run the export, agent, workspace, pairing and browser tests. The Windows job includes additional provider and project coverage. The Mac job runs Chromium and WebKit. These checks use simulated services and disposable projects.
+
+If you add a runtime file or a test, review it for private content and list it in `tools/release-files.json`. Keep the list sorted. Use `node --import tsx --test tests/release.test.ts` to check the package, including local documentation links and artwork. Before distribution, [stage a fresh source copy](docs/Setup.md#make-a-private-source-copy) and run the build there.
 
 Add a regression test that demonstrates the failure. Run focused tests while iterating. This command exercises media planning and the [agent team](docs/Team.md).
 

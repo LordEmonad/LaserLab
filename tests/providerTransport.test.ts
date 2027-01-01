@@ -135,7 +135,7 @@ test('OpenAI preserves the alias, schema, tools, vision, streaming and accountin
     max_completion_tokens: 4096,
     store: false,
     tools,
-    parallel_tool_calls: false,
+    parallel_tool_calls: true,
     tool_choice: 'auto',
     response_format,
   })
@@ -273,6 +273,7 @@ test('Claude transforms tool history, inline images and one streamed function ca
     id: 'toolu_new',
     name: 'open_workspace_tool',
     args: '{"action":"settings"}',
+    calls: [{ index: 0, id: 'toolu_new', name: 'open_workspace_tool', args: '{"action":"settings"}' }],
   })
   assert.deepEqual(counts, {
     prompt_tokens: 111,
@@ -286,7 +287,7 @@ test('Claude transforms tool history, inline images and one streamed function ca
   assert.equal(headers.get('anthropic-version'), '2023-06-01')
   assert(!headers.has('authorization'))
   assert.equal(body.system, 'Reply briefly.')
-  assert.deepEqual(body.tool_choice, { type: 'any', disable_parallel_tool_use: true })
+  assert.deepEqual(body.tool_choice, { type: 'any' })
   assert.deepEqual(body.tools, [
     { name: 'open_workspace_tool', description: 'Open a tool.', input_schema: parameters },
   ])
@@ -581,4 +582,77 @@ test('a Sonnet turn passes standard text and cumulative output counts without ex
   assert.equal(result.content, 'Welcome')
   assert.equal(counts.completion_tokens, 25)
   assert.equal(counts.prompt_tokens, 5)
+})
+
+test('several tool calls in one step are preserved in index order for OpenAI-compatible and Claude streams', async (t) => {
+  const twoCalls =
+    choice({
+      tool_calls: [
+        { index: 0, id: 'call_a', function: { name: 'open_workspace_tool', arguments: '{"action":' } },
+      ],
+    }) +
+    choice({
+      tool_calls: [
+        {
+          index: 1,
+          id: 'call_b',
+          function: { name: 'open_workspace_tool', arguments: '{"action":"tools"}' },
+        },
+      ],
+    }) +
+    choice({ tool_calls: [{ index: 0, function: { arguments: '"library"}' } }] }, 'tool_calls') +
+    usage +
+    done
+  intercept(t, () => stream(twoCalls))
+  const { result } = await parse(openai, await turn(openai, undefined, { tools, parallel_tool_calls: true }))
+  assert.equal(result.finish, 'tool_calls')
+  assert.deepEqual(result.calls, [
+    { index: 0, id: 'call_a', name: 'open_workspace_tool', args: '{"action":"library"}' },
+    { index: 1, id: 'call_b', name: 'open_workspace_tool', args: '{"action":"tools"}' },
+  ])
+  assert.equal(result.id, 'call_a')
+  assert.equal(result.args, '{"action":"library"}')
+
+  const claudeTwo =
+    begin +
+    block(0, { type: 'tool_use', id: 'toolu_a', name: 'open_workspace_tool', input: {} }) +
+    delta(0, { type: 'input_json_delta', partial_json: '{"action":"one"}' }) +
+    end(0) +
+    block(1, { type: 'tool_use', id: 'toolu_b', name: 'open_workspace_tool', input: {} }) +
+    delta(1, { type: 'input_json_delta', partial_json: '{"action":"two"}' }) +
+    end(1) +
+    final('tool_use')
+  intercept(t, () => stream(claudeTwo))
+  const claudeResult = await parse(claude, await turn(claude, undefined, { tools }))
+  assert.equal(claudeResult.result.finish, 'tool_calls')
+  assert.deepEqual(claudeResult.result.calls, [
+    { index: 0, id: 'toolu_a', name: 'open_workspace_tool', args: '{"action":"one"}' },
+    { index: 1, id: 'toolu_b', name: 'open_workspace_tool', args: '{"action":"two"}' },
+  ])
+})
+
+test('a tool step finished with stop is normalized to tool_calls', async (t) => {
+  intercept(t, () =>
+    stream(
+      choice(
+        {
+          tool_calls: [
+            {
+              index: 0,
+              id: 'call_x',
+              function: { name: 'open_workspace_tool', arguments: '{"action":"tools"}' },
+            },
+          ],
+        },
+        'stop',
+      ) +
+        usage +
+        done,
+    ),
+  )
+  const { result } = await parse(openai, await turn(openai, undefined, { tools }))
+  assert.equal(result.finish, 'tool_calls')
+  assert.deepEqual(result.calls, [
+    { index: 0, id: 'call_x', name: 'open_workspace_tool', args: '{"action":"tools"}' },
+  ])
 })

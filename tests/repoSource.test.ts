@@ -4,9 +4,10 @@ import * as fs from 'node:fs/promises'
 import { homedir } from 'node:os'
 import path from 'node:path'
 import { randomUUID } from 'node:crypto'
-import { readRepository, validateRepository } from '../server/repoSource.ts'
+import { readRepository, validateRepository, type ChatScan } from '../server/repoSource.ts'
 
 const options = { signal: new AbortController().signal, maxBytes: 4 * 1024 * 1024 }
+const newScan = (): ChatScan => ({ assets: [], omitted: [], masked: new Set() })
 async function fixture(contents: Record<string, string | Buffer>, run: (root: string) => Promise<void>) {
   const root = path.resolve('tests', 'fixtures', 'repository-' + randomUUID())
   await fs.mkdir(root, { recursive: true })
@@ -101,6 +102,90 @@ test('filters hidden, generated, non-source, binary, oversized and sensitive fil
       assert.equal(map.bytes, Buffer.byteLength('export const title = "Hello 🌍"\n'))
       await fs.appendFile(path.join(root, 'account.credentials.py'), 'modified')
       assert.equal((await readRepository(root, options)).map.hash, map.hash)
+    },
+  ))
+
+test('chat preserves Blood source and reports when ignored output and bulk results dwarf the project', () =>
+  fixture(
+    {
+      '.gitignore': '/local/\r\n# notes\r\n/tmp*/\r\n',
+      'local/sdk/duplicate.blood': 'unneeded',
+      'local/capture.png': 'picture',
+      'src/local/keep.blood': 'namespace keep',
+      'workspace.blood': 'Workspace {}',
+      'README.md': 'Start here',
+      'qa/check/README.md': 'Checks passed',
+      'qa/check/metrics.json': '["' + 'x'.repeat(260) + '"]',
+      'qa/check/second.json': '["' + 'y'.repeat(260) + '"]',
+      'v23/scene/page.blood': 'pub fn cook() {}',
+      'v23/scene/unsafe.blood': 'const password = "example"',
+      'v23/scene/private.blood': 'private',
+    },
+    async (root) => {
+      const chat = newScan()
+      const opts = { ...options, maxBytes: 400, chat }
+      const result = await readRepository(root, opts)
+      assert.equal(result.map.languages.find((l) => l.name === 'Blood')?.files, 3)
+      assert.deepEqual([...result.files.keys()].sort(), [
+        'README.md',
+        'qa/check/README.md',
+        'src/local/keep.blood',
+        'v23/scene/page.blood',
+        'workspace.blood',
+      ])
+      assert.deepEqual(chat.assets, [])
+      assert.deepEqual(chat.omitted, ['v23/scene/unsafe.blood'])
+      assert.match(chat.notice!, /2 files left out/)
+      const focused = await readRepository(root, {
+        ...opts,
+        focus: 'Inspect qa\\check\\metrics.json and private.blood',
+      })
+      assert.ok(focused.files.has('qa/check/metrics.json'))
+      assert.ok(!focused.files.has('v23/scene/private.blood'))
+      assert.ok(!focused.files.has('qa/check/second.json'))
+      assert.ok(focused.map.bytes <= opts.maxBytes)
+      const full = await readRepository(root, { ...options, chat })
+      assert.ok(full.files.has('qa/check/second.json'))
+      assert.equal(chat.notice, undefined)
+      const strict = await readRepository(root, options)
+      assert.equal(strict.map.files, 3)
+      assert.ok(!strict.files.has('local/sdk/duplicate.blood'))
+    },
+  ))
+
+test('any oversized project chat fits relevant paths first, while audits keep strict limits', () =>
+  fixture(
+    {
+      'src/a.ts': 'a'.repeat(80),
+      'src/b.ts': 'b'.repeat(80),
+      'src/c.ts': 'c'.repeat(40),
+      'src/credentials.ts': 'ignore',
+      'node_modules/tool.ts': 'ignore',
+    },
+    async (root) => {
+      const chat = newScan()
+      const opts = { ...options, maxBytes: 120, chat, focus: 'explain b.ts, credentials.ts and tool.ts' }
+      const result = await readRepository(root, opts)
+      assert.deepEqual([...result.files.keys()].sort(), ['src/b.ts', 'src/c.ts'])
+      assert.equal(result.map.bytes, 120)
+      assert.match(chat.notice!, /Partial project scan/)
+      assert.equal(result.map.hash, (await readRepository(root, opts)).map.hash)
+      await assert.rejects(readRepository(root, { ...options, maxBytes: 120 }), /source limit/)
+      await assert.rejects(readRepository(root, { ...opts, signal: AbortSignal.abort() }), {
+        name: 'AbortError',
+      })
+    },
+  ))
+
+test('deep directories do not prevent a chat from reading other source', () =>
+  fixture(
+    { 'src/keep.rs': 'fn main() {}', ['nested/'.repeat(25) + 'deep.rs']: 'fn deep() {}' },
+    async (root) => {
+      const chat = newScan()
+      const { files } = await readRepository(root, { ...options, chat })
+      assert.deepEqual([...files.keys()], ['src/keep.rs'])
+      assert.match(chat.notice!, /Directory scan limit/)
+      await assert.rejects(readRepository(root, options), /Excessive nesting/)
     },
   ))
 

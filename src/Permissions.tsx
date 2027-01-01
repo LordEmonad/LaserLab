@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { ShieldCheck, Zap, Play, CheckCircle2, CircleAlert, RotateCcw } from 'lucide-react'
 import type { ChatTurn } from '../chat'
-import type { Project } from '../shared'
+import { searchCost, maxWebSearches, type Project } from '../shared'
 import './permissions.css'
 
 export type Permissions = {
@@ -10,6 +10,8 @@ export type Permissions = {
   renders: boolean
   browser: boolean
   web: boolean
+  shell?: boolean
+  webLimit?: number
   credits: number
 }
 const defaults: Permissions = {
@@ -18,6 +20,7 @@ const defaults: Permissions = {
   renders: true,
   browser: false,
   web: false,
+  shell: false,
   credits: 0,
 }
 
@@ -26,15 +29,17 @@ export function usePermissions(workspace?: string) {
   const [mode, set] = useState<Permissions | undefined>(() => {
     try {
       if (!workspace) return
-      const v = JSON.parse(sessionStorage.getItem(key) ?? 'null')
+      const v = JSON.parse(localStorage.getItem(key) ?? 'null')
       if (
         v &&
         ['checks', 'renders', 'browser', 'web'].every((k) => typeof v[k] === 'boolean') &&
         typeof v.edits === 'string' &&
+        (v.webLimit === undefined ||
+          (Number.isInteger(v.webLimit) && v.webLimit >= 1 && v.webLimit <= maxWebSearches)) &&
         Number.isFinite(v.credits) &&
         v.credits >= 0
       )
-        return v
+        return { ...v, shell: v.shell === true }
     } catch {}
   })
   function save(next?: Permissions) {
@@ -43,8 +48,8 @@ export function usePermissions(workspace?: string) {
         set(next)
         return
       }
-      if (next) sessionStorage.setItem(key, JSON.stringify(next))
-      else sessionStorage.removeItem(key)
+      if (next) localStorage.setItem(key, JSON.stringify(next))
+      else localStorage.removeItem(key)
     } catch {}
     set(next)
   }
@@ -70,7 +75,9 @@ export function PermissionSheet({
   save,
   project,
   cloud,
+  webLimit,
 }: {
+  webLimit: number
   mode: Choice['mode']
   save: Choice['save']
   project?: Project
@@ -79,7 +86,14 @@ export function PermissionSheet({
   const [draft, update] = useState<Permissions>(mode ?? defaults)
   const [allowPaid, setPaid] = useState(!!mode?.credits)
   const editHere = !!project && draft.edits === project.id
-  const valid = draft.checks || draft.renders || draft.web || draft.browser || editHere || draft.credits > 0
+  const valid =
+    draft.checks ||
+    draft.renders ||
+    draft.web ||
+    draft.browser ||
+    draft.shell ||
+    editHere ||
+    draft.credits > 0
   function option(
     label: string,
     detail: string,
@@ -120,8 +134,8 @@ export function PermissionSheet({
         Hands-free
       </h3>
       <p>
-        New requests in this tab can run without asking. Turn it off or close the tab to reset. Stop active
-        runs separately.
+        New requests in this workspace can run without asking. Turn it off or switch to Review first to
+        approve each action. Stop active runs separately.
       </p>
       {option(
         'Run local checks',
@@ -151,8 +165,20 @@ export function PermissionSheet({
         (v) => update({ ...draft, browser: v }),
       )}
       {option(
+        'Run shell commands',
+        'Let the model run commands in the connected project folder with your user rights (PowerShell/cmd on Windows, sh elsewhere). Commands are not reviewed one by one, so enable only for projects you trust.',
+        !!draft.shell,
+        (v) => update({ ...draft, shell: v }),
+      )}
+      {option(
         'Search the web',
-        'Explicit search requests only. Up to 4 external queries and $0.032 extra per turn.',
+        'Explicit search requests only. Up to ' +
+          webLimit +
+          ' external ' +
+          (webLimit === 1 ? 'query' : 'queries') +
+          ' and ' +
+          searchCost(webLimit) +
+          ' extra per turn.',
         draft.web,
         (v) => update({ ...draft, web: v }),
       )}
@@ -193,7 +219,12 @@ export function PermissionSheet({
           draft.credits > 10000
         }
         onClick={() =>
-          save({ ...draft, edits: editHere ? draft.edits : '', credits: cloud ? draft.credits : 0 })
+          save({
+            ...draft,
+            webLimit: draft.web ? webLimit : undefined,
+            edits: editHere ? draft.edits : '',
+            credits: cloud ? draft.credits : 0,
+          })
         }
       >
         <Zap />

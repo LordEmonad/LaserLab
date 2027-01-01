@@ -92,6 +92,34 @@ test('bounded context highlights relevant files and symbols and keeps all paths 
   assert.match(hints.split('\n')[2], /"game\.js".*changeGravity:41/)
 })
 
+test('Blood declarations link to readable source without including comments or strings', () => {
+  const files = new Map([
+    [
+      'scene/page.blood',
+      [
+        'namespace scene',
+        'pub struct Page {}',
+        'priv fn render() {}',
+        'pub fn Page.content_key()->str {"fn fake()"}',
+        '// pub fn commented()',
+      ].join('\n'),
+    ],
+  ])
+  const [entry] = projectMap(files)
+  assert.equal(entry.language, 'Blood')
+  assert.deepEqual(
+    entry.symbols.map((s) => [s.name, s.line]),
+    [
+      ['scene', 1],
+      ['Page', 2],
+      ['render', 3],
+      ['Page.content_key', 4],
+    ],
+  )
+  assert.match(mapHints(files, 'content_key'), /Page.content_key:4/)
+  assert.match(lookup(files, 'read_source', { file: entry.file, line: 4 }).text, /pub fn Page\.content_key/)
+})
+
 test('project map tolerates malformed syntax and ignores sensitive identifier-like strings', () => {
   const files = new Map([
     ['broken.ts', '('.repeat(70000)],

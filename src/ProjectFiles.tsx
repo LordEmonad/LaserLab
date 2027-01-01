@@ -9,6 +9,7 @@ import './map.css'
 
 type Files = {
   files: string[]
+  notice?: string
   masked: string[]
   omitted: string[]
   images: string[]
@@ -101,6 +102,7 @@ function ProjectMap({ files, prompt }: { files: Files; prompt: (text: string) =>
           {rows.length} {rows.length === 1 ? 'file' : 'files'} · {total} {total === 1 ? 'symbol' : 'symbols'}
         </small>
       </header>
+      {files.notice && <small role="status">{files.notice}</small>}
       {!!files.files.length ? (
         <>
           <div className="mapSearch">
@@ -211,7 +213,7 @@ export function ProjectFiles({
       <ProjectNotes project={project} memory={memory} />
       {files && (
         <>
-          {files.files.includes('index.html') && (
+          {!files.notice && files.files.includes('index.html') && (
             <form
               onSubmit={(e) => {
                 e.preventDefault()

@@ -1,0 +1,155 @@
+dialog.pickerPop {
+  --picker-edge: #29364b;
+  position: absolute;
+  right: 0;
+  bottom: calc(100% + 10px);
+  left: auto;
+  top: auto;
+  z-index: 30;
+  display: flex;
+  flex-direction: column;
+  width: min(480px, 92vw);
+  max-width: none;
+  max-height: 70vh;
+  max-height: min(70vh, var(--picker-space, 70vh));
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  border: 1px solid var(--picker-edge);
+  border-radius: 16px;
+  background: #10151e;
+  color: #dce6f4;
+  box-shadow:
+    0 22px 60px #000a,
+    0 4px 14px #0006,
+    inset 0 1px #ffffff0a;
+  translate: 0 var(--sheet-pull, 0px);
+  transition: translate 0.16s cubic-bezier(0.2, 0.7, 0.26, 1);
+  animation: pickerPopIn 0.16s ease-out;
+}
+dialog.pickerPop.pickerPop-effort {
+  width: min(330px, 92vw);
+}
+/* Lift the composer layer only while a popover is open so the popover can use
+   the room above the composer without being overlapped by .chatHead. */
+.app .studio .studioMain .composeArea:has(.pickerPop[open]) {
+  z-index: 2;
+  overflow: visible;
+}
+dialog.pickerPop[data-dragging] {
+  transition: none;
+}
+.pickerPopHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex: none;
+  padding: 9px 9px 9px 15px;
+  border-bottom: 1px solid #ffffff0d;
+  background: #111926;
+}
+.pickerPopHead h2 {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 560;
+  letter-spacing: -0.01em;
+  color: #eaf2ff;
+}
+.studio .pickerPopHead button.quiet {
+  min-width: 32px;
+  min-height: 32px;
+  padding: 6px;
+  color: #a2acbd;
+  background: none;
+  border: 0;
+}
+.studio .pickerPopHead button.quiet:hover {
+  color: #e1f1ff;
+  background: #ffffff0d;
+}
+.pickerPopBody.chatSheet {
+  --imcEdge: #344053;
+  --imcPink: #f8aaca;
+  --imcInk: #c4cedd;
+  --imcShade: #10131d;
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: 9px;
+  min-height: 0;
+  padding: 12px 13px 14px;
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: #2c3c54 transparent;
+  text-align: left;
+}
+.pickerPopBody.chatSheet > div {
+  padding: 0;
+}
+/* Let the popover body scroll instead of squeezing tall sections (imgnAI model
+   picker, footnotes) into unusable slivers when the available room is tight. */
+.pickerPopBody.chatSheet > * {
+  flex: 0 0 auto;
+}
+.pickerPopBody.chatSheet p,
+.pickerPopBody.chatSheet small {
+  margin: 0;
+  line-height: 1.55;
+}
+.pickerPop .chatSheet .imcFortytwo {
+  gap: 9px;
+}
+.pickerPop .chatSheet .imcResults {
+  max-height: min(300px, 34dvh);
+}
+@keyframes pickerPopIn {
+  from {
+    opacity: 0;
+    transform: translateY(5px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+@media (max-width: 960px) {
+  dialog.pickerPop,
+  dialog.pickerPop.pickerPop-effort {
+    right: auto;
+    left: 50%;
+    translate: -50% var(--sheet-pull, 0px);
+  }
+  .pickerPop [data-sheet-handle] {
+    touch-action: none;
+    cursor: grab;
+    user-select: none;
+    -webkit-user-select: none;
+  }
+  .pickerPopHead {
+    position: relative;
+    padding-top: 18px;
+  }
+  .pickerPopHead:before {
+    content: '';
+    position: absolute;
+    left: 50%;
+    top: 7px;
+    transform: translateX(-50%);
+    width: 36px;
+    height: 4px;
+    border-radius: 9px;
+    background: #a7bfd65c;
+  }
+  .studio .pickerPopHead button.quiet {
+    min-width: 40px;
+    min-height: 40px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  dialog.pickerPop {
+    animation: none;
+    transition: none;
+  }
+}

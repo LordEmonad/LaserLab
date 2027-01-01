@@ -139,18 +139,28 @@ function JobCard({
         </button>
       )}
       {job.result?.runs.length === 4 && job.result.verdict && <Evidence job={job} />}
-      {job.command?.trusted ? <ScriptOutput job={job} /> : (job.command || job.scenario) && (
-        <details open={!job.scenario}>
-          <summary>Inputs & output</summary>
-          <pre>{JSON.stringify(job.command ?? job.scenario, null, 2)}</pre>
-        </details>
+      {job.command?.trusted ? (
+        <ScriptOutput job={job} />
+      ) : (
+        (job.command || job.scenario) && (
+          <details open={!job.scenario}>
+            <summary>Inputs & output</summary>
+            <pre>{JSON.stringify(job.command ?? job.scenario, null, 2)}</pre>
+          </details>
+        )
       )}
       {!job.command?.trusted && <pre aria-live="polite">{job.log || 'Waiting in queue…'}</pre>}
-      {job.command?.trusted && !live && <small>Return to Checks for a new approval before running again.</small>}
+      {job.command?.trusted && !live && (
+        <small>Return to Checks for a new approval before running again.</small>
+      )}
       <div className="toolRow">
         {live ? (
           <button onClick={() => run('stop', { id: job.id })}>Stop</button>
-        ) : !job.command?.trusted && !job.routine && job.status !== 'passed' && job.attempt < 3 && !retried ? (
+        ) : !job.command?.trusted &&
+          !job.routine &&
+          job.status !== 'passed' &&
+          job.attempt < 3 &&
+          !retried ? (
           <button onClick={() => run('retry', { id: job.id })}>
             <RefreshCw />
             Retry with these inputs

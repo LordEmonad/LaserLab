@@ -37,6 +37,7 @@ import { TaskStart } from './Repo'
 import { Portfolio } from './Portfolio'
 import { useUiUpdates } from './uiUpdates'
 import { useDrawer } from './useDrawer'
+import { emitLiveUpdate } from './liveEvents'
 import './lab.css'
 import './repo.css'
 import './live.css'
@@ -234,6 +235,7 @@ export default function Lab() {
       })
     })
     stream.onmessage = () => {
+      emitLiveUpdate()
       if (!timer)
         timer = window.setTimeout(() => {
           timer = undefined

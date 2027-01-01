@@ -12,20 +12,21 @@ import {
 import { openPreview } from './preview'
 import { z } from 'zod'
 import { ModelError } from './modelStream'
-import { generated, readRepository, validSegment } from './repoSource'
+import { generated, readRepository, validSegment, type ChatScan } from './repoSource'
 import { saveProject, settings } from './store'
 import { preparePatch } from './chatCode'
 import type { CodePatch } from '../chat'
 import type { Project } from '../shared'
 import { imagePart } from './model'
 
-export async function contextFiles(root: string, signal: AbortSignal) {
-  const chat = { masked: new Set<string>(), assets: [] as string[], omitted: [] as string[] }
+export async function contextFiles(root: string, signal: AbortSignal, focus = '') {
+  const chat: ChatScan = { masked: new Set(), assets: [], omitted: [] }
   const { files, map } = await readRepository(root, {
     signal,
     maxBytes: settings().maxMB * 1024 * 1024,
     allowEmpty: true,
     chat,
+    focus,
   })
   return { files, map, ...chat }
 }
@@ -48,8 +49,13 @@ export function sprite(root: string, file: string, ctx: Folder) {
   return imagePart(binary(root, file)).image_url.url
 }
 export function bundle(root: string, ctx: Folder, patch?: CodePatch) {
+  if (ctx.notice)
+    fail(
+      'This project was only partly scanned. Select the complete static site folder for previews or copies.',
+    )
   const items = new Map<string, Buffer>()
-  for (const [file, body] of ctx.files) if (browser.test(file)) items.set(file, Buffer.from(body))
+  for (const file of [...ctx.files.keys()].sort())
+    if (browser.test(file)) items.set(file, Buffer.from(ctx.files.get(file)!))
   for (const f of patch?.files ?? []) {
     if (!browser.test(f.file)) fail('Use HTML, CSS or JavaScript for test copy edits.')
     if (

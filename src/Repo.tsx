@@ -216,8 +216,8 @@ export function RepoSetup({
         <div className="repoSummary">
           {info ? (
             <>
-              <FileCode2 /> {quantity(info.map.files, 'file')} <i /> {quantity(info.map.lines, 'line')}{' '}
-              <i /> {quantity(info.map.languages.length, 'language')} <i /> {quantity(info.map.tests, 'test file')}
+              <FileCode2 /> {quantity(info.map.files, 'file')} <i /> {quantity(info.map.lines, 'line')} <i />{' '}
+              {quantity(info.map.languages.length, 'language')} <i /> {quantity(info.map.tests, 'test file')}
             </>
           ) : fail ? (
             'Repository unavailable'

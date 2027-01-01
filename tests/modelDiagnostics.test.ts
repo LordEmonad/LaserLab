@@ -84,7 +84,7 @@ test('connection diagnostics respect privacy, unavailable catalog entries and ca
 
 test('chat minimum matches full context plus 256 tokens, Web and both dollar caps', () => {
   assert.equal(chatAllowance(state, laser)?.minimum, 0.23616)
-  assert.equal(chatAllowance(state, laser, true)?.minimum, 0.26816)
+  assert.equal(chatAllowance(state, laser, true)?.minimum, 0.24416)
   assert.equal(chatAllowance(state, claude, true)?.minimum, 3.00384)
   assert.equal(chatAllowance(state, claude)?.blocked, true)
   assert.equal(chatAllowance(state, laser)?.available, 1)

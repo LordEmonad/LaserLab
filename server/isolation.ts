@@ -1,6 +1,6 @@
 import { buildSource, collectBuild } from './ecosystemMap.ts'
 export { ecosystem, hubPages } from './ecosystemMap.ts'
-import {sameFile} from './fileIdentity.ts'
+import { sameFile } from './fileIdentity.ts'
 import { createHash, randomUUID } from 'node:crypto'
 import { constants } from 'node:fs'
 import * as fs from 'node:fs/promises'
@@ -208,7 +208,7 @@ export async function snapshot(source: string, dest: string, options: Options = 
         if (
           !actual.isFile() ||
           actual.ino !== info.ino ||
-          !(await sameFile(absolute,src)) ||
+          !(await sameFile(absolute, src)) ||
           actual.size !== size ||
           actual.nlink > 1
         )

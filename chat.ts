@@ -57,6 +57,10 @@ export type ChatTurn = {
   lastOutput?: number
   responseBytes?: number
   playMode?: import('./playtest').PlayMode
+  shell?: boolean
+  planMode?: boolean
+  agent?: string
+  todos?: { content: string; status: 'pending' | 'in_progress' | 'completed' }[]
   playtests?: import('./playtest').PlayReport[]
   playFrames?: Record<string, string[]>
   liveSteer?: boolean
@@ -64,9 +68,12 @@ export type ChatTurn = {
   recoverableDraft?: boolean
   error?: string
   web: boolean
+  webLimit?: number
   audit?: string
   evidence?: string
   project?: string
+  /** Active folder switch performed by the agent (open_project). */
+  projectSwitch?: { project: string; name: string }
   notes?: string
   actions: string[]
   steering?: {
@@ -156,16 +163,35 @@ export function claimsSaved(answer: string) {
   )
 }
 
-export type Conversation = { id: string; title: string; turns: ChatTurn[]; updated: number }
+export type Conversation = {
+  id: string
+  title: string
+  turns: ChatTurn[]
+  updated: number
+  /** Summary of the oldest `summarized` turns after compaction. */
+  summary?: string
+  summarized?: number
+}
 export type ChatList = (Pick<Conversation, 'id' | 'title' | 'updated'> & { running: boolean })[]
 export const maxUpload = 12 * 1024 * 1024
 export const maxText = 300000
 
-// An approved copy becomes the continuation target. User-initiated folder
-// changes still require a fresh conversation to avoid mixing unrelated roots.
+// An approved copy becomes the continuation target, and an agent-requested
+// folder switch (open_project) moves the conversation to the new project.
+// User-initiated folder changes still require a fresh conversation.
 export function latestCopy(c?: Conversation) {
   return c?.turns.findLast((t) => t.patch?.state === 'applied' && t.patch.copy?.project)?.patch?.copy
 }
+export function latestProjectChange(c?: Conversation) {
+  let change: { project: string; name?: string; kind: 'copy' | 'switch' } | undefined
+  for (const t of c?.turns ?? []) {
+    if (t.patch?.state === 'applied' && t.patch.copy?.project)
+      change = { project: t.patch.copy.project, name: t.patch.copy.name, kind: 'copy' }
+    if (t.projectSwitch?.project)
+      change = { project: t.projectSwitch.project, name: t.projectSwitch.name, kind: 'switch' }
+  }
+  return change
+}
 export function chatScope(c?: Conversation) {
-  return latestCopy(c)?.project ?? c?.turns.find((t) => t.project)?.project
+  return latestProjectChange(c)?.project ?? c?.turns.find((t) => t.project)?.project
 }

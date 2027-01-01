@@ -1,4 +1,4 @@
-import { availableBudget, type State } from '../shared'
+import { availableBudget, searchMicros, type State } from '../shared'
 import { chatProvider, exemptChat, isLocalChat } from '../chatRouting'
 import type { Conversation } from '../chat'
 
@@ -35,7 +35,7 @@ export function amount(n: number) {
 // optional searches. This is a preflight estimate. The server checks again on send.
 export function chatAllowance(state: Snapshot, model: Model, web = false) {
   if (exemptChat(model.id)) return
-  const search = web && state.catalog.some((m) => m.id === model.id) ? 4 * 8000 : 0
+  const search = web && state.catalog.some((m) => m.id === model.id) ? searchMicros : 0
   const base = model.context * Math.round(model.input * 1000)
   const minimum = Math.ceil((base + 256 * Math.round(model.output * 1000)) / 1000) + search
   const available = Math.floor(availableBudget(state.settings, state.spent, state.reserved) * 1e6)

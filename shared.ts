@@ -168,7 +168,12 @@ export type Summary = Pick<Run, 'id' | 'project' | 'plan' | 'status' | 'start' |
   reserved: number
 }
 export type MediaProvider = 'auto' | 'local' | 'imgn' | 'ask'
+export const maxWebSearches = 56
+export const searchMicros = 8000
+export const searchCost = (count: number) => '$' + ((count * searchMicros) / 1e6).toFixed(3)
 export type StudioPreferences = {
+  webDefault: boolean
+  webLimit: number
   image: MediaProvider
   video: MediaProvider
   chat: string
@@ -179,6 +184,8 @@ export type StudioPreferences = {
   montage: boolean
 }
 export const studioDefaults: StudioPreferences = {
+  webDefault: true,
+  webLimit: maxWebSearches,
   image: 'auto',
   video: 'auto',
   chat: 'last',
@@ -192,6 +199,7 @@ export type StudioConfig = { values: StudioPreferences; revision: number; custom
 export type State = {
   workspaceId?: string
   studio?: StudioConfig
+  webSearch?: 'tavily' | 'exa' | 'brave' | null
   batch?: string
   projects: Project[]
   history: Summary[]

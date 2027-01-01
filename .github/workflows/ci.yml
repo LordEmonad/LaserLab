@@ -1,4 +1,4 @@
-name: Windows checks
+name: Desktop checks
 
 'on':
   push:
@@ -8,13 +8,17 @@ permissions:
   contents: read
 
 concurrency:
-  group: windows-checks-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}
+  group: desktop-checks-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 
 jobs:
   build-and-test:
-    runs-on: windows-2025
-    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025, macos-15]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
     steps:
       - name: Check out source
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -33,8 +37,12 @@ jobs:
       - name: Type-check and build the interface
         run: npm run build
 
+      - name: Check code formatting
+        run: npx prettier --check "src/**/*.{ts,tsx,css}" "server/**/*.ts" "tests/**/*.ts" "*.ts" "*.mjs"
+
       # Windows tests launch the msedge channel. The hosted image normally includes it.
       - name: Ensure Microsoft Edge is available
+        if: runner.os == 'Windows'
         shell: pwsh
         run: |
           $edge = 'Microsoft\Edge\Application\msedge.exe'
@@ -44,18 +52,57 @@ jobs:
             node node_modules/playwright/cli.js install msedge
           }
 
+      - name: Install Chromium and WebKit for Mac browser checks
+        if: runner.os == 'macOS'
+        run: node node_modules/playwright/cli.js install chromium webkit
+
       # Use disposable workspaces, synthetic providers and local browser fixtures.
-      - name: Test packaging, chat, media, projects and browser workflows
+      - name: Mac · export, project changes, streaming, pairing and desktop and phone layouts
+        if: runner.os == 'macOS'
+        env:
+          LASERLAB_TEST: '1'
+        run: >-
+          node --import tsx --test --test-concurrency=1
+          tests/release.test.ts tests/agentLoop.test.ts tests/workspaceOps.test.ts
+          tests/pair.test.ts tests/parallelTools.test.ts tests/streamTools.test.ts
+          tests/pluginsChat.test.ts tests/formatter.test.ts tests/queue.test.ts
+          tests/chatButtons.test.ts tests/phoneLayout.test.ts tests/studio.test.ts
+
+      - name: Fast tests · packaging, providers, agent tools, sessions and routine APIs
+        if: runner.os == 'Windows'
         env:
           LASERLAB_TEST: '1'
         run: >-
           node --import tsx --test --test-concurrency=1
           tests/release.test.ts tests/workspaceTools.test.ts
           tests/providerTransport.test.ts tests/providerPrivacy.test.ts
-          tests/providerChat.test.ts tests/providers.test.ts tests/providers-ui.test.ts tests/codexProvider.test.ts
-          tests/chatAliases.test.ts tests/chatAliasUi.test.ts
-          tests/steer.test.ts tests/team.test.ts
+          tests/providerChat.test.ts tests/providers.test.ts tests/codexProvider.test.ts
+          tests/chatAliases.test.ts tests/steer.test.ts
           tests/mediaPlan.test.ts tests/mediaLanguage.test.ts
-          tests/localHandoff.test.ts tests/mediaChat.test.ts
-          tests/routineIntent.test.ts tests/preview.test.ts
-          tests/browserUse.test.ts tests/phoneLayout.test.ts
+          tests/localHandoff.test.ts tests/routineIntent.test.ts
+          tests/browserUse.test.ts
+          tests/streamTools.test.ts tests/parallelTools.test.ts
+          tests/agentTools.test.ts tests/projectRules.test.ts tests/agentLoop.test.ts
+          tests/planMentions.test.ts tests/mentions.test.ts tests/rewind.test.ts
+          tests/agents.test.ts tests/agentsChat.test.ts
+          tests/mcp.test.ts tests/mcpChat.test.ts tests/mcpRemote.test.ts
+          tests/webSearch.test.ts tests/webSearchChat.test.ts
+          tests/webFetch.test.ts tests/webfetchChat.test.ts tests/fork.test.ts tests/todos.test.ts
+          tests/subagent.test.ts tests/taskTool.test.ts
+          tests/mediaTools.test.ts tests/prepareMediaProject.test.ts tests/mediaChatTool.test.ts
+          tests/routineTools.test.ts tests/routineToolsChat.test.ts
+          tests/workspaceToolChat.test.ts tests/localRig.test.ts tests/pair.test.ts
+          tests/workspaceOps.test.ts
+          tests/formatter.test.ts tests/chatFormatter.test.ts
+          tests/plugins.test.ts tests/pluginsChat.test.ts
+          tests/searchCompact.test.ts tests/diagnostics.test.ts tests/diagnosticsChat.test.ts
+          tests/highlight.test.ts
+      - name: Browser tests · Edge UI, previews, phone layout, queue and team
+        if: runner.os == 'Windows'
+        env:
+          LASERLAB_TEST: '1'
+        run: >-
+          node --import tsx --test --test-concurrency=1
+          tests/providers-ui.test.ts tests/chatAliasUi.test.ts tests/team.test.ts
+          tests/mediaChat.test.ts tests/preview.test.ts tests/phoneLayout.test.ts
+          tests/queue.test.ts tests/chatButtons.test.ts tests/studio.test.ts

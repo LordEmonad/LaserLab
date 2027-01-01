@@ -24,6 +24,10 @@ If an API key may have leaked, revoke it at the provider and check usage. Remove
 
 ## Review what can run
 
+- **Plan** with a trusted project before asking for edits. Direct folder creation, moves and deletions can run immediately even in **Review first**. Deletion can clear a whole project and has no undo. Keep separate backups and test on a disposable project. [Agent tools and permissions](docs/Agent-tools.md)
+- Review project rules, scripts and formatter configuration. Prettier can load executable project configuration. Local MCP servers launch programs and remote MCP servers can receive tool inputs. Inspect each server, plugin and permission before enabling it.
+- [LAN pairing](docs/Pair.md) runs a separate gateway over unencrypted HTTP. Only pair trusted browsers on a trusted network. Anyone with a valid session can operate the workspace. Close the gateway with `node pair.mjs --stop` when finished. Closing the terminal leaves it running.
+
 - **Review first** is the default. [Hands-free permissions](docs/Chat.md#choose-permissions) can authorize project writes, local renders and paid requests. A restored tab can retain these choices. Select **Review first** to revoke them for new requests. Stop active work and pause unwanted routines separately.
 - Connect only trusted projects. Local Git configuration and project code can execute commands. Check generated diffs, run independent tests and keep backups.
 - **Trusted project scripts** run directly in the selected folder with your operating system permissions. They can read private files, write outside the project and use the network. Review the script and its dependencies before granting one run. Approval expires after five minutes. Stopping a script does not reverse changes it already made. Use **Isolated checks** for supported tests that do not need host access.

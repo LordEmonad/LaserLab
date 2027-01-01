@@ -206,6 +206,26 @@
     width: 20px;
     height: 20px;
   }
+  .app .studio .composerModes .quiet:not(.queueButton) {
+    min-width: var(--touch);
+    min-height: 44px;
+    padding: 0 10px;
+    gap: 4px;
+    border-radius: 14px;
+    color: #b5c6df;
+  }
+  .app .studio .composerModes .quiet svg {
+    width: 20px;
+    height: 20px;
+  }
+  .app .studio .composerModes .quiet:not(.queueButton)[aria-pressed='true'] {
+    color: #76caff;
+  }
+  .app .studio .composerModes .quiet.queueButton {
+    min-height: 44px;
+    padding: 0 14px;
+    border-radius: 18px;
+  }
   .app .studio .composerTools .quiet[aria-pressed='true'] {
     color: #76caff;
   }
@@ -686,6 +706,11 @@
   .app .studio.emptyStudio .composeWidth {
     margin-top: auto;
   }
+  /* While the on-screen keyboard is up (textarea focused on a short visible
+     surface) collapse the modes strip so Send stays above the keyboard. */
+  .app .studio .composer textarea:focus ~ .composerModes {
+    display: none;
+  }
   .app .studio .chatHead {
     height: calc(47px + env(safe-area-inset-top, 0px));
   }
@@ -940,6 +965,10 @@
 }
 @media (min-width: 641px) and (pointer: coarse) {
   .app .studio:not(:has(.previewPane)) .composerTools button.quiet {
+    min-width: 44px;
+    min-height: 44px;
+  }
+  .app .studio:not(:has(.previewPane)) .composerModes .quiet {
     min-width: 44px;
     min-height: 44px;
   }

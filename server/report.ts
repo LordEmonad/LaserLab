@@ -259,66 +259,134 @@ function quantity(n: number, singular: string, plural = singular + 's') {
 }
 
 function checkCounts(scan: RepoScan) {
-  const count = (status: 'passed' | 'failed' | 'skipped') => scan.checks.filter(c => c.status === status).length
+  const count = (status: 'passed' | 'failed' | 'skipped') =>
+    scan.checks.filter((c) => c.status === status).length
   return { passed: count('passed'), failed: count('failed'), skipped: count('skipped') }
 }
 
 function diagnostics(scan: RepoScan, shared: boolean) {
   const counts = checkCounts(scan)
-  const findings = [...scan.findings].sort((a, b) =>
-    severity.indexOf(a.severity) - severity.indexOf(b.severity) || a.file.localeCompare(b.file) || a.line - b.line)
+  const findings = [...scan.findings].sort(
+    (a, b) =>
+      severity.indexOf(a.severity) - severity.indexOf(b.severity) ||
+      a.file.localeCompare(b.file) ||
+      a.line - b.line,
+  )
   return html`<h3>Checks and diagnostics</h3>
     <p>${counts.passed} passed · ${counts.failed} failed · ${counts.skipped} skipped</p>
     ${scan.truncated && html`<p class="medium">Diagnostics were truncated. Counts cover only the recorded findings.</p>`}
-    ${!shared && scan.checks.map(check => html`<div class="check">
-      <b class="${check.status === 'passed' ? 'confirmed' : check.status === 'failed' ? 'high' : 'medium'}">${check.status}</b>
-      · ${check.name}${check.elapsedMs != null && html` · ${number(check.elapsedMs)} ms`}
-      <p class="note">${check.detail}</p>
-    </div>`)}
-    ${!shared && findings.length > 0 && html`<h3>Recorded findings</h3>
-      ${findings.map((f, index) => html`<article>
-        <div class="label"><span class="${f.severity}">F${pad(index+1)} · ${f.severity}</span> / ${f.code}</div>
-        <h3>${f.title}</h3>
-        <code>${f.file}${f.line > 0 && html`:${f.line}${f.column != null && html`:${f.column}`}`}</code>
-        <p>${f.detail}</p>
-      </article>`)}`}
-  `
+    ${
+      !shared &&
+      scan.checks.map(
+        (check) =>
+          html`<div class="check">
+            <b
+              class="${check.status === 'passed' ? 'confirmed' : check.status === 'failed' ? 'high' : 'medium'}"
+              >${check.status}</b
+            >
+            · ${check.name}${check.elapsedMs != null && html` · ${number(check.elapsedMs)} ms`}
+            <p class="note">${check.detail}</p>
+          </div>`,
+      )
+    }
+    ${
+      !shared &&
+      findings.length > 0 &&
+      html`<h3>Recorded findings</h3>
+        ${findings.map(
+          (f, index) =>
+            html`<article>
+              <div class="label">
+                <span class="${f.severity}">F${pad(index + 1)} · ${f.severity}</span> / ${f.code}
+              </div>
+              <h3>${f.title}</h3>
+              <code>${f.file}${f.line > 0 && html`:${f.line}${f.column != null && html`:${f.column}`}`}</code>
+              <p>${f.detail}</p>
+            </article>`,
+        )}`
+    } `
 }
 
 function repositorySummary(run: Run, shared: boolean) {
   const repo = run.repository
-  if (!repo) return html`<section><h2>Audit incomplete</h2>
-    <p>No repository scan was recorded.</p>${!shared && run.error && html`<p class="high">${run.error}</p>`}</section>`
+  if (!repo)
+    return html`<section>
+      <h2>Audit incomplete</h2>
+      <p>No repository scan was recorded.</p>
+      ${!shared && run.error && html`<p class="high">${run.error}</p>`}
+    </section>`
   const counts = checkCounts(repo)
-  const verified = run.proposals.filter(p => p.repoTrial && p.verdict?.verified)
-  const pending = verified.find(p => p.decision === 'pending')
-  const title = run.status !== 'completed' ? 'Audit incomplete'
-    : run.proof ? verified.length ? 'Selected fix verified' : 'No fix verified'
-    : counts.failed || repo.findings.some(f => f.severity === 'high') ? 'Action required'
-    : repo.findings.length ? 'Review recommended'
-    : !counts.passed || counts.skipped || repo.truncated ? 'Limited coverage' : 'No issues detected in scope'
+  const verified = run.proposals.filter((p) => p.repoTrial && p.verdict?.verified)
+  const pending = verified.find((p) => p.decision === 'pending')
+  const title =
+    run.status !== 'completed'
+      ? 'Audit incomplete'
+      : run.proof
+        ? verified.length
+          ? 'Selected fix verified'
+          : 'No fix verified'
+        : counts.failed || repo.findings.some((f) => f.severity === 'high')
+          ? 'Action required'
+          : repo.findings.length
+            ? 'Review recommended'
+            : !counts.passed || counts.skipped || repo.truncated
+              ? 'Limited coverage'
+              : 'No issues detected in scope'
   return html`<section>
-    <h2>${title}</h2>
-    <p>${quantity(repo.files, 'file')} · ${quantity(repo.lines, 'line')} · ${quantity(repo.bytes, 'byte')} · ${number(repo.excluded)} excluded</p>
-    <p>${quantity(repo.tests, 'test file')} identified. ${run.proposals.length
-      ? 'Changes verified in isolation · ' + verified.length + ' of ' + run.proposals.length + '.'
-      : 'No change was tested.'}</p>
-    <div class="summary">
-      ${severity.map(level => html`<div class="${level}"><strong>${repo.findings.filter(f => f.severity === level).length}</strong>${level} priority</div>`)}
-      <div class="confirmed"><strong>${verified.length}</strong>Verified fixes</div>
-    </div>
-    ${!shared && run.error && html`<p class="high">${run.error}</p>`}
-    ${!shared && pending && html`<p><b>Next step</b> · Review the diff and checks for “${pending.title}” before accepting it.</p>`}
-    <p class="note">Test file counts describe the inventory. The check results below show what ran and what was skipped.</p>
-  </section>
-  ${!shared && repo.languages.length > 0 && html`<section>
-    <h2>Repository inventory</h2>
-    <table><thead><tr><th scope="col">Language</th><th scope="col">Files</th><th scope="col">Lines</th></tr></thead>
-      <tbody>${repo.languages.map(l => html`<tr><th scope="row">${l.name}</th><td>${number(l.files)}</td><td>${number(l.lines)}</td></tr>`)}</tbody>
-    </table>
-    ${repo.packages.map(pkg => html`<p><code>${pkg.file}</code> · ${quantity(pkg.dependencies, 'dependency', 'dependencies')} · ${quantity(pkg.scripts.length, 'script')}</p>`)}
-  </section>`}
-  <section><h2>Repository baseline</h2>${diagnostics(repo, shared)}</section>`
+      <h2>${title}</h2>
+      <p>
+        ${quantity(repo.files, 'file')} · ${quantity(repo.lines, 'line')} · ${quantity(repo.bytes, 'byte')} ·
+        ${number(repo.excluded)} excluded
+      </p>
+      <p>
+        ${quantity(repo.tests, 'test file')} identified.
+        ${
+          run.proposals.length
+            ? 'Changes verified in isolation · ' + verified.length + ' of ' + run.proposals.length + '.'
+            : 'No change was tested.'
+        }
+      </p>
+      <div class="summary">
+        ${severity.map((level) => html`<div class="${level}"><strong>${repo.findings.filter((f) => f.severity === level).length}</strong>${level} priority</div>`)}
+        <div class="confirmed"><strong>${verified.length}</strong>Verified fixes</div>
+      </div>
+      ${!shared && run.error && html`<p class="high">${run.error}</p>`}
+      ${!shared && pending && html`<p><b>Next step</b> · Review the diff and checks for “${pending.title}” before accepting it.</p>`}
+      <p class="note">
+        Test file counts describe the inventory. The check results below show what ran and what was skipped.
+      </p>
+    </section>
+    ${
+      !shared &&
+      repo.languages.length > 0 &&
+      html`<section>
+        <h2>Repository inventory</h2>
+        <table>
+          <thead>
+            <tr>
+              <th scope="col">Language</th>
+              <th scope="col">Files</th>
+              <th scope="col">Lines</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${repo.languages.map(
+              (l) =>
+                html`<tr>
+                  <th scope="row">${l.name}</th>
+                  <td>${number(l.files)}</td>
+                  <td>${number(l.lines)}</td>
+                </tr>`,
+            )}
+          </tbody>
+        </table>
+        ${repo.packages.map((pkg) => html`<p><code>${pkg.file}</code> · ${quantity(pkg.dependencies, 'dependency', 'dependencies')} · ${quantity(pkg.scripts.length, 'script')}</p>`)}
+      </section>`
+    }
+    <section>
+      <h2>Repository baseline</h2>
+      ${diagnostics(repo, shared)}
+    </section>`
 }
 
 function trial(p: Proposal, i: number, shared: boolean, run: Run) {
@@ -335,13 +403,15 @@ function trial(p: Proposal, i: number, shared: boolean, run: Run) {
   const verified = verdict?.verified && (!repository || (!!run.repository && !!p.repoTrial))
   const outcome = verified
     ? 'Verified'
-    : run.proof ? 'Unverified' : verdict?.regressions.length
-      ? 'Regression detected'
-      : verdict
-        ? 'Inconclusive'
-        : p.error
-          ? 'Test failed'
-          : 'Unverified'
+    : run.proof
+      ? 'Unverified'
+      : verdict?.regressions.length
+        ? 'Regression detected'
+        : verdict
+          ? 'Inconclusive'
+          : p.error
+            ? 'Test failed'
+            : 'Unverified'
   return html`<article>
     <div class="label">
       <span class="${verified ? 'confirmed' : 'medium'}">Trial ${pad(i + 1)} · ${outcome}</span>
@@ -352,26 +422,55 @@ function trial(p: Proposal, i: number, shared: boolean, run: Run) {
       html`<h3>${p.title}</h3>
         <p>${p.reason}</p>
         <p><b>Potential risk</b> · ${p.risk}</p>
-        ${p.repoDiffs?.length ? p.repoDiffs.map(change => html`<h4>${change.file}</h4><pre><code>${change.diff}</code></pre>`) : html`<pre><code>${p.file}
+        ${
+          p.repoDiffs?.length
+            ? p.repoDiffs.map(
+                (change) =>
+                  html`<h4>${change.file}</h4>
+                    <pre><code>${change.diff}</code></pre>`,
+              )
+            : html`<pre><code>${p.file}
 − ${p.before}
-+ ${p.after}</code></pre>`}
++ ${p.after}</code></pre>`
+        }
         ${p.error && html`<p class="high">${p.error}</p>`}`
     }
     <p>
       ${repository ? html`${quantity(p.repoDiffs?.length ?? 0, 'file diff')} recorded.` : html`${quantity(p.samples.length, 'trial sample')}.`}
       ${verdict && html`Improvements · ${verdict.improvements.length} &nbsp; Regressions · ${verdict.regressions.length}`}
     </p>
-    ${repository && (p.repoTrial ? html`
-      ${run.repository && html`<p><b>Recorded findings</b> · ${run.repository.findings.length} before → ${p.repoTrial.findings.length} after</p>`}
-      ${diagnostics(p.repoTrial, shared)}` : html`<p class="medium">No follow-up scan recorded.</p>`)}
-    ${run.proof?.type === 'browser' && html`<h4>Target checks passed</h4>
-      <table><thead><tr><th>Viewport</th><th>Original</th><th>Candidate</th></tr></thead>
-      <tbody>${[...run.plan.devices, 'Total'].map(d => {
-        const a = targetCounts(baseline.filter(s => d === 'Total' || s.device === d))
-        const b = targetCounts(p.samples.filter(s => d === 'Total' || s.device === d))
-        return html`<tr><th scope="row">${d}</th><td>${a.passed} / ${a.total}</td><td>${a.total && a.total === b.total ? b.passed + ' / ' + b.total : 'Incomplete'}</td></tr>`
-      })}</tbody></table>`}
-    ${p.timingNotes?.map(n => html`<p>Timing · ${n}</p>`)}
+    ${
+      repository &&
+      (p.repoTrial
+        ? html` ${run.repository && html`<p><b>Recorded findings</b> · ${run.repository.findings.length} before → ${p.repoTrial.findings.length} after</p>`}
+          ${diagnostics(p.repoTrial, shared)}`
+        : html`<p class="medium">No follow-up scan recorded.</p>`)
+    }
+    ${
+      run.proof?.type === 'browser' &&
+      html`<h4>Target checks passed</h4>
+        <table>
+          <thead>
+            <tr>
+              <th>Viewport</th>
+              <th>Original</th>
+              <th>Candidate</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${[...run.plan.devices, 'Total'].map((d) => {
+              const a = targetCounts(baseline.filter((s) => d === 'Total' || s.device === d))
+              const b = targetCounts(p.samples.filter((s) => d === 'Total' || s.device === d))
+              return html`<tr>
+                <th scope="row">${d}</th>
+                <td>${a.passed} / ${a.total}</td>
+                <td>${a.total && a.total === b.total ? b.passed + ' / ' + b.total : 'Incomplete'}</td>
+              </tr>`
+            })}
+          </tbody>
+        </table>`
+    }
+    ${p.timingNotes?.map((n) => html`<p>Timing · ${n}</p>`)}
     ${matched && timingNotes(baseline, p.samples).map((n) => html`<p class="medium">Timing note · ${n}</p>`)}
     ${matched && html`<p><b>Distinct findings</b> · ${repository && 'Browser · '}${issues(baseline).length} before → ${issues(p.samples).length} after</p>`}
     ${matched && !shared && accessibilityNotes(p.samples).map((note) => html`<p class="medium"><b>Accessibility after this edit</b> · ${note}</p>`)}
@@ -413,11 +512,19 @@ function intelligence(run: Run, shared: boolean) {
               ${number(r.usage.output)} out
             </p>
             ${r.error && html`<p class="high">${r.error}</p>`}
-            ${r.requests?.map((req,i)=>req.validation && html`<p class="medium">Request ${i+1} · ${req.validation}</p>`)}
-            ${r.reviews?.map(section=>html`<h3>${section.title}</h3>
-             <p>${section.analysis.summary}</p>
-             ${section.analysis.hypotheses.map(h=>html`<h4>${h.impact} impact · ${h.title}</h4><p>${h.cause}</p><p>${h.recommendation}</p>`)}
-             ${section.analysis.tests.map(t=>html`<p>Suggested check · ${t}</p>`)}`)}
+            ${r.requests?.map((req, i) => req.validation && html`<p class="medium">Request ${i + 1} · ${req.validation}</p>`)}
+            ${r.reviews?.map(
+              (section) =>
+                html`<h3>${section.title}</h3>
+                  <p>${section.analysis.summary}</p>
+                  ${section.analysis.hypotheses.map(
+                    (h) =>
+                      html`<h4>${h.impact} impact · ${h.title}</h4>
+                        <p>${h.cause}</p>
+                        <p>${h.recommendation}</p>`,
+                  )}
+                  ${section.analysis.tests.map((t) => html`<p>Suggested check · ${t}</p>`)}`,
+            )}
             ${
               r.analysis &&
               html`<h3>Model hypotheses</h3>
@@ -597,7 +704,9 @@ export async function report(run: Run, dir: string, privateSummary = false): Pro
   const hasBrowser = run.baseline.length > 0
   const name = privateSummary && /[\\/:@?#<>]/.test(project.name) ? 'Private project' : project.name
   const type = privateSummary ? 'Shared summary' : 'Engineering audit'
-  const status = ['queued', 'running', 'completed', 'partial', 'failed', 'cancelled', 'interrupted'].includes(run.status)
+  const status = ['queued', 'running', 'completed', 'partial', 'failed', 'cancelled', 'interrupted'].includes(
+    run.status,
+  )
     ? run.status
     : 'unknown'
   const date = new Date(run.start).toISOString().slice(0, 16).replace('T', ' ') + ' UTC'
@@ -626,39 +735,62 @@ export async function report(run: Run, dir: string, privateSummary = false): Pro
                   <title>LaserLab</title>
                   <defs>
                     <linearGradient id="beam" x1="0%" y1="0%" x2="50%" y2="100%">
-                      <stop stop-color="#50dfff"/>
-                      <stop offset=".45" stop-color="#169bff"/>
-                      <stop offset="1" stop-color="#215aff"/>
+                      <stop stop-color="#50dfff" />
+                      <stop offset=".45" stop-color="#169bff" />
+                      <stop offset="1" stop-color="#215aff" />
                     </linearGradient>
                   </defs>
-                  <path fill="url(#beam)" d="M5 19L31 3V67L87 67L71 95H5ZM39 19L65 3V34H99L82 59H39Z"/>
+                  <path fill="url(#beam)" d="M5 19L31 3V67L87 67L71 95H5ZM39 19L65 3V34H99L82 59H39Z" />
                   <g transform="translate(123 15)" fill="#111b2c" fill-rule="evenodd">
-                    <path transform="translate(0 0)" d="M0 9L15.5 0V54H47L39 68H0Z"/>
-                    <path transform="translate(51.5 0)" d="M24 17C31 17 36 20 39 25V18H53V68H39V61C36 66 31 69 24 69C10 69 0 58 0 43S10 17 24 17ZM27 30C20 30 14.5 35 14.5 43S20 56 27 56S39.5 51 39.5 43S34 30 27 30Z"/>
-                    <path transform="translate(110.5 0)" d="M44 32H30C29.5 28.5 26 27 22 27C18 27 15 28.5 15 31.5C15 35 19.5 35.5 27 37C39 39.5 45 43 45 52.5C45 63 35 69 22.5 69C9.5 69 1 63.5 0 52H14C15 56.5 18 58.5 23 58.5C28 58.5 31 57 31 54C31 50.5 26 50 19 48.5C7 46 1 42.5 1 33C1 23 10 17 22 17C35 17 43 23 44 32Z"/>
-                    <path transform="translate(160.5 0)" d="M26 17C42 17 53 28 51 47H14C15 54 20 57.5 26.5 57.5C31.5 57.5 35 55.5 36.5 52H50.5C47 63 38 69 26 69C10.5 69 0 58 0 43S11 17 26 17ZM14 38H37C36.5 32 32 28 26 28S15.5 31.5 14 38Z"/>
-                    <path transform="translate(218 0)" d="M0 18H14V27C17 20 22 16.5 32 17V31.5H29C20 31.5 14.5 36 14.5 45V68H0Z"/>
-                    <path transform="translate(257.5 0)" d="M0 9L15.5 0V54H47L39 68H0Z"/>
-                    <path transform="translate(309 0)" d="M24 17C31 17 36 20 39 25V18H53V68H39V61C36 66 31 69 24 69C10 69 0 58 0 43S10 17 24 17ZM27 30C20 30 14.5 35 14.5 43S20 56 27 56S39.5 51 39.5 43S34 30 27 30Z"/>
-                    <path transform="translate(369.5 0)" d="M0 0H14.5V24.5C17.5 20 22.5 17 29.5 17C43.5 17 53.5 28 53.5 43S43.5 69 29.5 69C22.5 69 17.5 66 14 61V68H0ZM26.5 30C19.5 30 14 35 14 43S19.5 56 26.5 56S39 51 39 43S33.5 30 26.5 30Z"/>
+                    <path transform="translate(0 0)" d="M0 9L15.5 0V54H47L39 68H0Z" />
+                    <path
+                      transform="translate(51.5 0)"
+                      d="M24 17C31 17 36 20 39 25V18H53V68H39V61C36 66 31 69 24 69C10 69 0 58 0 43S10 17 24 17ZM27 30C20 30 14.5 35 14.5 43S20 56 27 56S39.5 51 39.5 43S34 30 27 30Z"
+                    />
+                    <path
+                      transform="translate(110.5 0)"
+                      d="M44 32H30C29.5 28.5 26 27 22 27C18 27 15 28.5 15 31.5C15 35 19.5 35.5 27 37C39 39.5 45 43 45 52.5C45 63 35 69 22.5 69C9.5 69 1 63.5 0 52H14C15 56.5 18 58.5 23 58.5C28 58.5 31 57 31 54C31 50.5 26 50 19 48.5C7 46 1 42.5 1 33C1 23 10 17 22 17C35 17 43 23 44 32Z"
+                    />
+                    <path
+                      transform="translate(160.5 0)"
+                      d="M26 17C42 17 53 28 51 47H14C15 54 20 57.5 26.5 57.5C31.5 57.5 35 55.5 36.5 52H50.5C47 63 38 69 26 69C10.5 69 0 58 0 43S11 17 26 17ZM14 38H37C36.5 32 32 28 26 28S15.5 31.5 14 38Z"
+                    />
+                    <path
+                      transform="translate(218 0)"
+                      d="M0 18H14V27C17 20 22 16.5 32 17V31.5H29C20 31.5 14.5 36 14.5 45V68H0Z"
+                    />
+                    <path transform="translate(257.5 0)" d="M0 9L15.5 0V54H47L39 68H0Z" />
+                    <path
+                      transform="translate(309 0)"
+                      d="M24 17C31 17 36 20 39 25V18H53V68H39V61C36 66 31 69 24 69C10 69 0 58 0 43S10 17 24 17ZM27 30C20 30 14.5 35 14.5 43S20 56 27 56S39.5 51 39.5 43S34 30 27 30Z"
+                    />
+                    <path
+                      transform="translate(369.5 0)"
+                      d="M0 0H14.5V24.5C17.5 20 22.5 17 29.5 17C43.5 17 53.5 28 53.5 43S43.5 69 29.5 69C22.5 69 17.5 66 14 61V68H0ZM26.5 30C19.5 30 14 35 14 43S19.5 56 26.5 56S39 51 39 43S33.5 30 26.5 30Z"
+                    />
                   </g>
                 </svg>
               </b>
               <span class="label">${type} / ${status}</span>
             </div>
             <h1>${name}</h1>
-            <div class="label">${date} / ${repository ? 'Repository audit' : deviceList(run).join(' · ')}</div>
+            <div class="label">
+              ${date} / ${repository ? 'Repository audit' : deviceList(run).join(' · ')}
+            </div>
             ${
               privateSummary
                 ? html`<p class="note">
-                    Redacted summary. ${repository ? 'Paths, source and diagnostic text' : 'Screenshots, source and free-text evidence'} are withheld.
+                    Redacted summary.
+                    ${repository ? 'Paths, source and diagnostic text' : 'Screenshots, source and free-text evidence'}
+                    are withheld.
                   </p>`
-                : html`<p>${project.environment} · ${repository ? 'Repository' : project.adapter} · ${project.goals}</p>
+                : html`<p>
+                      ${project.environment} · ${repository ? 'Repository' : project.adapter} ·
+                      ${project.goals}
+                    </p>
                     ${run.plan.goal && run.plan.goal !== project.goals && html`<p><b>Audit goal</b> · ${run.plan.goal}</p>`}
                     ${repository && !!run.plan.scope?.length && html`<p><b>Selected scope</b> · ${run.plan.scope.join(', ')}</p>`}
-                    <div class="note">
-                      Audit ${run.id}${hash && html` / Build ${hash.slice(0, 12)}`}
-                    </div>`
+                    <div class="note">Audit ${run.id}${hash && html` / Build ${hash.slice(0, 12)}`}</div>`
             }
           </header>
           ${repository ? repositorySummary(run, privateSummary) : summary(run, privateSummary)}

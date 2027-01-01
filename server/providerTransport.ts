@@ -42,7 +42,7 @@ const message = z.discriminatedUnion('role', [
           function: z.object({ name: functionName, arguments: z.string() }),
         }),
       )
-      .max(1)
+      .max(64)
       .optional(),
   }),
   z.object({ role: z.literal('tool'), tool_call_id: z.string().min(1), content: z.string() }),
@@ -66,6 +66,7 @@ const request = z.object({
     )
     .optional(),
   tool_choice: z.enum(['none', 'auto', 'required']).optional(),
+  parallel_tool_calls: z.boolean().optional(),
   web_search_options: z.never().optional(),
   response_format: z
     .object({
@@ -83,18 +84,18 @@ function claudeMessage(m: Exclude<z.infer<typeof message>, { role: 'system' }>) 
       content: [{ type: 'tool_result', tool_use_id: m.tool_call_id, content: m.content }],
     }
   if (m.role === 'assistant') {
-    const call = m.tool_calls?.[0]
-    if (!call) return { role: m.role, content: m.content }
+    const calls = m.tool_calls ?? []
+    if (!calls.length) return { role: m.role, content: m.content }
     return {
       role: m.role,
       content: [
         ...(m.content ? [{ type: 'text', text: m.content }] : []),
-        {
+        ...calls.map((call) => ({
           type: 'tool_use',
           id: call.id,
           name: call.function.name,
           input: jsonObject.parse(JSON.parse(call.function.arguments)),
-        },
+        })),
       ],
     }
   }
@@ -128,7 +129,7 @@ function payload(c: Config, r: Input) {
           description: f.description,
           input_schema: f.parameters,
         })),
-        tool_choice: { type: r.tool_choice === 'required' ? 'any' : 'auto', disable_parallel_tool_use: true },
+        tool_choice: { type: r.tool_choice === 'required' ? 'any' : 'auto' },
       }),
       ...(r.response_format && {
         output_config: { format: { type: 'json_schema', schema: r.response_format.json_schema.schema } },
@@ -145,7 +146,8 @@ function payload(c: Config, r: Input) {
     ...(tools && {
       tools,
       tool_choice: r.tool_choice ?? 'auto',
-      ...(c.kind === 'openai' && { parallel_tool_calls: false }),
+      ...(c.kind === 'openai' &&
+        r.parallel_tool_calls !== undefined && { parallel_tool_calls: r.parallel_tool_calls }),
     }),
     response_format: r.response_format,
   }
@@ -210,9 +212,10 @@ function tokens(value: unknown) {
 }
 function validModel(c: Config, id: unknown) {
   if (id === c.model) return true
-  if (c.kind === 'openai') return id === c.model + '-2025-04-14'
-  if (c.kind === 'anthropic') return c.model === 'claude-haiku-4-5' && id === 'claude-haiku-4-5-20251001'
-  return c.kind === 'ollama' && id === c.model + ':latest'
+  if (typeof id !== 'string') return false
+  // Providers echo dated or tagged snapshots of the requested model.
+  if (c.kind === 'anthropic') return id.startsWith(c.model + '-')
+  return id.startsWith(c.model + '-') || (c.kind === 'ollama' && id === c.model + ':latest')
 }
 
 // Some local servers emit <think> in the text channel instead of separating
@@ -247,17 +250,18 @@ function visibleText() {
   }
 }
 
-// Translate only visible text, a single requested function and token counts.
+// Translate only visible text, requested function calls and token counts.
 // Claude's message_delta counters are cumulative, not an increment per frame.
 function normalize(c: Config, input: Input) {
   const visible = visibleText()
   let finish = '',
-    billed = false,
-    name = '',
-    id = '',
-    hasArgs = false
+    billed = false
   let claudeUsage: Record<string, unknown> | undefined
-  let block: unknown, toolIndex: unknown
+  let block: unknown
+  const claudeSlots = new Map<unknown, number>()
+  let nextClaudeSlot = 0
+  const callLimit = 64
+  const calls: { id: string; name: string; args: string; hasArgs: boolean }[] = []
   const publish = (event: unknown) => 'data: ' + JSON.stringify(event) + '\n\n'
   return (data: string, send: (frame: string) => void) => {
     const packet = (delta: unknown, reason?: string) =>
@@ -265,20 +269,21 @@ function normalize(c: Config, input: Input) {
     function text(content: string) {
       if (content) packet({ content })
     }
-    function tool(callId: unknown, fn: unknown, args: unknown) {
-      if (!input.tools?.length || input.tool_choice === 'none' || (id && callId)) throw malformed()
-      const call = {
-        id: callId == null ? '' : string(callId),
-        function: {
-          name: fn == null ? '' : string(fn),
-          arguments: args == null ? '' : string(args),
-        },
-      }
-      name += call.function.name
-      id += call.id
-      if (name.length > 64 || id.length > 256) throw malformed()
-      hasArgs ||= !!call.function.arguments
-      packet({ tool_calls: [{ type: 'function', index: 0, ...call }] })
+    function tool(slot: number, callId: unknown, fn: unknown, args: unknown) {
+      if (!input.tools?.length || input.tool_choice === 'none' || slot < 0 || slot >= callLimit)
+        throw malformed()
+      const call = (calls[slot] ??= { id: '', name: '', args: '', hasArgs: false })
+      const id = callId == null ? '' : string(callId)
+      const name = fn == null ? '' : string(fn)
+      const argsPart = args == null ? '' : string(args)
+      call.id += id
+      call.name += name
+      call.args += argsPart
+      if (call.name.length > 64 || call.id.length > 256) throw malformed()
+      call.hasArgs ||= argsPart !== ''
+      packet({
+        tool_calls: [{ type: 'function', index: slot, id, function: { name, arguments: argsPart } }],
+      })
     }
     function usage(prompt: number, completion: number, cached = 0) {
       if (billed || cached > prompt || prompt > 1_048_576 || completion > 393_216) throw malformed()
@@ -299,13 +304,16 @@ function normalize(c: Config, input: Input) {
       if (!finish) throw malformed()
       if (!billed && local(c)) usage(0, 0)
       if (!billed) throw malformed()
-      if (name) {
-        if (!id && local(c)) tool('call_' + randomUUID(), null, null)
-        if (!id || !input.tools?.some((t) => t.function.name === name)) throw malformed()
-        if (!hasArgs) tool(null, null, '{}')
-        if (local(c) && finish === 'stop') finish = 'tool_calls'
+      for (let slot = 0; slot < calls.length; slot++) {
+        const call = calls[slot]
+        if (!call) continue
+        if (!call.id && local(c)) tool(slot, 'call_' + randomUUID(), null, null)
+        if (!call.id || !input.tools?.some((t) => t.function.name === call.name)) throw malformed()
+        if (!call.hasArgs) tool(slot, null, null, '{}')
       }
-      if ((finish === 'tool_calls') !== !!name) throw malformed()
+      const issued = calls.filter(Boolean).length
+      if (issued && finish === 'stop') finish = 'tool_calls'
+      if ((finish === 'tool_calls') !== !!issued) throw malformed()
       if (!['stop', 'length', 'tool_calls'].includes(finish))
         throw new ModelError('The provider declined or stopped this response. Check usage before retrying.')
       if (local(c)) text(visible('', true))
@@ -332,17 +340,18 @@ function normalize(c: Config, input: Input) {
         const part = object(event.content_block)
         block = part.type
         if (block === 'tool_use') {
-          if (toolIndex !== undefined) throw malformed()
-          toolIndex = event.index
+          if (claudeSlots.has(event.index) || nextClaudeSlot >= callLimit) throw malformed()
+          const slot = nextClaudeSlot++
+          claudeSlots.set(event.index, slot)
           const initial =
             part.input && Object.keys(object(part.input)).length ? JSON.stringify(part.input) : ''
-          tool(part.id, part.name, initial)
+          tool(slot, part.id, part.name, initial)
         } else if (block === 'text' && part.text) text(string(part.text))
       } else if (event.type === 'content_block_delta') {
         const delta = object(event.delta)
         if (delta.type === 'text_delta' && block === 'text') text(string(delta.text))
-        else if (delta.type === 'input_json_delta' && block === 'tool_use' && event.index === toolIndex)
-          tool(null, null, string(delta.partial_json))
+        else if (delta.type === 'input_json_delta' && block === 'tool_use' && claudeSlots.has(event.index))
+          tool(claudeSlots.get(event.index)!, null, null, string(delta.partial_json))
       } else if (event.type === 'content_block_stop') block = undefined
       else if (event.type === 'message_delta') {
         const delta = object(event.delta)
@@ -380,14 +389,16 @@ function normalize(c: Config, input: Input) {
         text(local(c) ? visible(s) : s)
       }
       if (delta.tool_calls != null) {
-        const calls = delta.tool_calls
-        if (!Array.isArray(calls) || calls.length > 1) throw malformed()
-        if (calls.length) {
-          const call = object(calls[0])
-          if ((call.type != null && call.type !== 'function') || (call.index != null && call.index !== 0))
+        const list = delta.tool_calls
+        if (!Array.isArray(list) || list.length > callLimit) throw malformed()
+        for (const raw of list) {
+          const call = object(raw)
+          if (call.type != null && call.type !== 'function') throw malformed()
+          const index = call.index == null ? 0 : call.index
+          if (typeof index !== 'number' || !Number.isSafeInteger(index) || index < 0 || index >= callLimit)
             throw malformed()
           const f = object(call.function ?? {})
-          tool(call.id, f.name, f.arguments)
+          tool(index, call.id, f.name, f.arguments)
         }
       }
       if (choice.finish_reason) finish = string(choice.finish_reason)

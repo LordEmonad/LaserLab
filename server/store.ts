@@ -44,6 +44,23 @@ CREATE TABLE IF NOT EXISTS links (token TEXT PRIMARY KEY, id TEXT NOT NULL, expi
 CREATE TABLE IF NOT EXISTS launch_tickets (digest TEXT PRIMARY KEY, expires INTEGER NOT NULL);
 DELETE FROM launch_tickets WHERE expires <= unixepoch()*1000;
 DELETE FROM links WHERE expires < unixepoch()*1000;`)
+if (testing) {
+  // Test workspaces are disposable. Remove them after a clean exit so runs do not pile up;
+  // crashed or aborted workers keep their files (and WAL) for recovery.
+  process.once('exit', (code) => {
+    if (code !== 0) return
+    try {
+      db.close()
+    } catch {
+      /* already closed */
+    }
+    try {
+      rmSync(data, { recursive: true, force: true })
+    } catch {
+      /* Windows may still hold a file; a stale workspace can be pruned later. */
+    }
+  })
+}
 // A second double-click can sign in to the existing worker. Only the local
 // launcher can issue a ticket. No HTTP route issues them or returns a secret.
 const digest = (token: string) => createHash('sha256').update(token).digest('hex')
@@ -80,7 +97,9 @@ export function workspaceId(): string {
 // Separate from audit limits so older clients cannot reset model choices.
 export function studioConfig(): StudioConfig {
   const row = db.prepare('SELECT body FROM config WHERE id=2').get()
-  return row ? JSON.parse(String(row.body)) : { values: studioDefaults, revision: 0 }
+  if (!row) return { values: studioDefaults, revision: 0 }
+  const saved: StudioConfig = JSON.parse(String(row.body))
+  return { ...saved, values: { ...studioDefaults, ...saved.values } }
 }
 export function saveStudioConfig(values: StudioPreferences, customized = true) {
   const next = { values, revision: studioConfig().revision + 1, customized }
@@ -284,6 +303,54 @@ export function chatList() {
 export function readChat(id: string): Conversation | undefined {
   const row = db.prepare('SELECT body FROM chats WHERE id=?').get(id)
   if (row) return JSON.parse(String(row.body))
+}
+// Case-insensitive search across conversation titles, prompts and replies.
+export function searchChats(query: string) {
+  const needle = query.trim().toLowerCase()
+  if (needle.length < 2) return []
+  const rows = db.prepare('SELECT id,title,updated,body FROM chats ORDER BY updated DESC').all()
+  const hits: { id: string; title: string; updated: number; matches: number; snippet: string }[] = []
+  for (const row of rows) {
+    let chat: Conversation
+    try {
+      chat = JSON.parse(String(row.body))
+    } catch {
+      continue
+    }
+    const title = String(row.title)
+    let matches = title.toLowerCase().includes(needle) ? 1 : 0
+    let snippet = ''
+    const scan = (text: string) => {
+      if (!text) return
+      const lower = text.toLowerCase()
+      for (
+        let at = lower.indexOf(needle);
+        at >= 0 && matches < 100;
+        at = lower.indexOf(needle, at + needle.length)
+      ) {
+        matches++
+        if (!snippet) {
+          const start = Math.max(0, at - 60)
+          const end = Math.min(text.length, at + needle.length + 80)
+          snippet =
+            (start ? '…' : '') +
+            text.slice(start, end).replace(/\s+/g, ' ').trim() +
+            (end < text.length ? '…' : '')
+        }
+      }
+    }
+    for (const turn of chat.turns ?? []) {
+      scan(turn.prompt ?? '')
+      scan(turn.answer ?? '')
+    }
+    if (matches) hits.push({ id: String(row.id), title, updated: Number(row.updated), matches, snippet })
+    if (hits.length >= 30) break
+  }
+  return hits
+}
+export function recordChatUsage(id: string, cost: number, hold = 0) {
+  db.prepare('INSERT OR REPLACE INTO chat_usage VALUES(?,?,?)').run(id, cost, hold)
+  notify()
 }
 export function writeChat(chat: Conversation) {
   // Also serves as a revision for in-flight writes in the same millisecond.

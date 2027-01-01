@@ -221,8 +221,16 @@ function repositoryFixture(): Run {
   run.plan.scope = ['sensitive-source/']
   run.baseline = []
   run.repository = {
-    files: 7, lines: 1280, bytes: 6800, excluded: 3, tests: 2, hash: 'sensitivehash',
-    languages: [{ name: 'TypeScript', files: 6, lines: 1200 }, { name: unsafe, files: 1, lines: 80 }],
+    files: 7,
+    lines: 1280,
+    bytes: 6800,
+    excluded: 3,
+    tests: 2,
+    hash: 'sensitivehash',
+    languages: [
+      { name: 'TypeScript', files: 6, lines: 1200 },
+      { name: unsafe, files: 1, lines: 80 },
+    ],
     packages: [{ file: 'sensitive-package.json', scripts: [unsafe], dependencies: 2 }],
     checks: [
       { name: 'Parse files', status: 'passed', detail: 'All parsed', elapsedMs: 22 },
@@ -230,9 +238,23 @@ function repositoryFixture(): Run {
       { name: 'Unit tests', status: 'skipped', detail: 'No isolated runner available' },
     ],
     findings: [
-      { file: 'src/other.ts', line: 5, severity: 'low', code: unsafe, title: 'Unused export', detail: unsafe },
-      { file: 'src/main.ts', line: 12, column: 3, severity: 'high', code: 'import-case',
-        title: 'Import casing mismatch', detail: unsafe },
+      {
+        file: 'src/other.ts',
+        line: 5,
+        severity: 'low',
+        code: unsafe,
+        title: 'Unused export',
+        detail: unsafe,
+      },
+      {
+        file: 'src/main.ts',
+        line: 12,
+        column: 3,
+        severity: 'high',
+        code: 'import-case',
+        title: 'Import casing mismatch',
+        detail: unsafe,
+      },
     ],
   }
   const proposal = run.proposals[0]
@@ -271,14 +293,31 @@ test('offline repository report traces checks, positions and edits without assum
   const text = await report(repositoryFixture(), '')
   checkInert(text)
   for (const label of [
-    'Repository audit', 'Correct an import', 'TypeScript', 'sensitive-package.json',
-    '2 test files identified', '1 passed · 1 failed · 1 skipped', '2 passed · 0 failed · 1 skipped',
-    'src/main.ts:12:3', 'src/other.ts:5', 'src/helper.ts', 'PrivatePatch', '&lt;script&gt;',
-    'No isolated runner available', '22 ms', 'Case now matches', 'Model hypotheses', 'Trial 01 · Verified',
+    'Repository audit',
+    'Correct an import',
+    'TypeScript',
+    'sensitive-package.json',
+    '2 test files identified',
+    '1 passed · 1 failed · 1 skipped',
+    '2 passed · 0 failed · 1 skipped',
+    'src/main.ts:12:3',
+    'src/other.ts:5',
+    'src/helper.ts',
+    'PrivatePatch',
+    '&lt;script&gt;',
+    'No isolated runner available',
+    '22 ms',
+    'Case now matches',
+    'Model hypotheses',
+    'Trial 01 · Verified',
     '2 before → 1 after',
-  ]) assert.ok(text.includes(label), label)
+  ])
+    assert.ok(text.includes(label), label)
   assert.ok(text.indexOf('Import casing mismatch') < text.indexOf('Unused export'))
-  assert.doesNotMatch(text, /Audit incomplete|Visual evidence|Browser checks|Laboratory measurements|trial samples|compare the captures|peak pixel change/i)
+  assert.doesNotMatch(
+    text,
+    /Audit incomplete|Visual evidence|Browser checks|Laboratory measurements|trial samples|compare the captures|peak pixel change/i,
+  )
 })
 
 test('private repository report retains counts while withholding code, names, paths and raw diagnostics', async () => {
@@ -288,7 +327,10 @@ test('private repository report retains counts while withholding code, names, pa
   assert.match(text, /2 before → 1 after/)
   assert.match(text, /2 passed · 0 failed · 1 skipped/)
   assert.match(text, /Trial 01 · Verified/)
-  assert.doesNotMatch(text, /sensitive|https?:|&lt;script|<img|<pre|fortytwo|TypeScript|src\/|PrivatePatch|Correct an import|No isolated runner|Case now matches|Unused export|import-case|Parse files/i)
+  assert.doesNotMatch(
+    text,
+    /sensitive|https?:|&lt;script|<img|<pre|fortytwo|TypeScript|src\/|PrivatePatch|Correct an import|No isolated runner|Case now matches|Unused export|import-case|Parse files/i,
+  )
 })
 
 test('missing, skipped and truncated repository scans never imply full checks or completed verification', async () => {

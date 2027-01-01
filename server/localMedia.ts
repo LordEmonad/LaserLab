@@ -1,7 +1,7 @@
 import { createHash, randomUUID } from 'node:crypto'
-import { constants } from 'node:fs'
+import { constants, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { lstat, open } from 'node:fs/promises'
-import { isAbsolute } from 'node:path'
+import { isAbsolute, join } from 'node:path'
 import type { DatabaseSync } from 'node:sqlite'
 import { Readable } from 'node:stream'
 import { pipeline } from 'node:stream/promises'
@@ -19,7 +19,7 @@ import { ModelError } from './modelStream'
 import { isLocalOnly, providerConfig } from './providers'
 import { redact } from './modelPrivacy'
 import { sensitiveText } from './repoSource'
-import { data, db } from './store'
+import { data, db, stream } from './store'
 import { inspectionQueue } from './mediaInspection'
 import { galleryPreviews, phonePreviews } from './phoneVideo'
 
@@ -165,6 +165,8 @@ export function createLocalMediaService(database: DatabaseSync, api: Adapter) {
   function save(job: LocalJob) {
     job.updated = Math.max(job.created, Date.now())
     write.run(job.status, JSON.stringify(job), job.id)
+    // Tell connected clients a job changed state instead of waiting on poll intervals.
+    stream.emit('update')
   }
   function lookup(id: string): LocalJob {
     const raw = read.get(id)?.body
@@ -523,6 +525,7 @@ export function createLocalMediaService(database: DatabaseSync, api: Adapter) {
     if (input.retryAt !== undefined) write.run(job.status, JSON.stringify(job), id)
     else
       database.prepare('INSERT INTO local_media_jobs VALUES(?,?,?)').run(id, job.status, JSON.stringify(job))
+    stream.emit('update')
     const done = new Promise<LocalJob>((finish) =>
       waiting.push({
         job,
@@ -665,6 +668,7 @@ export function createLocalMediaService(database: DatabaseSync, api: Adapter) {
       // Keep only the request ID to avoid replaying an old submission.
       write.run('deleted', null, id)
       database.exec('COMMIT')
+      stream.emit('update')
     } catch (e) {
       database.exec('ROLLBACK')
       throw e
@@ -700,6 +704,7 @@ export function createLocalMediaService(database: DatabaseSync, api: Adapter) {
         throw new Problem('Only finished media can be saved as a favorite.', 409)
       job.favorite = favorite
       write.run(job.status, JSON.stringify(job), id)
+      stream.emit('update')
       return job
     },
     start,
@@ -794,6 +799,81 @@ function byteRange(raw: string, size: number) {
   if (start <= end && start < size) return { start, end }
 }
 
+type RigFolders = { h3Home: string | null; musicHome: string | null }
+type RigState = { saved: RigFolders; active: RigFolders; restartRequired: boolean }
+const rigRequest = z.strictObject({
+  h3Home: z.string().nullable().optional(),
+  musicHome: z.string().nullable().optional(),
+})
+function rigFile() {
+  return join(data, 'local-rig.json')
+}
+function rigPath(raw: unknown): string | null {
+  if (typeof raw !== 'string' || !raw || raw.length > 500) return null
+  if (/[\u0000-\u001f\u007f]/.test(raw)) return null
+  if (!isAbsolute(raw) || /^[\\/]{2}/.test(raw) || /^[A-Za-z]:(?![\\/])/.test(raw)) return null
+  return raw
+}
+function readRig(): RigFolders {
+  try {
+    const raw = JSON.parse(readFileSync(rigFile(), 'utf8'))
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return { h3Home: null, musicHome: null }
+    return {
+      h3Home: rigPath(raw.LASERLAB_H3_HOME),
+      musicHome: rigPath(raw.LASERLAB_MUSIC_HOME),
+    }
+  } catch {
+    return { h3Home: null, musicHome: null }
+  }
+}
+function envRigHome(key: 'LASERLAB_H3_HOME' | 'LASERLAB_MUSIC_HOME') {
+  const value = process.env[key]
+  return typeof value === 'string' && value.length ? value : null
+}
+function rigState(): RigState {
+  const saved = readRig()
+  const active = {
+    h3Home: envRigHome('LASERLAB_H3_HOME'),
+    musicHome: envRigHome('LASERLAB_MUSIC_HOME'),
+  }
+  return {
+    saved,
+    active,
+    restartRequired: saved.h3Home !== active.h3Home || saved.musicHome !== active.musicHome,
+  }
+}
+function checkedRigFolder(raw: string, label: string) {
+  const fail = () => new Problem(`Choose an existing local folder for the ${label}.`)
+  const value = rigPath(raw)
+  if (value === null) throw fail()
+  let real: string
+  try {
+    real = realpathSync(value)
+    if (!statSync(real).isDirectory()) throw fail()
+  } catch (e) {
+    if (e instanceof Problem) throw e
+    throw fail()
+  }
+  return value
+}
+function writeRig(rig: RigFolders) {
+  const payload: Record<string, string> = {}
+  if (rig.h3Home) payload.LASERLAB_H3_HOME = rig.h3Home
+  if (rig.musicHome) payload.LASERLAB_MUSIC_HOME = rig.musicHome
+  const target = rigFile()
+  const temp = join(data, 'local-rig.' + randomUUID() + '.tmp')
+  try {
+    writeFileSync(temp, JSON.stringify(payload, null, 2) + '\n', { mode: 0o600, flag: 'wx' })
+    renameSync(temp, target)
+  } catch (e) {
+    try {
+      rmSync(temp, { force: true })
+    } catch {
+      /* The original config remains in place. */
+    }
+    throw e
+  }
+}
 type LocalMediaService = ReturnType<typeof createLocalMediaService>
 let shared: LocalMediaService | undefined
 const service = () => (shared ??= createLocalMediaService(db, adapters))
@@ -851,6 +931,22 @@ export async function runLocalMedia(
 }
 export function mountLocalMedia(app: express.Router, queue: LocalMediaService = service()) {
   const routes = express.Router()
+  routes.get('/rig', (_req, res) => res.json(rigState()))
+  routes.post('/rig', (req, res) => {
+    const parsed = rigRequest.safeParse(req.body)
+    if (!parsed.success)
+      throw new Problem('Only the H3 home and music home folders can be saved for the local rig.')
+    const current = readRig()
+    const next: RigFolders = { ...current }
+    const { h3Home, musicHome } = parsed.data
+    if (h3Home !== undefined)
+      next.h3Home = h3Home === null || h3Home === '' ? null : checkedRigFolder(h3Home, 'H3 home')
+    if (musicHome !== undefined)
+      next.musicHome =
+        musicHome === null || musicHome === '' ? null : checkedRigFolder(musicHome, 'music home')
+    writeRig(next)
+    res.json({ ...rigState(), note: 'Saved. Restart LaserLab to apply the new local rig.' })
+  })
   routes.get('/status', (_req, res) => res.json(queue.status()))
   routes.get('/history', (_req, res) => res.json(queue.history()))
   routes.get('/jobs/:id', (req, res) => res.json(queue.lookup(idField.parse(req.params.id))))

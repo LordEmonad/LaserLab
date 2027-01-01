@@ -22,6 +22,7 @@ import { targetSchema } from './mediaDirector'
 import { ImgnProblem as Problem, prepareChat, trackChat, recordChat } from './imgnChat'
 import { db, data, readChat, writeChat, studioConfig, saveStudioConfig, stream } from './store'
 import { CHAT_MODELS } from './model'
+import { maxWebSearches } from '../shared'
 import { estimateCredits } from '../imgnQuote'
 import { media, mountGallery, type OpenGallerySource } from './imgnGallery'
 export { isImgnActive, refreshImgnChat } from './imgnChat'
@@ -110,6 +111,8 @@ const studioInput = z.strictObject({
     video: providerChoice,
     chat: z.union([z.literal('last'), z.literal('imgn'), z.enum(CHAT_MODELS)]),
     effort: z.enum(['none', 'low', 'medium', 'high', 'xhigh']),
+    webDefault: z.boolean().optional(),
+    webLimit: z.number().int().min(1).max(maxWebSearches).optional(),
     seconds: z.union([z.literal(5), z.literal(10)]),
     music: z.boolean(),
     consistency: z.boolean(),
@@ -407,7 +410,8 @@ export function mountImgn(app: express.Express, provider: Provider = katana, sou
   router.post('/preferences', async (req, res) => {
     const parsed = studioInput.safeParse(req.body)
     if (!parsed.success) throw new Problem('Check the model and generation preferences.')
-    const { values, revision, models = {} } = parsed.data
+    const { revision, models = {} } = parsed.data
+    const values = { ...studioConfig().values, ...parsed.data.values }
     const assertCurrent = () => {
       if (studioConfig().revision !== revision)
         throw new Problem('Defaults changed on another device. Reload settings before saving.', 409)

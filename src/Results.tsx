@@ -627,7 +627,9 @@ export function Experiments() {
                 {p.repoTrial && (
                   <>
                     <p>
-                      {r.repository ? quantity(r.repository.findings.length, 'source finding') + ' before · ' : ''}
+                      {r.repository
+                        ? quantity(r.repository.findings.length, 'source finding') + ' before · '
+                        : ''}
                       {quantity(p.repoTrial.findings.length, 'source finding')} after
                     </p>
                     <CheckList scan={p.repoTrial} />

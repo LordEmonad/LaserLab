@@ -328,7 +328,7 @@ class Session {
   }
   async account() {
     const init = await this.call('initialize', {
-      clientInfo: { name: 'laserlab', title: 'LaserLab', version: '0.2.0' },
+      clientInfo: { name: 'laserlab', title: 'LaserLab', version: '0.3.0-dev.0' },
       capabilities: { experimentalApi: true },
     })
     if (this.imageGeneration)

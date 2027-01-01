@@ -1265,3 +1265,73 @@ dialog.chatSheet {
     padding-inline: 8px;
   }
 }
+
+/* Code highlighting and structured diffs */
+.hl-keyword {
+  color: #c4a7ff;
+}
+.hl-string {
+  color: #9fe6b0;
+}
+.hl-number {
+  color: #ffbf7a;
+}
+.hl-comment {
+  color: #8d9bb0;
+  font-style: italic;
+}
+.hl-tag {
+  color: #7cc7ff;
+}
+.hl-attr {
+  color: #ffd37f;
+}
+.hl-punct {
+  color: #9aa9bd;
+}
+.diffFiles {
+  display: block;
+  min-width: 100%;
+}
+.diffFile {
+  min-width: 100%;
+}
+.diffFile + .diffFile {
+  border-top: 1px solid #1b2535;
+}
+.diffFileHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 6px 12px;
+  background: #0e1622;
+  border-bottom: 1px solid #1b2535;
+  font: 11.5px/1.5 var(--mono);
+}
+.diffFilePath {
+  color: #cfe0f5;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.diffFileCount {
+  flex: none;
+  color: #8492a8;
+  font-variant-numeric: tabular-nums;
+}
+.diffHunk > .hunk {
+  color: #8492a8;
+  background: #0a1018;
+  padding-top: 2px;
+  padding-bottom: 2px;
+}
+.diffHunk + .diffHunk {
+  border-top: 1px solid #141c28;
+}
+.diffLine {
+  display: block;
+}
+.diffLine.note {
+  color: #8492a8;
+  font-style: italic;
+}

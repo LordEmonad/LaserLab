@@ -46,6 +46,7 @@ import type { LocalJob, LocalKind, LocalStatus } from '../localMedia'
 import { formatH3 } from '../h3Prompt'
 import { H3Direction, useH3Direction } from './H3Direction'
 import { api, useLab } from './context'
+import { onLiveUpdate } from './liveEvents'
 import { file, saveArchive, archiveLimit } from './localFiles'
 import { LocalCompare } from './LocalCompare'
 import { canReference, filesize, isStill, stamp, versions, type Still } from './stillVersions'
@@ -536,8 +537,18 @@ export function LocalLibrary({
   useEffect(() => {
     if (pending) return
     const controller = new AbortController()
-    let timer: number
+    let timer: number | undefined
+    let burst: number | undefined
+    let running = false
+    let queued = false
     async function read() {
+      if (running) {
+        queued = true
+        return
+      }
+      running = true
+      clearTimeout(timer)
+      timer = undefined
       let interval = 7500
       try {
         const next = await api<LocalJob[]>('local-media/history', undefined, controller.signal)
@@ -549,13 +560,28 @@ export function LocalLibrary({
       } catch (e) {
         if (!controller.signal.aborted) warn(message(e))
       } finally {
-        if (!controller.signal.aborted) timer = window.setTimeout(read, interval)
+        running = false
+        if (!controller.signal.aborted) {
+          if (queued) {
+            queued = false
+            void read()
+          } else timer = window.setTimeout(read, interval)
+        }
       }
     }
+    const off = onLiveUpdate(() => {
+      if (burst) return
+      burst = window.setTimeout(() => {
+        burst = undefined
+        void read()
+      }, 200)
+    })
     void read()
     return () => {
+      off()
       controller.abort()
       clearTimeout(timer)
+      clearTimeout(burst)
     }
   }, [pending, revision])
   useEffect(() => {

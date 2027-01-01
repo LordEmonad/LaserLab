@@ -10,7 +10,6 @@ import {
   useState,
   useRef,
   useLayoutEffect,
-  type ReactNode,
 } from 'react'
 import {
   RefreshCw,
@@ -69,6 +68,7 @@ import { CompareChat } from './CompareChat'
 import { Scale } from 'lucide-react'
 import { Brand, Publisher } from './Landing'
 import { api, useLab, uid, date, workspaceFunds } from './context'
+import { onLiveUpdate } from './liveEvents'
 import {
   animateReference,
   creativeHint,
@@ -84,9 +84,9 @@ import {
 import { recentSong } from '../musicBrief'
 import { mediaDefaults, chatMedia } from './mediaDefaults'
 import { mediaIntent } from './imgnIntent'
-import { availableBudget, studioDefaults } from '../shared'
+import { availableBudget, studioDefaults, searchCost } from '../shared'
 import {
-  latestCopy,
+  latestProjectChange,
   statusQuestion,
   runSummary,
   chatScope,
@@ -100,16 +100,22 @@ import { Turn, download } from './Turn'
 import Optics from './Optics'
 import { readAttachment } from './attachments'
 import './chat.css'
+import './slashMenu.css'
 import { ImgnEntry, ImgnDialog } from './ImgnEntry'
-import { useSheetSwipe } from './useSheetSwipe'
 import './chatLayout.css'
 import { useDrawer } from './useDrawer'
 import { useTabDraft } from './tabDrafts'
 import { Usage, ToolMenu } from './ToolMenu'
 import { ImgnModels, ImgnReview } from './ImgnChat'
-import { imgnChoice, imgnHistory, useImgnChat, type ImgnChoice } from './useImgnChat'
+import { imgnChoice, imgnHistory, useImgnChat } from './useImgnChat'
 import type { Generate, ImgnJob, Model as ImgnModel } from '../imgn'
 import './imgnComposer.css'
+import './chatPicker.css'
+import { Sheet, ControlDialog } from './chat/sheets'
+import { CodexChoices, CodexImageReview } from './chat/codex'
+import { modes, sessionKey, type ChatDraft, type ChatReturnDraft } from './chat/helpers'
+import { EffortPicker, PickerPopover } from './chat/pickers'
+import { ChatHistory } from './chat/history'
 import { Mic } from 'lucide-react'
 import { Team, TeamProgress } from './Team'
 import { playIntent } from '../playtest'
@@ -155,252 +161,7 @@ const LocalLibrary = lazy(() =>
   import('./LocalLibrary').then(({ LocalLibrary }) => ({ default: LocalLibrary })),
 )
 
-const ControlPanel = lazy(() =>
-  import('./ControlPanel').then(({ ControlPanel }) => ({ default: ControlPanel })),
-)
-function ControlDialog({
-  request,
-  handsFree,
-  targetKind,
-  project,
-  prompt,
-  close,
-  onAttach,
-}: {
-  request?: string
-  handsFree?: boolean
-  targetKind?: ControlLaunch['targetKind']
-  project?: string
-  prompt: string
-  close: () => void
-  onAttach: (view: ControlView, log: string[]) => void
-}) {
-  const ref = useRef<HTMLDialogElement>(null)
-  useEffect(() => {
-    const dialog = ref.current!
-    dialog.showModal()
-    return () => dialog.close()
-  }, [])
-  return (
-    <dialog ref={ref} className="controlModal" aria-label="Browser & computer" onCancel={close}>
-      <Suspense
-        fallback={
-          <div className="opening">
-            <LoaderCircle /> Loading controls…
-          </div>
-        }
-      >
-        <ControlPanel
-          request={request}
-          handsFree={handsFree}
-          targetKind={targetKind}
-          project={project}
-          prompt={prompt}
-          close={close}
-          onAttach={onAttach}
-        />
-      </Suspense>
-    </dialog>
-  )
-}
-
-function Sheet({
-  title,
-  close,
-  children,
-  locked,
-}: {
-  title: string
-  close: () => void
-  children: ReactNode
-  locked?: boolean
-}) {
-  const ref = useRef<HTMLDialogElement>(null)
-  useSheetSwipe(ref, locked)
-  useEffect(() => {
-    const el = ref.current!
-    el.showModal()
-    return () => el.close()
-  }, [])
-  return (
-    <dialog
-      className="chatSheet"
-      ref={ref}
-      aria-label={title}
-      onCancel={(e) => {
-        if (locked) e.preventDefault()
-        else close()
-      }}
-      onClick={(e) => {
-        if (!locked && e.target === ref.current) close()
-      }}
-    >
-      <div>
-        <div className="spread" data-sheet-handle={locked ? undefined : ''}>
-          <h2>{title}</h2>
-          <button className="quiet" aria-label="Close" onClick={close} disabled={locked}>
-            <X />
-          </button>
-        </div>
-        {children}
-      </div>
-    </dialog>
-  )
-}
-function CodexImageReview({
-  brief,
-  model,
-  prior,
-  pending,
-  send,
-}: {
-  brief: string
-  model?: string
-  prior: LocalJob[]
-  pending: boolean
-  send: (prompt: string, referenceId?: string) => void
-}) {
-  const [value, edit] = useState(brief)
-  const [share, select] = useState('')
-  return (
-    <div className="codexReview">
-      <label htmlFor="chatgpt-brief">Image brief</label>
-      <textarea
-        id="chatgpt-brief"
-        value={value}
-        disabled={pending}
-        maxLength={4000}
-        onChange={(e) => edit(e.target.value)}
-      />
-      {prior.length > 0 && (
-        <>
-          <span>
-            Share a reference with ChatGPT <small>Optional</small>
-          </span>
-          <div className="codexStills" role="group" aria-label="Share one image with ChatGPT">
-            <button type="button" disabled={pending} aria-pressed={!share} onClick={() => select('')}>
-              No image
-            </button>
-            {prior.map((j, i) => (
-              <button
-                key={j.id}
-                type="button"
-                disabled={pending}
-                aria-pressed={share === j.id}
-                aria-label={'Share ' + (j.provider === 'codex' ? 'ChatGPT' : 'local') + ' image ' + (i + 1)}
-                onClick={() => select(share === j.id ? '' : j.id)}
-              >
-                <img alt="" src={'/api/local-media/download/' + encodeURIComponent(j.id)} loading="lazy" />
-                <small>{j.provider === 'codex' ? 'ChatGPT' : 'Local'}</small>
-              </button>
-            ))}
-          </div>
-        </>
-      )}
-      <small>
-        {model || 'Codex default'} will use ChatGPT Images. Your ChatGPT plan limits apply.
-        {share ? ' Sends the brief and selected image to OpenAI.' : ' Sends only the brief to OpenAI.'}
-      </small>
-      <button
-        type="button"
-        className="primary"
-        disabled={pending || !value.trim() || value.length > 4000}
-        onClick={() => send(value.trim(), share || undefined)}
-      >
-        {pending ? 'Starting…' : 'Generate with ChatGPT'}
-      </button>
-    </div>
-  )
-}
-function CodexChoices({ choice, pick }: { choice: string; pick: (id: string) => void }) {
-  const [open, expand] = useState(false)
-  const [models, setModels] = useState<{ id: string; isDefault: boolean }[]>()
-  const [problem, warn] = useState('')
-  useEffect(() => {
-    if (!open) return
-    let current = true
-    warn('')
-    setModels(undefined)
-    api<{ models: { id: string; isDefault: boolean }[] }>('providers/codex/models')
-      .then((data) => {
-        if (current) setModels(data.models)
-      })
-      .catch(() => {
-        if (current) warn('Could not list models. Test your Codex connection in Providers.')
-      })
-    return () => {
-      current = false
-    }
-  }, [open])
-  return (
-    <div className="codexChoices">
-      <button
-        type="button"
-        aria-expanded={open}
-        aria-label="Choose ChatGPT model"
-        onClick={() => expand(!open)}
-      >
-        <span>ChatGPT model</span>
-        <strong>{choice || 'CLI default'}</strong>
-        <ChevronDown />
-      </button>
-      {open && (
-        <div className="codexOptions" role="group" aria-label="ChatGPT models">
-          <button type="button" onClick={() => pick('')} aria-pressed={!choice}>
-            <span>CLI default</span>
-            {!choice && <Check />}
-          </button>
-          {!models && !problem && <small role="status">Checking available models…</small>}
-          {problem && <small role="alert">{problem}</small>}
-          {models?.length === 0 && <small>No other models available.</small>}
-          {models?.map((m) => (
-            <button type="button" key={m.id} aria-pressed={choice === m.id} onClick={() => pick(m.id)}>
-              <span>{m.id}</span>
-              {m.isDefault && <small>Default</small>}
-              {choice === m.id && <Check />}
-            </button>
-          ))}
-        </div>
-      )}
-    </div>
-  )
-}
-const modes = [
-  ['none', 'Instant', 'Skip reasoning for simple requests'],
-  ['low', 'Light', 'Short questions and quick edits'],
-  ['medium', 'Balanced', 'Everyday chat and project work'],
-  ['high', 'Deep', 'Complex debugging and analysis'],
-  ['xhigh', 'Maximum', 'Most reasoning, longer responses'],
-]
-type ChatDraft = {
-  prompt: string
-  files: Attachment[]
-  audit?: string
-  project: string
-  web: boolean
-  imgn?: ImgnChoice
-  local?: LocalKind
-  jobs?: LocalChatJob[]
-}
-let returnDraft:
-  | {
-      workspaceId?: string
-      id: string
-      effort: string
-      model: string
-      imgn?: ImgnChoice
-      local?: LocalKind
-      jobs?: LocalChatJob[]
-      otherDrafts: Map<string, ChatDraft>
-      prompt: string
-      files: Attachment[]
-      audit?: string
-      project: string
-      web: boolean
-      notes: Note[]
-    }
-  | undefined
-const sessionKey = 'laserlab.conversation'
+let returnDraft: ChatReturnDraft | undefined
 export default function Chat({ updateReady }: { updateReady: boolean }) {
   const { state, view, run, go, error, select, modal, refresh } = useLab()
   const discussing = view === 'Discuss audit'
@@ -434,6 +195,7 @@ export default function Chat({ updateReady }: { updateReady: boolean }) {
   const [startingPreview, starting] = useState(false)
   const previewRequest = useRef(0)
   const [steering, sendingSteer] = useState(false)
+  const [queued, setQueued] = useState<{ chat: string; after: string; text: string } | null>(null)
   const [statusTurn, showStatus] = useState('')
   function closePreview() {
     previewRequest.current++
@@ -519,6 +281,32 @@ export default function Chat({ updateReady }: { updateReady: boolean }) {
   const [balanceRequest, setBalanceRequest] = useState(false)
   const incoming = useRef<string | undefined>(undefined)
   const [query, filter] = useState('')
+  const [searchHits, setSearchHits] = useState<
+    { id: string; title: string; updated: number; matches: number; snippet: string }[]
+  >([])
+  useEffect(() => {
+    const term = query.trim()
+    if (term.length < 2) {
+      setSearchHits([])
+      return
+    }
+    let live = true
+    const timer = window.setTimeout(() => {
+      api<{ id: string; title: string; updated: number; matches: number; snippet: string }[]>(
+        'chat/search?q=' + encodeURIComponent(term),
+      )
+        .then((hits) => {
+          if (live) setSearchHits(Array.isArray(hits) ? hits : [])
+        })
+        .catch(() => {
+          if (live) setSearchHits([])
+        })
+    }, 180)
+    return () => {
+      live = false
+      clearTimeout(timer)
+    }
+  }, [query])
   const { sidebar, toggle, rootRef, drawerProps, triggerProps } = useDrawer('chat')
   const prefs = state.studio?.values ?? studioDefaults
   const resumeTurn = !!(
@@ -565,6 +353,50 @@ export default function Chat({ updateReady }: { updateReady: boolean }) {
   const [project, folder] = useState(handoff?.project ?? resume?.project ?? '')
   const [audit, attachRun] = useState(discussing ? run?.id : resume?.audit)
   const [web, online] = useState(resume?.web ?? false)
+  const [planMode, setPlanMode] = useState(false)
+  const [compacting, setCompacting] = useState(false)
+  const [projectCommands, setProjectCommands] = useState<
+    { name: string; description: string; template: string }[]
+  >([])
+  const [projectAgents, setProjectAgents] = useState<{ name: string; description: string }[]>([])
+  const [agent, setAgent] = useState('')
+  useEffect(() => setPlanMode(false), [id])
+  useEffect(() => {
+    setAgent('')
+    if (!project) {
+      setProjectCommands([])
+      setProjectAgents([])
+      return
+    }
+    let live = true
+    api<{
+      commands: { name: string; description: string; template: string }[]
+      agents?: { name: string; description: string }[]
+    }>('chat/project-rules/' + project)
+      .then((r) => {
+        if (!live) return
+        setProjectCommands(r.commands ?? [])
+        setProjectAgents(r.agents ?? [])
+      })
+      .catch(() => {
+        if (!live) return
+        setProjectCommands([])
+        setProjectAgents([])
+      })
+    return () => {
+      live = false
+    }
+  }, [project])
+  const [skipWeb, setSkipWeb] = useState(false)
+  // An open workspace can receive a new UI before its server restarts.
+  const supportsWebDefaults = typeof state.studio?.values.webLimit === 'number'
+  const webLimit = supportsWebDefaults ? prefs.webLimit : 4
+  const handsFreeLimit = Math.min(grants?.webLimit ?? 4, webLimit)
+  useEffect(() => setSkipWeb(false), [id, prefs.webDefault])
+  function turnOffWeb() {
+    online(false)
+    setSkipWeb(true)
+  }
   const [prompt, write] = useState(
     discussing
       ? 'Prioritize the measured failures in this audit. Separate confirmed issues from hypotheses and give me a test plan.'
@@ -732,6 +564,26 @@ export default function Chat({ updateReady }: { updateReady: boolean }) {
   const generating = guided || usingImgn || !!localKind || !!asking
   const disabled = pending || loading || busy
   useEffect(() => setProjectCard(undefined), [id, project])
+  // A queued message runs after the current reply finishes, like OpenCode's queue.
+  useEffect(() => {
+    if (!queued) return
+    if (queued.chat !== id) {
+      setQueued(null)
+      return
+    }
+    if (busy || pending || loading || steering || !last?.end || last.id !== queued.after) return
+    if (prompt === '') {
+      write(queued.text)
+      return
+    }
+    if (prompt !== queued.text) {
+      // The user typed something else instead; drop the queued message rather than overwrite it.
+      setQueued(null)
+      return
+    }
+    setQueued(null)
+    void send()
+  }, [queued, id, busy, pending, loading, steering, last?.id, last?.end, prompt])
   const [skipTool, setSkipTool] = useState('')
   useEffect(() => setSkipTool(''), [id, prompt])
   const command = commandWords(prompt)
@@ -779,8 +631,35 @@ export default function Chat({ updateReady }: { updateReady: boolean }) {
   const playRequested = mayTest && (testChoice ?? requestedTest)
   const shareAllowed =
     playRequested && choices.find((m) => m.id === model.id)?.vision && !privateBrief(prompt) && !files.length
+  const webBlocked = false
+  // The saved default is not a one-off grant. Keep it out of drafts and
+  // let local commands, uploads and private work keep their usual routes.
+  const defaultWeb =
+    !!prefs.webDefault &&
+    !skipWeb &&
+    !webBlocked &&
+    isFortytwo &&
+    !manualMedia &&
+    !generating &&
+    !plannerId &&
+    !privateBrief(prompt) &&
+    !playRequested &&
+    (!matchedTool || matchedTool === 'web') &&
+    !previewIntent(prompt)
+  const webActive = web || defaultWeb
+  const slashQuery = prompt.startsWith('/') && !prompt.includes('\n') ? prompt.slice(1) : null
+  const slashCommands =
+    slashQuery !== null
+      ? projectCommands
+          .filter((c) => c.name.toLowerCase().startsWith((slashQuery.split(/\s+/)[0] ?? '').toLowerCase()))
+          .slice(0, 8)
+      : []
   const action =
-    !disabled && !manualMedia && prompt !== skipTool && !web && !(playRequested && matchedTool !== 'routines')
+    !disabled &&
+    !manualMedia &&
+    prompt !== skipTool &&
+    !webActive &&
+    !(playRequested && matchedTool !== 'routines')
       ? matchedTool
       : undefined
   const repos = state.projects.filter((p) => p.kind === 'repository')
@@ -887,9 +766,19 @@ export default function Chat({ updateReady }: { updateReady: boolean }) {
   useEffect(() => {
     void loadList()
     const timer = setInterval(loadList, 5000)
+    let burst: number | undefined
+    const off = onLiveUpdate(() => {
+      if (burst) return
+      burst = window.setTimeout(() => {
+        burst = undefined
+        void loadList()
+      }, 200)
+    })
     window.addEventListener('online', loadList)
     return () => {
       clearInterval(timer)
+      clearTimeout(burst)
+      off()
       window.removeEventListener('online', loadList)
     }
   }, [refresh])
@@ -971,7 +860,11 @@ export default function Chat({ updateReady }: { updateReady: boolean }) {
       write(draft?.prompt ?? '')
       setFiles(draft?.files ?? [])
       attachRun(draft?.audit)
-      folder(draft?.project === '' ? '' : (latestCopy(c)?.project ?? draft?.project ?? prev?.project ?? ''))
+      folder(
+        draft?.project === ''
+          ? ''
+          : (latestProjectChange(c)?.project ?? draft?.project ?? prev?.project ?? ''),
+      )
       online(draft?.web ?? false)
       if (prev && (!draft?.prompt || keep || resume?.id !== key)) {
         choose(selected(prev.model) ?? model)
@@ -992,13 +885,30 @@ export default function Chat({ updateReady }: { updateReady: boolean }) {
     }
   }
   function fresh() {
+    setSkipWeb(false)
     drafts.current.delete('')
     void openChat('', !!id)
   }
   useEffect(() => {
     if (!id || !busy) return
     let cancelled = false,
-      timer: number
+      timer: number,
+      polling = false,
+      sseSeq = 0,
+      lastSse = 0
+    const source =
+      typeof EventSource === 'undefined' ? undefined : new EventSource('/api/chat/' + id + '/stream')
+    const finish = (localJobs?: LocalChatJob[]) => {
+      if (localJobs) setJobs(localJobs)
+      void loadList()
+      refresh()
+    }
+    const replaceTurn = (update: ChatTurn) =>
+      setChat((prev) =>
+        prev?.id === id
+          ? { ...prev, turns: [...prev.turns.slice(0, -1), { ...update, attachments: last.attachments }] }
+          : prev,
+      )
     const poll = async () => {
       try {
         const { localJobs, ...update } = await api<ChatTurn & { localJobs?: LocalChatJob[] }>(
@@ -1011,15 +921,10 @@ export default function Chat({ updateReady }: { updateReady: boolean }) {
           if (!cancelled) setChat(latest)
           return
         }
-        setChat((prev) =>
-          prev?.id === id
-            ? { ...prev, turns: [...prev.turns.slice(0, -1), { ...update, attachments: last.attachments }] }
-            : prev,
-        )
+        replaceTurn({ ...update, attachments: last.attachments })
         if (update.end) {
-          if (localJobs) setJobs(localJobs)
-          void loadList()
-          refresh()
+          cancelled = true
+          finish(localJobs)
           return
         }
       } catch {
@@ -1027,10 +932,92 @@ export default function Chat({ updateReady }: { updateReady: boolean }) {
       }
       if (!cancelled) timer = window.setTimeout(poll, document.hidden ? 1800 : 320)
     }
-    void poll()
+    const fallback = () => {
+      if (polling || cancelled) return
+      polling = true
+      source?.close()
+      void poll()
+    }
+    const receive = (update: ChatTurn & { localJobs?: LocalChatJob[] }) => {
+      if (cancelled) return
+      warn((msg) => (msg === 'Reconnecting to the local server…' ? '' : msg))
+      if (update.id !== last?.id) {
+        void api<Conversation>('chat/' + id).then((latest) => {
+          if (!cancelled) setChat(latest)
+        })
+        return
+      }
+      const { localJobs, ...turn } = update
+      replaceTurn({ ...turn, attachments: last.attachments })
+      if (turn.end) {
+        finish(localJobs)
+        cancelled = true
+        source?.close()
+      }
+    }
+    let reconcile = 0,
+      connectTimer = 0
+    if (source) {
+      let opened = false
+      // SSE is the fast path. A slow snapshot poll repairs missed frames and
+      // covers streams whose worker never emits (or never opens). Skip it while
+      // SSE is live and drop any snapshot that raced with an SSE frame so slow
+      // HTTP responses can never roll streamed text backwards.
+      reconcile = window.setInterval(() => {
+        if (cancelled || polling || document.hidden) return
+        if (opened && Date.now() - lastSse < 2500) return
+        const seen = sseSeq
+        void api<ChatTurn & { localJobs?: LocalChatJob[] }>('chat/' + id + '/live')
+          .then((update) => {
+            if (!cancelled && !polling && sseSeq === seen) receive(update)
+          })
+          .catch(() => {})
+      }, 1500)
+      connectTimer = window.setTimeout(() => {
+        if (!opened) fallback()
+      }, 4000)
+      source.addEventListener('open', () => {
+        opened = true
+        lastSse = Date.now()
+      })
+      source.addEventListener('delta', (event) => {
+        if (cancelled) return
+        sseSeq++
+        lastSse = Date.now()
+        let part: { turn: string; text: string }
+        try {
+          part = JSON.parse((event as MessageEvent<string>).data)
+        } catch {
+          return
+        }
+        setChat((prev) => {
+          if (prev?.id !== id) return prev
+          const turns = prev.turns.slice()
+          const turn = turns.at(-1)
+          if (!turn || turn.id !== part.turn) return prev
+          turns[turns.length - 1] = { ...turn, answer: turn.answer + part.text }
+          return { ...prev, turns }
+        })
+      })
+      source.addEventListener('update', (event) => {
+        sseSeq++
+        lastSse = Date.now()
+        try {
+          receive(JSON.parse((event as MessageEvent<string>).data))
+        } catch {
+          /* Ignore a malformed frame; the next snapshot replaces it. */
+        }
+      })
+      source.addEventListener('error', () => {
+        if (!opened || source.readyState === EventSource.CLOSED) fallback()
+      })
+    } else fallback()
     return () => {
       cancelled = true
       clearTimeout(timer)
+      clearTimeout(connectTimer)
+      clearInterval(reconcile)
+      source?.close()
     }
   }, [id, last?.id, busy])
   useLayoutEffect(() => {
@@ -1552,17 +1539,41 @@ export default function Chat({ updateReady }: { updateReady: boolean }) {
       link('local')
     } else link(destination === 'ask' ? 'provider' : 'imgn')
   }
+  const scopedChange = useRef('')
+  function projectNotice(change: ReturnType<typeof latestProjectChange>, scope: string) {
+    if (change?.kind === 'copy')
+      return 'Now working in ' + (change.name ?? 'the test copy') + '. The original folder is unchanged.'
+    const name = change?.name ?? state.projects.find((p) => p.id === scope)?.name ?? 'the project'
+    return 'Now working in ' + name + '.'
+  }
   function changedProject(c: Conversation) {
     if (sessionStorage.getItem(sessionKey) !== c.id) return
     setChat(c)
-    const copy = latestCopy(c)
-    if (copy?.project && copy.project !== project) {
-      folder(copy.project)
+    const change = latestProjectChange(c)
+    const scope = change?.project ?? chatScope(c)
+    if (scope) scopedChange.current = c.id + ':' + scope
+    if (scope && scope !== project) {
+      folder(scope)
       pickNotes([])
-      warn('Now working in ' + copy.name + '. The original folder is unchanged.')
+      warn(projectNotice(change, scope))
     }
     closePreview()
   }
+  useEffect(() => {
+    if (!chat || sessionStorage.getItem(sessionKey) !== chat.id) return
+    const change = latestProjectChange(chat)
+    const scope = change?.project ?? chatScope(chat)
+    if (!scope) return
+    const marker = chat.id + ':' + scope
+    if (scopedChange.current === marker) return
+    scopedChange.current = marker
+    if (scope !== project) {
+      folder(scope)
+      pickNotes([])
+      closePreview()
+      warn(projectNotice(change, scope))
+    }
+  }, [chat, project])
   function openProjectAction(which: ProjectIntent, turn?: ChatTurn) {
     if (disabled) return
     if (which === 'branches' || which === 'replay' || which === 'history') {
@@ -1706,7 +1717,7 @@ export default function Chat({ updateReady }: { updateReady: boolean }) {
         return warn('Hosted search uses Fortytwo. Choose a Fortytwo chat model before sending this request.')
       if (privateBrief(raw))
         return warn('This request includes private instructions. Search queries leave your device.')
-      if (automatic && entered && grants?.web && !webBlocked) return void askModel(undefined, true)
+      if (automatic && entered && grants?.web) return void askModel(undefined, true, handsFreeLimit)
       setWebRequest(entered ? raw : '')
       return link('web')
     }
@@ -1970,7 +1981,7 @@ export default function Chat({ updateReady }: { updateReady: boolean }) {
     }
     return askModel()
   }
-  async function askModel(target?: MediaTarget, search = web) {
+  async function askModel(target?: MediaTarget, search = !target && webActive, searchLimit = webLimit) {
     const cloud =
       !spokenHandoff.current &&
       !reviewOnly(prompt) &&
@@ -2008,9 +2019,10 @@ export default function Chat({ updateReady }: { updateReady: boolean }) {
         effort,
         mediaTarget: target,
         auto:
+          !planMode &&
+          !agent &&
           !spokenHandoff.current &&
           !reviewOnly(prompt) &&
-          !search &&
           !audit &&
           !privateBrief(prompt) &&
           prompt !== skipTool &&
@@ -2021,9 +2033,11 @@ export default function Chat({ updateReady }: { updateReady: boolean }) {
                 ? 'edit'
                 : undefined
             : undefined,
+        allowShell: !!grants?.shell,
+        planMode: planMode || undefined,
+        agent: agent || undefined,
         allowWorkspace:
           !target &&
-          !search &&
           (!project || !wantsEdit(prompt)) &&
           !audit &&
           !files.length &&
@@ -2041,10 +2055,11 @@ export default function Chat({ updateReady }: { updateReady: boolean }) {
             imgn.enabled
           ),
         project: target ? undefined : project || undefined,
-        notes: target || search ? [] : memory.noteIds(),
-        noteModel: !target && !search ? model.id : undefined,
+        notes: target ? [] : memory.noteIds(),
+        noteModel: !target ? model.id : undefined,
         audit: audit || undefined,
         web: search,
+        webLimit: search && supportsWebDefaults ? searchLimit : undefined,
         attachments: files,
       })
       drafts.current.delete(id)
@@ -2055,12 +2070,13 @@ export default function Chat({ updateReady }: { updateReady: boolean }) {
       setProjectCard(undefined)
       if (target || search) close()
       imgn.select('fortytwo')
-      if (!target && !search) memory.sent()
+      if (!target) memory.sent()
       pickNotes([])
       setFiles([])
       write('')
       attachRun(undefined)
       online(false)
+      setSkipWeb(false)
       showArrow(false)
       void loadList()
     } catch (e) {
@@ -2104,6 +2120,47 @@ export default function Chat({ updateReady }: { updateReady: boolean }) {
       setPending(false)
     }
   }
+  async function rewind(t: ChatTurn) {
+    if (!id || busy || pending) return
+    try {
+      const result = await api<{ chat: Conversation; prompt: string }>('chat/' + id + '/rewind', {
+        turn: t.id,
+      })
+      drafts.current.delete(id)
+      incoming.current = undefined
+      setChat(result.chat)
+      write(result.prompt ?? '')
+      focus()
+      void loadList()
+    } catch (e) {
+      warn((e as Error).message)
+    }
+  }
+  async function compactChat() {
+    if (!id || compacting || busy) return
+    setCompacting(true)
+    try {
+      const result = await api<{ chat: Conversation; summarized: number }>('chat/' + id + '/compact', {})
+      setChat(result.chat)
+      close()
+      warn('Compacted ' + result.summarized + ' earlier replies into a summary.')
+      focus()
+    } catch (e) {
+      warn((e as Error).message)
+    } finally {
+      setCompacting(false)
+    }
+  }
+  async function forkChat(t: ChatTurn) {
+    if (!id || busy || pending) return
+    try {
+      const created = await api<Conversation>('chat/' + id + '/fork', { turn: t.id })
+      void loadList()
+      await openChat(created.id)
+    } catch (e) {
+      warn((e as Error).message)
+    }
+  }
   async function manage(title?: string) {
     try {
       await api('chat/' + id + '/manage', title ? { title } : { remove: true })
@@ -2128,7 +2185,7 @@ export default function Chat({ updateReady }: { updateReady: boolean }) {
     write(t.team ? 'use ' + (t.team.steps.length - 1) + ' agents to ' + t.prompt : t.prompt)
     setFiles(t.attachments)
     attachRun(t.audit)
-    folder(latestCopy(chat)?.project ?? t.project ?? '')
+    folder(chatScope(chat) ?? t.project ?? '')
     online(false)
     focus()
   }
@@ -2175,36 +2232,6 @@ export default function Chat({ updateReady }: { updateReady: boolean }) {
     )
     close()
   }
-  const day = (value: number) => new Date(value).toDateString()
-  const today = new Date()
-  const yesterday = new Date(today)
-  yesterday.setDate(yesterday.getDate() - 1)
-  const group = (time: number) =>
-    day(time) === day(today.getTime())
-      ? 'Today'
-      : day(time) === day(yesterday.getTime())
-        ? 'Yesterday'
-        : time > Date.now() - 7 * 86400000
-          ? 'Past week'
-          : 'Older'
-  const history = (items: ChatList, grouped = false) =>
-    items.map((item, i) => (
-      <Fragment key={item.id}>
-        {grouped && (i === 0 || group(items[i - 1].updated) !== group(item.updated)) && (
-          <div className="llHistoryDate">{group(item.updated)}</div>
-        )}
-        <button
-          key={item.id}
-          className={'chatHistoryItem ' + (id === item.id ? 'selected' : '')}
-          onClick={() => openChat(item.id)}
-          aria-current={id === item.id ? 'page' : undefined}
-          title={item.title + ' · ' + date(item.updated)}
-        >
-          <span>{item.title}</span>
-          {item.running && <i className="runningDot" />}
-        </button>
-      </Fragment>
-    ))
   const defaultTitle = guided
     ? plannerId
       ? (planner?.name ?? 'imgnAI')
@@ -2262,14 +2289,9 @@ export default function Chat({ updateReady }: { updateReady: boolean }) {
     link('folder')
   }
   const searchWeb = () => {
-    if (web) online(false)
+    if (webActive) turnOffWeb()
     else link('web')
   }
-  const webBlocked =
-    files.length > 0 ||
-    !!audit ||
-    !!project ||
-    chat?.turns.some((t) => t.project || t.audit || t.attachments.length)
   useTabDraft({
     workspace: state.workspaceId,
     id,
@@ -2398,7 +2420,7 @@ export default function Chat({ updateReady }: { updateReady: boolean }) {
           Conversations<span>{list.length || ''}</span>
         </div>
         <div className="threads">
-          {history(list, true)}
+          <ChatHistory items={list} grouped currentId={id} onOpen={(key) => void openChat(key)} />
           {!list.length && <small>Chats you start on this computer will appear here.</small>}
         </div>
         <div className="chatFoot">
@@ -2578,11 +2600,13 @@ export default function Chat({ updateReady }: { updateReady: boolean }) {
                           }
                           onChange={changedProject}
                           onReuse={reuse}
+                          onRewind={t.end && t.id === last?.id && !disabled ? rewind : undefined}
                           onRoutine={
                             !t.mediaPlan && choices.some((m) => m.id === t.model)
                               ? routineFromChat
                               : undefined
                           }
+                          onFork={t.end && !busy && !pending ? forkChat : undefined}
                           onAnimate={imgn.enabled && !localKind ? animate : undefined}
                         />
                         {t.team && <TeamProgress turn={t} />}
@@ -2838,12 +2862,8 @@ export default function Chat({ updateReady }: { updateReady: boolean }) {
                       <ArrowUpRight /> {tools[action]}
                       {autoSteps
                         ? ' · up to $' + (autoSteps * browserStepCap).toFixed(2)
-                        : action === 'web' &&
-                            grants?.web &&
-                            !webBlocked &&
-                            !privateBrief(prompt) &&
-                            !reviewOnly(prompt)
-                          ? ' · up to $0.032 extra'
+                        : action === 'web' && grants?.web && !privateBrief(prompt) && !reviewOnly(prompt)
+                          ? ' · up to ' + searchCost(handsFreeLimit) + ' extra'
                           : action === 'checks' && grants?.checks && current
                             ? ' · Run now'
                             : ''}
@@ -2919,7 +2939,7 @@ export default function Chat({ updateReady }: { updateReady: boolean }) {
                   {(files.length > 0 ||
                     current ||
                     evidence ||
-                    (web && !generating) ||
+                    (webActive && !generating) ||
                     (!localKind && imgn.source)) && (
                     <div className="attached">
                       {!localKind && imgn.source && imgn.model && (
@@ -2958,11 +2978,15 @@ export default function Chat({ updateReady }: { updateReady: boolean }) {
                           </button>
                         </span>
                       )}
-                      {web && !generating && (
+                      {webActive && !generating && (
                         <span>
                           <Globe2 />
-                          Web · up to 4 searches
-                          <button aria-label="Turn off Web" onClick={() => online(false)}>
+                          Web · up to {webLimit} {webLimit === 1 ? 'search' : 'searches'}
+                          <button
+                            aria-label="Turn off Web"
+                            title="Turn off Web for this reply"
+                            onClick={turnOffWeb}
+                          >
                             <X />
                           </button>
                         </span>
@@ -2980,6 +3004,41 @@ export default function Chat({ updateReady }: { updateReady: boolean }) {
                             <X />
                           </button>
                         </span>
+                      ))}
+                    </div>
+                  )}
+                  {queued && queued.chat === id && (
+                    <div className="queuedChip" role="status">
+                      <span>
+                        Queued · {queued.text.length > 60 ? queued.text.slice(0, 60) + '…' : queued.text}
+                      </span>
+                      <button
+                        aria-label="Cancel queued message"
+                        title="Cancel queued message"
+                        onClick={() => setQueued(null)}
+                      >
+                        <X />
+                      </button>
+                    </div>
+                  )}
+                  {slashCommands.length > 0 && !busy && (
+                    <div className="slashMenu" role="listbox" aria-label="Project commands">
+                      {slashCommands.map((c) => (
+                        <button
+                          key={c.name}
+                          type="button"
+                          className="slashItem"
+                          role="option"
+                          aria-selected={false}
+                          onClick={() => {
+                            const args = (slashQuery ?? '').slice(c.name.length).trim()
+                            write(c.template.replaceAll('$ARGUMENTS', args).trim())
+                            focus()
+                          }}
+                        >
+                          <b>/{c.name}</b>
+                          <small>{c.description}</small>
+                        </button>
                       ))}
                     </div>
                   )}
@@ -3030,6 +3089,66 @@ export default function Chat({ updateReady }: { updateReady: boolean }) {
                       }
                     }}
                   />
+                  {!imgnBusy &&
+                    ((current && !generating && !busy) ||
+                      (busy && !checkingStatus && last.auto?.stage !== 'checking')) && (
+                      <div className="composerModes">
+                        {current && !generating && !busy && (
+                          <>
+                            {projectAgents.length > 0 && (
+                              <select
+                                className="quiet agentPick"
+                                aria-label="Agent"
+                                title="Project agent (built-in or custom)"
+                                value={projectAgents.some((a) => a.name === agent) ? agent : ''}
+                                onChange={(e) => setAgent(e.target.value)}
+                              >
+                                <option value="">Agent · default</option>
+                                {projectAgents.map((a) => (
+                                  <option key={a.name} value={a.name} title={a.description}>
+                                    Agent · {a.name}
+                                  </option>
+                                ))}
+                              </select>
+                            )}
+                            <button
+                              type="button"
+                              className="quiet"
+                              aria-label="Plan mode"
+                              title={
+                                planMode
+                                  ? 'Plan mode is on · read-only investigation, no edits'
+                                  : 'Plan first: investigate with read-only tools'
+                              }
+                              aria-pressed={planMode}
+                              onClick={() => {
+                                setPlanMode(!planMode)
+                                focus()
+                              }}
+                            >
+                              <ScanLine />
+                              <span>Plan</span>
+                            </button>
+                          </>
+                        )}
+                        {busy && !checkingStatus && last.auto?.stage !== 'checking' && (
+                          <button
+                            type="button"
+                            className="quiet queueButton"
+                            aria-label="Queue message"
+                            title="Send this after the current reply finishes"
+                            disabled={!prompt.trim() || steering || pending}
+                            onClick={() => {
+                              setQueued({ chat: id, after: last.id, text: prompt.trim() })
+                              write('')
+                              focus()
+                            }}
+                          >
+                            Queue
+                          </button>
+                        )}
+                      </div>
+                    )}
                   <div className="composerTools">
                     <input
                       type="file"
@@ -3082,9 +3201,13 @@ export default function Chat({ updateReady }: { updateReady: boolean }) {
                       className="quiet"
                       aria-label="Web search"
                       title={
-                        generating || !isFortytwo ? 'Choose a Fortytwo model for Web search' : 'Web search'
+                        generating || !isFortytwo
+                          ? 'Choose a Fortytwo model for Web search'
+                          : privateBrief(prompt)
+                            ? 'Private requests stay off Web search'
+                            : 'Web search'
                       }
-                      aria-pressed={web && !generating}
+                      aria-pressed={webActive && !generating}
                       disabled={generating || imgnBusy || !isFortytwo}
                       onClick={searchWeb}
                     >
@@ -3209,6 +3332,148 @@ export default function Chat({ updateReady }: { updateReady: boolean }) {
                       </button>
                     )}
                   </div>
+                  {panel === 'models' && (
+                    <PickerPopover title="Choose a model" kind="models" close={close}>
+                      <div className="imcFortytwo">
+                        <button
+                          type="button"
+                          className="pickLine"
+                          aria-label="Manage providers"
+                          onClick={showProviders}
+                        >
+                          <Settings2 />
+                          <span>
+                            Manage providers
+                            <small>
+                              {state.localOnly
+                                ? 'Local-only mode'
+                                : 'Connect a model or change privacy settings'}
+                            </small>
+                          </span>
+                        </button>
+                        <ModelDiagnostics
+                          model={model.id}
+                          chat={chat}
+                          project={!!project}
+                          web={webActive}
+                          webBlocked={!!webBlocked}
+                          openProviders={showProviders}
+                          openSettings={() => navigate('Settings')}
+                          openSetup={() => link('setup')}
+                        />
+                        {choices.length > 0 && <p>Chat models · prices per million tokens</p>}
+                        {choices.map((c) => (
+                          <Fragment key={c.id}>
+                            <button
+                              className="pickLine"
+                              onClick={() => {
+                                if (explicitLocal && !isLocalChat(c.id)) {
+                                  setError(
+                                    'This draft requests local generation. Remove that instruction before selecting an online model.',
+                                  )
+                                  return
+                                }
+                                choose(c)
+                                if (chatProvider(c.id) !== 'Fortytwo') online(false)
+                                localStorage.setItem('laserlab.model', c.id)
+                                useFortytwo()
+                              }}
+                            >
+                              <span>
+                                {c.name}
+                                <small>
+                                  {isLocalChat(c.id)
+                                    ? c.vision
+                                      ? 'On this PC · text and images'
+                                      : 'On this PC · text only'
+                                    : c.id === 'codex/chatgpt'
+                                      ? state.codexModels
+                                        ? 'Signed-in plan · Images and tools'
+                                        : 'Signed-in plan'
+                                      : chatProvider(c.id) +
+                                        ' · $' +
+                                        c.input +
+                                        ' input · $' +
+                                        c.output +
+                                        ' output'}
+                                </small>
+                              </span>
+                              {!generating && model.id === c.id && <Check />}
+                            </button>
+                            {c.id === 'codex/chatgpt' &&
+                              state.codexModels &&
+                              !state.localOnly &&
+                              !explicitLocal && (
+                                <>
+                                  <CodexChoices
+                                    choice={codexChoice}
+                                    pick={(id) => {
+                                      if (id) localStorage.setItem('laserlab.codexModel', id)
+                                      else localStorage.removeItem('laserlab.codexModel')
+                                      setCodexChoice(id)
+                                      choose(c)
+                                      online(false)
+                                      localStorage.setItem('laserlab.model', c.id)
+                                      useFortytwo()
+                                    }}
+                                  />
+                                  {codexImagesReady && (
+                                    <label className="chatPermission codexPref">
+                                      <input
+                                        type="checkbox"
+                                        checked={preferGPTImages}
+                                        onChange={(e) => {
+                                          preferImages(e.target.checked)
+                                          localStorage.setItem(
+                                            'laserlab.codexImages',
+                                            e.target.checked ? 'yes' : 'no',
+                                          )
+                                        }}
+                                      />
+                                      <span>
+                                        Prefer ChatGPT Images
+                                        <small>
+                                          Single images in ChatGPT chats on this device. Review before
+                                          generating.
+                                        </small>
+                                      </span>
+                                    </label>
+                                  )}
+                                </>
+                              )}
+                          </Fragment>
+                        ))}
+                        <small>
+                          The selected provider receives eligible chat context and attachments. Local chat
+                          turns stay off hosted models.
+                        </small>
+                        <LocalModels active={localKind} choose={chooseLocal} />
+                        {imgn.enabled && imgn.problem && (
+                          <>
+                            <small className="amber" role="alert">
+                              {imgn.problem}
+                            </small>
+                            <button onClick={imgn.retry}>Retry imgnAI catalog</button>
+                          </>
+                        )}
+                      </div>
+                      {imgn.enabled && (
+                        <ImgnModels
+                          models={imgn.models}
+                          chosen={localKind ? undefined : imgn.model}
+                          choose={chooseImgn}
+                        />
+                      )}
+                      {formError && (
+                        <small role="alert" className="red">
+                          {formError}
+                        </small>
+                      )}
+                    </PickerPopover>
+                  )}
+                  {panel === 'effort' && (
+                    <EffortPicker effort={effort} choose={reason} close={close} focus={focus} />
+                  )}
                 </div>
                 {!action && target && (
                   <div className="lcNote">
@@ -3396,7 +3661,7 @@ export default function Chat({ updateReady }: { updateReady: boolean }) {
         </div>
       )}
 
-      {panel && (
+      {panel && panel !== 'models' && panel !== 'effort' && (
         <Sheet
           key={panel}
           close={close}
@@ -3439,6 +3704,7 @@ export default function Chat({ updateReady }: { updateReady: boolean }) {
           )}
           {panel === 'permissions' && (
             <PermissionSheet
+              webLimit={webLimit}
               mode={grants}
               project={current}
               cloud={!!imgn.enabled}
@@ -3653,159 +3919,45 @@ export default function Chat({ updateReady }: { updateReady: boolean }) {
                 <button onClick={useFortytwo}>Use Fortytwo instead</button>
               </>
             ))}
-          {panel === 'models' && (
-            <>
-              <div className="imcFortytwo">
-                <button
-                  type="button"
-                  className="pickLine"
-                  aria-label="Manage providers"
-                  onClick={showProviders}
-                >
-                  <Settings2 />
-                  <span>
-                    Manage providers
-                    <small>
-                      {state.localOnly ? 'Local-only mode' : 'Connect a model or change privacy settings'}
-                    </small>
-                  </span>
-                </button>
-                <ModelDiagnostics
-                  model={model.id}
-                  chat={chat}
-                  project={!!project}
-                  web={web}
-                  webBlocked={!!webBlocked}
-                  openProviders={showProviders}
-                  openSettings={() => navigate('Settings')}
-                  openSetup={() => link('setup')}
-                />
-                {choices.length > 0 && <p>Chat models · prices per million tokens</p>}
-                {choices.map((c) => (
-                  <Fragment key={c.id}>
-                    <button
-                      className="pickLine"
-                      onClick={() => {
-                        if (explicitLocal && !isLocalChat(c.id)) {
-                          setError(
-                            'This draft requests local generation. Remove that instruction before selecting an online model.',
-                          )
-                          return
-                        }
-                        choose(c)
-                        if (chatProvider(c.id) !== 'Fortytwo') online(false)
-                        localStorage.setItem('laserlab.model', c.id)
-                        useFortytwo()
-                      }}
-                    >
-                      <span>
-                        {c.name}
-                        <small>
-                          {isLocalChat(c.id)
-                            ? c.vision
-                              ? 'On this PC · text and images'
-                              : 'On this PC · text only'
-                            : c.id === 'codex/chatgpt'
-                              ? state.codexModels
-                                ? 'Signed-in plan · Images and tools'
-                                : 'Signed-in plan'
-                              : chatProvider(c.id) + ' · $' + c.input + ' input · $' + c.output + ' output'}
-                        </small>
-                      </span>
-                      {!generating && model.id === c.id && <Check />}
-                    </button>
-                    {c.id === 'codex/chatgpt' && state.codexModels && !state.localOnly && !explicitLocal && (
-                      <>
-                        <CodexChoices
-                          choice={codexChoice}
-                          pick={(id) => {
-                            if (id) localStorage.setItem('laserlab.codexModel', id)
-                            else localStorage.removeItem('laserlab.codexModel')
-                            setCodexChoice(id)
-                            choose(c)
-                            online(false)
-                            localStorage.setItem('laserlab.model', c.id)
-                            useFortytwo()
-                          }}
-                        />
-                        {codexImagesReady && (
-                          <label className="chatPermission codexPref">
-                            <input
-                              type="checkbox"
-                              checked={preferGPTImages}
-                              onChange={(e) => {
-                                preferImages(e.target.checked)
-                                localStorage.setItem('laserlab.codexImages', e.target.checked ? 'yes' : 'no')
-                              }}
-                            />
-                            <span>
-                              Prefer ChatGPT Images
-                              <small>
-                                Single images in ChatGPT chats on this device. Review before generating.
-                              </small>
-                            </span>
-                          </label>
-                        )}
-                      </>
-                    )}
-                  </Fragment>
-                ))}
-                <small>
-                  The selected provider receives eligible chat context and attachments. Local chat turns stay
-                  off hosted models.
-                </small>
-                <LocalModels active={localKind} choose={chooseLocal} />
-                {imgn.enabled && imgn.problem && (
-                  <>
-                    <small className="amber" role="alert">
-                      {imgn.problem}
-                    </small>
-                    <button onClick={imgn.retry}>Retry imgnAI catalog</button>
-                  </>
-                )}
-              </div>
-              {imgn.enabled && (
-                <ImgnModels
-                  models={imgn.models}
-                  chosen={localKind ? undefined : imgn.model}
-                  choose={chooseImgn}
-                />
-              )}
-            </>
-          )}
-          {panel === 'effort' && (
-            <>
-              {modes.map(([id, name, why]) => (
-                <button
-                  key={id}
-                  className="pickLine"
-                  onClick={() => {
-                    reason(id)
-                    close()
-                    focus()
-                  }}
-                >
-                  <span>
-                    {name}
-                    <small>{why}</small>
-                  </span>
-                  {effort === id && <Check />}
-                </button>
-              ))}
-              <small>Reasoning counts toward output cost. Maximum uses xhigh.</small>
-            </>
-          )}
           {panel === 'search' && (
             <>
               <input
                 autoFocus
-                placeholder="Find a conversation by title"
+                placeholder="Find a conversation by title or message"
                 aria-label="Search titles"
                 value={query}
                 onChange={(e) => filter(e.target.value)}
               />
+              {query.trim().length >= 2 && searchHits.length > 0 && (
+                <>
+                  <small>Messages · {searchHits.length} matching conversations</small>
+                  <div className="choiceList searchHits">
+                    {searchHits.map((hit) => (
+                      <button
+                        key={'hit-' + hit.id}
+                        className="pickLine"
+                        onClick={() => {
+                          filter('')
+                          close()
+                          void openChat(hit.id)
+                        }}
+                      >
+                        <span>
+                          {hit.title}
+                          <small>{hit.snippet}</small>
+                        </span>
+                        <small>{hit.matches}</small>
+                      </button>
+                    ))}
+                  </div>
+                </>
+              )}
               <div className="choiceList">
-                {history(list.filter((t) => t.title.toLowerCase().includes(query.toLowerCase())))}
+                <ChatHistory
+                  items={list.filter((t) => t.title.toLowerCase().includes(query.toLowerCase()))}
+                  currentId={id}
+                  onOpen={(key) => void openChat(key)}
+                />
               </div>
             </>
           )}
@@ -3815,6 +3967,22 @@ export default function Chat({ updateReady }: { updateReady: boolean }) {
                 {chat.turns.length} turns · ${chat.turns.reduce((acc, t) => acc + t.usage.cost, 0).toFixed(6)}{' '}
                 estimated · Saved on this computer
               </small>
+              {chat.summarized ? (
+                <small>
+                  {chat.summarized} earlier {chat.summarized === 1 ? 'reply is' : 'replies are'} kept as a
+                  summary · {chat.summary?.length ?? 0} characters
+                </small>
+              ) : null}
+              {chat.turns.length > 3 && (
+                <button disabled={busy || compacting} onClick={() => void compactChat()}>
+                  <SlidersHorizontal />
+                  {compacting
+                    ? 'Compacting…'
+                    : chat.summarized
+                      ? 'Compact newer replies'
+                      : 'Compact older replies'}
+                </button>
+              )}
               <button disabled={busy} onClick={() => link('rename')}>
                 <Pencil />
                 Rename
@@ -3859,45 +4027,39 @@ export default function Chat({ updateReady }: { updateReady: boolean }) {
               </button>
             </>
           )}
-          {panel === 'web' &&
-            (webBlocked ? (
-              <>
-                <p>
-                  Use a text-only chat for web research. This keeps project evidence and uploads out of search
-                  queries.
-                </p>
-                <button onClick={fresh}>New chat</button>
-              </>
-            ) : (
-              <>
-                <p>
-                  For this reply, the model can send up to four search queries to an external provider. Leave
-                  out private information. Search requires a supported Fortytwo model and key.
-                </p>
-                <small>
-                  Up to $0.032 extra at list rates. Queries leave Fortytwo’s zero-retention scope.
-                </small>
-                {webRequest && webRequest === prompt ? (
-                  <>
-                    <div className="comparePrompt">{webRequest}</div>
-                    <button className="primary" disabled={disabled} onClick={() => askModel(undefined, true)}>
-                      Search with {model.name}
-                    </button>
-                  </>
-                ) : (
-                  <button
-                    className="primary"
-                    onClick={() => {
-                      online(true)
-                      close()
-                      focus()
-                    }}
-                  >
-                    Enable for this reply
+          {panel === 'web' && (
+            <>
+              <p>
+                For this reply, the model can send up to {webLimit} {webLimit === 1 ? 'query' : 'queries'} to
+                an external provider. Leave out private information. Search requires a supported Fortytwo
+                model and key.
+              </p>
+              <small>
+                Up to {searchCost(webLimit)} extra at list rates. Queries leave Fortytwo’s zero-retention
+                scope and can include project or upload content. Change the limit or default in Settings →
+                Model defaults.
+              </small>
+              {webRequest && webRequest === prompt ? (
+                <>
+                  <div className="comparePrompt">{webRequest}</div>
+                  <button className="primary" disabled={disabled} onClick={() => askModel(undefined, true)}>
+                    Search with {model.name}
                   </button>
-                )}
-              </>
-            ))}
+                </>
+              ) : (
+                <button
+                  className="primary"
+                  onClick={() => {
+                    online(true)
+                    close()
+                    focus()
+                  }}
+                >
+                  Enable for this reply
+                </button>
+              )}
+            </>
+          )}
           {panel === 'folder' && (
             <>
               {previewAction ? (

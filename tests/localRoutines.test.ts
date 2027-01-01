@@ -117,7 +117,10 @@ test('local schedule requires explicit permission, local availability and finite
     const paused = await api('routine-action', { id, revision, action: 'pause' })
     await api('routine-action', { id, revision: paused.revision, action: 'resume' }, 400)
     const resumed = await api('routine-action', {
-      id, revision: paused.revision, action: 'resume', allowGpu: true,
+      id,
+      revision: paused.revision,
+      action: 'resume',
+      allowGpu: true,
     })
     status.image = false
     await api('routine-action', { id, revision: resumed.revision, action: 'run', allowGpu: true }, 400)
@@ -169,7 +172,11 @@ test('manual local jobs cancel in queue and in progress, avoid overlap and suppr
     const active: Routine = await api('routine', { ...schedule('video'), prompt: 'Wait' })
     const queued: Routine = await api('routine', schedule('image'))
     const run = (id: string, code = 200) =>
-      api('routine-action', { id, revision: item('routine', id).revision, action: 'run', allowGpu: true }, code)
+      api(
+        'routine-action',
+        { id, revision: item('routine', id).revision, action: 'run', allowGpu: true },
+        code,
+      )
     const job = await run(active.id)
     await run(active.id, 400)
     const second = await run(queued.id)
@@ -197,9 +204,16 @@ test('manual local jobs cancel in queue and in progress, avoid overlap and suppr
     const library = await api('routine', { ...schedule('video'), prompt: 'Cancel in library' })
     const cancelled = await run(library.id)
     await settled()
-    await api('routine-action', {
-      id: library.id, revision: library.revision, action: 'run', allowGpu: true,
-    }, 400)
+    await api(
+      'routine-action',
+      {
+        id: library.id,
+        revision: library.revision,
+        action: 'run',
+        allowGpu: true,
+      },
+      400,
+    )
     assert.equal(rows('job').filter((job) => job.routine === library.id).length, 1)
     assert.equal(item('job', cancelled.id).status, 'stopped')
     assert.equal(item('routine', library.id).enabled, true)

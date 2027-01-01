@@ -63,14 +63,14 @@ test(
           'tool_calls',
         )
       const tools = req.messages.filter((m: any) => m.role === 'tool')
-      const web = req.tools?.[0]?.type === 'fortytwo:web_search'
+      const web = req.tools?.some((t: any) => t.type === 'fortytwo:web_search')
       const msg = req.messages.at(-1)
       const result =
         msg.role === 'user' && msg.content[0]?.text === 'hold'
           ? ''
           : msg.content[0]?.text === 'Take me to the renders from this PC'
             ? tool('open_workspace_tool', { action: 'library' })
-            : req.tools?.some((t: any) => t.function?.name === 'read_source') && !web
+            : req.tools?.some((t: any) => t.function?.name === 'read_source')
               ? tools.length === 0
                 ? tool('read_source', { file: 'math.ts', line: 1 })
                 : tool('propose_edits', {
@@ -100,7 +100,9 @@ test(
           prompt_tokens: 1450,
           completion_tokens: 212,
           prompt_tokens_details: { cached_tokens: 38 },
-          server_tool_use: { web_search_requests: web ? 1 : 0 },
+          server_tool_use: {
+            web_search_requests: web ? (msg.content[0]?.text === 'Long research' ? 56 : 1) : 0,
+          },
         },
         choices: [],
       })
@@ -168,7 +170,7 @@ test(
       assert(!check.ok())
       assert.match(
         await check.text(),
-        /needs at least \$0\.26816 including the web search allowance\. \$0\.01 available/,
+        /needs at least \$0\.24416 including the web search allowance\. \$0\.01 available/,
       )
       assert.equal(calls.length, 0)
       store.configure({ ...store.settings(), perRun: null })
@@ -222,14 +224,58 @@ test(
       await btn('Copy reply').nth(1).waitFor()
       assert(!(await p.locator('body').innerText()).includes('HIDDEN_TRACE'))
       await btn('New conversation').click()
-      await btn('Web search').click()
-      await btn('Enable for this reply').click()
+      // Web search is on by default in eligible text chats; the composer chip opts out per reply.
+      await btn('Turn off Web').waitFor()
       await txt.fill('Check sources')
       await btn('Send message').click()
       await p.getByRole('link', { name: 'Example' }).waitFor()
       await p.locator('.response .turnTools summary').click()
       await p.getByText(/1 call · .* · 1 search$/).waitFor()
-      assert.equal(calls.at(-1).tools[0].parameters.max_uses, 4)
+      assert.equal(calls.at(-1).tools[0].parameters.max_uses, 56)
+      assert.equal(await btn('Web search').getAttribute('aria-pressed'), 'true')
+      await p.getByRole('button', { name: /^Settings/ }).click()
+      const always = p.getByRole('switch', { name: 'Always enable Web' })
+      assert.equal(await always.getAttribute('aria-checked'), 'true')
+      await btn('Chat').click()
+      await btn('Turn off Web').waitFor()
+      await btn('New conversation').click()
+      await txt.fill('Long research')
+      await txt.press('Enter')
+      await btn('Copy reply').waitFor()
+      assert.equal(calls.at(-1).tools[0].parameters.max_uses, 56)
+      await p.locator('.trace summary').first().click()
+      await p
+        .locator('.trace[open]')
+        .getByText(/56 of 56 web searches/)
+        .waitFor()
+      await btn('Turn off Web').click()
+      await txt.fill('One reply without research')
+      await txt.press('Enter')
+      await btn('Copy reply').nth(1).waitFor()
+      assert(!calls.at(-1).tools?.some((t: any) => t.type === 'fortytwo:web_search'))
+      await btn('Turn off Web').waitFor()
+      await p.reload()
+      await btn('Turn off Web').waitFor()
+      await p.getByRole('button', { name: /^Settings/ }).click()
+      await p.getByLabel('Maximum searches per reply').selectOption('16')
+      await btn('Save defaults').click()
+      await p.getByText('Defaults saved on this workspace.').waitFor()
+      await btn('Chat').click()
+      await p.reload()
+      await p.getByText('Web · up to 16 searches', { exact: true }).waitFor()
+      await btn('New conversation').click()
+      await txt.fill('Find original documentation')
+      await txt.press('Enter')
+      await btn('Copy reply').waitFor()
+      assert.equal(calls.at(-1).tools[0].parameters.max_uses, 16)
+      store.configure({ ...store.settings(), perRun: 0.1 })
+      await txt.fill('Follow up on the documentation')
+      await txt.press('Enter')
+      await btn('Copy reply').nth(1).waitFor()
+      assert.ok(
+        calls.at(-1).tools[0].parameters.max_uses > 0 && calls.at(-1).tools[0].parameters.max_uses < 16,
+      )
+      store.configure({ ...store.settings(), perRun: null })
       await btn('New conversation').click()
       await btn('Choose model').click()
       await p.locator('dialog .pickLine').filter({ hasText: 'Laser Blue' }).click()
@@ -238,6 +284,14 @@ test(
       await p.getByLabel('Local repository path').fill(fixture)
       await p.getByRole('checkbox').check()
       await btn('Connect folder').click()
+      await btn('Detach folder').waitFor()
+      // Web search now works beside project tools and is on by default.
+      assert.equal(await btn('Web search').getAttribute('aria-pressed'), 'true')
+      await p.getByRole('button', { name: /^Settings/ }).click()
+      await always.click()
+      await btn('Save defaults').click()
+      await p.getByText('Defaults saved on this workspace.').waitFor()
+      await btn('Chat').click()
       await btn('Detach folder').waitFor()
       await txt.fill('Fix the add function and check the change')
       await btn('Send message').click()

@@ -90,6 +90,7 @@ test(
     await page.getByRole('switch', { name: 'Montage' }).tap()
     await page.getByLabel('Starting model').selectOption({ index: 2 })
     await page.getByLabel('Reasoning effort').selectOption('high')
+    await page.getByLabel('Maximum searches per reply').selectOption('32')
     await button('Save defaults').tap()
     await page.getByText('Defaults saved on this workspace.').waitFor()
     assert.deepEqual(store.studioConfig().values, {
@@ -100,6 +101,7 @@ test(
       music: true,
       montage: true,
       effort: 'high',
+      webLimit: 32,
       chat: 'deepseek/deepseek-v4.1-flash-1214',
     })
     await page.reload()

@@ -54,13 +54,19 @@ for (const name of [
   if (!files.includes(name)) throw Error('Incomplete distribution manifest')
 }
 
-// Never fall back to the installed guide, local inventory or user artwork.
+// The app and the public site share one reviewed set of brand files.
+// Their bytes must still match the pinned hashes in the release manifest.
+const alternateArtwork = new Set([
+  'public/imgnai-mark.png',
+  'public/imgnai-wordmark.png',
+  'public/optics.png',
+])
 function input(name) {
   if (!worktree) return name
   if (name === 'README.md') return guide
   if (
     ['NOTICE.md', 'server/ecosystemMap.ts'].includes(name) ||
-    (name.startsWith('public/') && name !== 'public/app.webmanifest') ||
+    alternateArtwork.has(name) ||
     (name.startsWith('docs/') && !name.endsWith('.md'))
   )
     return overlays + name

@@ -22,6 +22,7 @@ import * as db from './store'
 import { validateRepository } from './repoSource'
 import { previewRepo } from './repoAudit'
 import { mountPortfolio, activePortfolio } from './portfolio'
+import { configuredSearchProvider } from './webSearch'
 
 const path = join(db.data, 'access.txt')
 if (!existsSync(path)) writeFileSync(path, randomBytes(32).toString('hex'), { flag: 'wx', mode: 0o600 })
@@ -130,6 +131,7 @@ export function createApp() {
       history: db.history(),
       settings: db.settings(),
       studio: db.studioConfig(),
+      webSearch: configuredSearchProvider()?.provider ?? null,
       ready: modelReady(),
       voicePrompts: true,
       codexModels: true,

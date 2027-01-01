@@ -1,88 +1,109 @@
-# LaserLab
+<p align="center"><img src="public/mark.svg" width="68" alt=""></p>
 
-An AI workspace for code, voice and creative tools. Run LaserLab on your computer, ask for a change in chat, then play the result and point at what to fix.
+<h1 align="center">LaserLab</h1>
 
-[Download source](https://github.com/LordEmonad/LaserLab/archive/refs/heads/main.zip) · [Windows checks](https://github.com/LordEmonad/LaserLab/actions/workflows/ci.yml) · [Security](SECURITY.md) · [MIT license](LICENSE)
+<p align="center">
+  <strong>Build a project in chat. Play the draft. Point at what needs fixing.</strong><br>
+  A coding agent and creative studio that runs on your computer.
+</p>
 
-[![Watch Signal, the full LaserLab trailer](docs/signal.jpg)](https://raw.githubusercontent.com/LordEmonad/LaserLab/main/docs/signal.mp4)
+<p align="center">
+  <a href="https://github.com/LordEmonad/LaserLab/archive/refs/heads/main.zip"><img src="docs/download.svg" width="266" alt="Download the latest LaserLab source ZIP"></a>
+</p>
+<p align="center">
+  <a href="docs/Setup.md#windows">Windows setup</a> &nbsp;·&nbsp;
+  <a href="docs/Setup.md#macos">Mac setup</a> &nbsp;·&nbsp;
+  <a href="docs/Setup.md#update-an-existing-installation">Update</a> &nbsp;·&nbsp;
+  <a href="CHANGELOG.md">What changed</a> &nbsp;·&nbsp;
+  <a href="https://raw.githubusercontent.com/LordEmonad/LaserLab/main/docs/signal.mp4">Watch Signal (1:44)</a>
+</p>
 
-**[Signal · 1:44 · MP4](docs/signal.mp4)** · [Quick start](#quick-start) · [Choose a model](docs/Providers.md) · [Project workflows](docs/Workflows.md) · [Contribute](CONTRIBUTING.md)
+> Why does the ship reach the last tile but never dock? Trace the arrow keys and plan a fix.
 
-If the player is unavailable, download the MP4 from the file page or open `docs/signal.mp4` in your checkout.
+Open a project in **Plan** mode to investigate. Switch back to editing to request a patch. On supported web projects, you can play the draft at desktop and phone sizes, mark the frame where something went wrong and inspect the diff before applying it.
+
+<p align="center">
+  <a href="docs/chat.png"><img src="docs/chat.png" width="74%" alt="LaserLab on desktop with the Relay project open and Plan selected"></a>
+  <a href="docs/phone.png"><img src="docs/phone.png" width="22%" alt="The same unsent Relay question in the phone layout"></a>
+</p>
+
+[Try the demo](#try-a-replay-without-an-api-key) · [Connect a model](#choose-a-model) · [Agent tools](docs/Agent-tools.md) · [Make media](#make-media-in-chat) · [Pair a device](docs/Pair.md)
 
 ## Quick start
 
-Install [Node.js](https://nodejs.org/) 22.14 or a newer LTS release with npm. Extract the source and open a terminal in the folder containing `package.json`. Use a writable folder outside hidden directories and `node_modules`. Windows is the tested desktop platform. macOS and Linux have setup instructions and await full device testing.
+Install [Node.js](https://nodejs.org/) 22.14 or a newer LTS release with npm. Extract the source ZIP into a writable folder. Open the folder containing `package.json`.
+
+| Where you want to work | How to start |
+| --- | --- |
+| **Windows PC** | Double-click **LaserLab.cmd** or run `npm start`. Browser checks use Microsoft Edge when installed. |
+| **Mac** | In Terminal, run `node start.mjs --setup-only`, then `npx playwright install chromium`, then `npm start`. [Mac setup and limits](docs/Setup.md#macos) |
+| **Mac or phone using your PC** | Leave LaserLab running on Windows. Start **LaserLab Pair.cmd** and open the one-time link on a trusted network. [Pairing guide](docs/Pair.md) |
+
+The first launch downloads dependencies and builds the interface. Keep the terminal open while you work. The app opens in your browser. Later launches only need `npm start`.
+
+> [!IMPORTANT]
+> **Development build.** Start with a copy of a trusted project. Code proposals use a reviewable draft by default. Direct folder creation, moves and deletions take effect immediately, even in **Review first**. Deletions have no undo. [Permissions and backups](SECURITY.md#review-what-can-run)
+
+## Try a replay without an API key
+
+1. Open **Task studio → Replay**. Choose **Load flight demo**, then **Run replay**.
+2. Move the slider to step 4. Both ships reach the last tile. The original still says **In flight**. The corrected version says **Docked**.
+3. Choose **View pass 2** to check the second run. Open **History** to revisit the evidence.
+
+[![Replay shows the same fourth arrow press in the original and candidate. Only the candidate docks.](docs/replay.png)](docs/replay.png)
+
+The demo compares two bundled versions of Relay. [The original](tests/fixtures/orbit-before/index.html) waits for position 5, but the last tile is position 4. [The candidate](tests/fixtures/orbit-after/index.html) checks for 4. You can run this comparison independently of chat.
+
+## Choose a model
+
+Open **Settings → Model providers**. Choose an enabled model in chat, then check **Model diagnostics** for its tools. New workspaces have a **$0 spending limit**. Review provider pricing and set a limit before sending paid requests.
+
+| Connection | What to use it for |
+| --- | --- |
+| **Fortytwo** | Laser Blue is the default. Use project tools, compare models, search the web or ask an [agent team](docs/Team.md) for a second opinion. |
+| **Ollama or LM Studio** | Use a model served on your computer. **Local models only** limits chat choices. Check media and network tools separately. |
+| **ChatGPT via Codex** | Sign in with the host’s Codex CLI. [Connect ChatGPT](docs/Providers.md#codex-with-chatgpt) and check your plan for image generation. |
+| **OpenAI API or Claude API** | Connect a provider key. Check model capabilities, billing and where your prompts go in the [provider guide](docs/Providers.md). |
+
+The workspace lives on your computer. Hosted models and online tools receive the data needed for the request. Check **Web** before sending, since hosted search starts enabled for eligible text chats. [Privacy and credentials](SECURITY.md)
+
+## Work on a project
+
+- **Investigate.** Choose **Open folder**, inspect **Project map & notes**, then turn on **Plan**. Mention an eligible file with `@file` or ask a read-only subagent to trace a behavior.
+- **Change direction.** Choose **Steer** to adjust active work or **Queue** to send the next message after the current reply. Use **Ctrl+K** to find a conversation. Branch, rewind or compact a long chat.
+- **Test a draft.** Ask for a specific interaction and expected result. Use [Test draft](docs/Chat.md#test-a-draft-before-writing-files) to collect browser findings. In **Play draft**, choose **Point out an issue** to mark a frame. Review the diff, skipped checks and any sharing options.
+- **Extend the agent.** Add project rules, skills, slash commands, MCP servers and plugin tools. Check what each can access in the [agent guide](docs/Agent-tools.md). Use [routines](docs/Workflows.md#routines) for recurring checks.
+
+## Make media in chat
+
+> Make a poster for Relay. One silver ship, five blue docking bays, a green light in the last bay. Leave room for the title.
+
+Set the image and video destinations under **Settings → Model defaults**. Review the brief, references, renderer and cost. Then try “Make a five-second shot of the ship arriving at the green light.” A hosted model can charge for planning even when rendering happens locally.
+
+[ChatGPT Images](docs/Providers.md#chatgpt-images) and imgnAI require their respective accounts. Local H3 Image, H3 Video, Music 3 and [neural voice](docs/NeuralVoice.md) require separate installations. See [media setup](docs/Setup.md#optional-media) before downloading models.
+
+## Continue on another screen
+
+[LAN pairing](docs/Pair.md) gives a trusted browser access to the running workspace. The link expires in five minutes. A signed-in browser can use tools and spend credits. LAN traffic uses unencrypted HTTP. Run `node pair.mjs --stop` when finished. For private HTTPS access through Tailscale, follow the [phone guide](docs/Phone.md).
+
+## Watch Signal
+
+[![Play Signal, the LaserLab trailer](docs/signal.jpg)](https://raw.githubusercontent.com/LordEmonad/LaserLab/main/docs/signal.mp4)
+
+[Signal · 1:44 · MP4](docs/signal.mp4) · The trailer is included in the source ZIP.
+
+## Build and contribute
 
 ```sh
-npm start
+npm ci
+npm run build
+npm test
 ```
 
-On Windows you can also double-click **LaserLab.cmd**. The launcher installs locked packages, builds the interface and opens a browser tab. Leave the terminal open while you work. [Setup and troubleshooting](docs/Setup.md)
+Build before testing so browser tests can run. See [contributing](CONTRIBUTING.md) for browser setup, the code map and test fixtures. [Windows and macOS checks](https://github.com/LordEmonad/LaserLab/actions/workflows/ci.yml) run on pushes and pull requests. Report sensitive problems [privately](SECURITY.md).
 
-### Try a replay without an API key
+---
 
-1. Use Microsoft Edge on Windows. For Playwright Chromium on macOS or Linux, run `npx playwright install chromium` after setup.
-2. Open **Task studio → Replay**. Choose **Load flight demo**, then **Run replay**.
-3. Scrub to the last arrow-key press. The original stays **In flight** and the candidate reaches **Docked**. Open **History** to revisit the comparison.
-
-### Choose a chat model
-
-Open **Settings → Model providers** to connect a service. Select an enabled model in the chat header.
-
-| Where you want to work | Choose                                                                                                      |
-| ---------------------- | ----------------------------------------------------------------------------------------------------------- |
-| Full project workflow  | **Fortytwo** is the default. Choose Laser Blue, DeepSeek or Qwen.                                           |
-| On this computer       | Detect a model in **Ollama** or **LM Studio**. Enable **Local models only** to restrict chat model choices. |
-| With an API key        | Connect the **OpenAI API** or **Claude API**.                                                               |
-| With ChatGPT           | Choose **ChatGPT via Codex**, then open **ChatGPT model** for available models or **CLI default**.          |
-
-[Provider setup and limits](docs/Providers.md) covers credentials, model identifiers, costs and privacy. **Compare models**, hosted web search, model-guided browser planning and AI audit reviews use Fortytwo. A new workspace starts with a **$0** spending limit.
-
-## From a prompt to a playable draft
-
-<p align="center">
-  <a href="docs/chat.png"><img src="docs/chat.png" width="75%" alt="Desktop workspace with a pocket planetarium request ready to send"></a>
-  <a href="docs/phone.png"><img src="docs/phone.png" width="22%" alt="The same unsent request in the phone layout"></a>
-</p>
-
-Choose **Open folder** in a chat with tool support, such as Fortytwo or [ChatGPT via Codex](docs/Providers.md#codex-with-chatgpt). Start with an empty folder or a trusted static project. Inspect the eligible files in **Project map & notes**, then try this request.
-
-> Build a pocket planetarium in a single index.html. Let me spin the sky and tap a star to hear its story. Include keyboard controls and a text version of every story.
-
-- **Steer** a reply while it runs. Try “Keep it usable without audio.”
-- Ask “Playtest the planetarium on desktop and phone. Check that selecting a star opens its story.” Check [Test draft](docs/Chat.md#test-a-draft-before-writing-files) before sending. Browser findings can reach the model. Screenshots stay on the host unless you opt in.
-- **Play draft** to test an eligible static proposal. Switch to a narrow viewport and use **Point out an issue** to mark a control that is hard to reach.
-- Review the diff and skipped checks before **Apply changes**. **Undo changes** can restore files while their contents still match the applied version.
-
-Switch conversations while work continues. The [Background activity](docs/Chat.md#keep-track-of-work) bell opens replies, media and checks. For your next session, [draft a handoff](docs/Chat.md#pick-up-a-project) from recent project outcomes. Review and save it locally, then decide which model can see it.
-
-For a second opinion, describe the project in a plain text chat and ask “Use three agents to review the launch plan. Give me the biggest risk and a way to test it.” [Agent team](docs/Team.md) shows the context and reservation before starting. A planner, reviewer and tester work independently, then an editor combines their notes. These roles propose checks for you to run.
-
-## Create media in the same conversation
-
-Choose separate image and video destinations under **Settings → Model defaults**. With a compatible renderer configured, try these messages in order.
-
-> The planetarium opens on a paper observatory beneath an indigo sky. One amber window is lit.
->
-> Make a poster for it. Leave room for the title.
->
-> Make a five-second video of that scene. Move slowly toward the amber window.
-
-Use a model with tool support. In **Review first**, inspect the editable brief, reference image, destination and estimated cost. Open the result in chat and ask for revisions there. A text description of a scene and an uploaded first frame give the renderer different inputs. Check which one your selected model accepts.
-
-For a single still with [ChatGPT Images](docs/Providers.md#chatgpt-images), choose **ChatGPT via Codex** and ask “Make that poster with ChatGPT.” Choose **Review image**, edit the brief and choose **Generate with ChatGPT**. Sharing a previous PNG from this chat is optional each time. Your signed-in plan must support the image tool.
-
-MiniMax H3 Image, H3 Video and Music 3 need separate local installations. **imgnAI** is an optional online service with its own credits. A hosted chat model can charge for preparing a brief even when rendering runs locally. For a local request, choose **Keep private** before sending to skip hosted planning.
-
-## Continue on your phone
-
-Use [private phone access](docs/Phone.md) to revisit projects on a running Windows host. [Local neural voices](docs/NeuralVoice.md) have a separate setup. Try [scheduling a routine](docs/Workflows.md#routines) with “Run the project checks every Tuesday at 4 PM for three runs.” Review the project, time and permissions before saving.
-
-## Before you share or ship
-
-- Keep the desktop worker on loopback and protect the entire `.data` directory. It contains readable chats, uploads, file snapshots and access material. [Security and private reporting](SECURITY.md)
-- **Review first** is the default. Check [permissions](docs/Chat.md#choose-permissions) before automating work. Trusted scripts run with your operating system permissions.
-- Run your own tests against the target application. A static preview cannot reproduce every backend, external service or browser integration.
-
-LaserLab is built by **The Emonad Foundation**. Fortytwo sponsors the creator. The [MIT license](LICENSE) covers original code. No trademark rights are granted. See [notices](NOTICE.md), [dependency licenses](docs/Dependencies.md) and the [contributor guide](CONTRIBUTING.md).
+<a href="https://foundation.emonad.lol/#laserlab"><img src="public/foundation.webp" width="35" align="left" alt=""></a>
+Built by **[The Emonad Foundation](https://foundation.emonad.lol/#laserlab)**. Fortytwo sponsors the creator.<br>
+[MIT license](LICENSE) · [Notices](NOTICE.md) · [Dependency licenses](docs/Dependencies.md)

@@ -33,7 +33,7 @@ const chunkSchema = z.object({
             tool_calls: z
               .array(
                 z.object({
-                  index: z.literal(0),
+                  index: z.number().int().min(0).max(63).nullish(),
                   id: z.string().nullish(),
                   type: z.literal('function').nullish(),
                   function: z
@@ -44,7 +44,7 @@ const chunkSchema = z.object({
                     .optional(),
                 }),
               )
-              .max(1)
+              .max(64)
               .nullish(),
           })
           .optional(),
@@ -54,9 +54,18 @@ const chunkSchema = z.object({
     .optional(),
 })
 
-export type Completion = { content: string; id: string; name: string; args: string; finish: string }
+export type ToolCall = { index: number; id: string; name: string; args: string }
+/** id, name and args mirror calls[0] for single-call consumers such as audits. */
+export type Completion = {
+  content: string
+  id: string
+  name: string
+  args: string
+  finish: string
+  calls: ToolCall[]
+}
 
-/** Fortytwo streams a single choice. LaserLab allows at most one tool invocation. */
+/** Fortytwo streams a single choice. Several tool calls per step are preserved in index order. */
 export async function readStream(
   response: Response,
   model: string,
@@ -69,7 +78,28 @@ export async function readStream(
     void response.body?.cancel().catch(() => {})
     throw new ModelError('Expected a Fortytwo event stream.')
   }
-  const answer: Completion = { content: '', id: '', name: '', args: '', finish: '' }
+  const answer: Completion = { content: '', id: '', name: '', args: '', finish: '', calls: [] }
+  const slots = new Map<number, { id: string; name: string; args: string }>()
+  const finishAnswer = () => {
+    const calls = [...slots.entries()]
+      .sort((a, b) => a[0] - b[0])
+      .map(([index, call]) => ({
+        index,
+        id: call.id,
+        name: call.name,
+        args: call.args.trim() ? call.args : '{}',
+      }))
+    answer.calls = calls
+    const first = calls[0]
+    if (first) {
+      answer.id = first.id
+      answer.name = first.name
+      answer.args = first.args
+      // Some providers report stop alongside tool calls. Treat that as a tool step.
+      if (answer.finish === 'stop') answer.finish = 'tool_calls'
+    }
+    return answer
+  }
   const decoder = new TextDecoder('utf-8', { fatal: true })
   const reader = response.body.getReader()
   let pending = ''
@@ -106,7 +136,7 @@ export async function readStream(
         if (data.trim() === '[DONE]') {
           if (!billed)
             throw new ModelError('No final token usage received. Check the provider log before retrying.')
-          return answer
+          return finishAnswer()
         }
         const chunk = chunkSchema.parse(JSON.parse(data))
         if (chunk.error) throw new ModelError('Fortytwo stopped mid-stream. Check usage before retrying.')
@@ -134,14 +164,16 @@ export async function readStream(
               if (/^https?:\/\//i.test(url)) chat.cite(url, title || url)
             }
           }
-        const tool = delta?.tool_calls?.[0]
-        if (tool) {
+        for (const tool of delta?.tool_calls ?? []) {
           stats.toolUpdates++
-          answer.id += tool.id ?? ''
-          answer.name += tool.function?.name ?? ''
-          answer.args += tool.function?.arguments ?? ''
+          const slot = tool.index ?? 0
+          const call = slots.get(slot) ?? { id: '', name: '', args: '' }
+          call.id += tool.id ?? ''
+          call.name += tool.function?.name ?? ''
+          call.args += tool.function?.arguments ?? ''
+          slots.set(slot, call)
         }
-        if (thinking || delta?.content || tool) stats.lastOutput = stats.lastPacket
+        if (thinking || delta?.content || delta?.tool_calls?.length) stats.lastOutput = stats.lastPacket
         if (choice?.finish_reason) answer.finish = choice.finish_reason
         if (chunk.usage) {
           if (billed) throw new ModelError('Duplicate usage event in Fortytwo stream.')

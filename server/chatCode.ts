@@ -15,6 +15,7 @@ import { applyPatch, createTwoFilesPatch, parsePatch } from 'diff'
 import { chatSource, generated, sensitiveText, validSegment } from './repoSource'
 import { runUnitTests } from './repoUnit'
 import { pathIndex, scanRepository } from './repoScan'
+import { formatPatchedFiles } from './formatter'
 import { ModelError } from './modelStream'
 import type { CodePatch } from '../chat'
 
@@ -354,6 +355,7 @@ export async function preparePatch(
       original.replace(before, () => after),
     )
   }
+  await formatPatchedFiles(root, next, paths, signal)
   const changes = paths.map((file) => ({ file, before: files.get(file) ?? null, after: next.get(file)! }))
   for (const f of changes) {
     if (

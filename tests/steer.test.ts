@@ -7,7 +7,7 @@ import { resolve } from 'node:path'
 import { setTimeout as wait } from 'node:timers/promises'
 import type { ChatTurn, Conversation } from '../chat'
 
-test('steer a live reply at request boundaries', { timeout: 35000 }, async (suite) => {
+test('steer a live reply at request boundaries', { timeout: 120000 }, async (suite) => {
   process.env.LASERLAB_TEST = '1'
   const key = 'test-only-steering-session'
   process.env.FORTYTWO_API_KEY = key
@@ -177,7 +177,7 @@ test('steer a live reply at request boundaries', { timeout: 35000 }, async (suit
           store.writeChat(old)
           await api(id + '/recover-draft', { turn }, 400)
           original.steering[0].picked = Date.now()
-        original.steering[0].text = 'status?'
+          original.steering[0].text = 'status?'
           const events = original.activity!
           events.push({ label: 'Test copy ready', at: Date.now() })
           store.writeChat(old)

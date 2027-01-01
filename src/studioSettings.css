@@ -336,3 +336,41 @@
 .studioPanel .igChoices > div {
   scroll-padding-bottom: 80px;
 }
+.studioPanel .studioRig input {
+  border: 1px solid #314463;
+  background-color: #0b1525;
+  border-radius: 10px;
+  min-height: 45px;
+  min-width: 0;
+  width: 100%;
+  max-width: 100%;
+  padding: 9px 12px;
+  color: #e7efff;
+  font-size: 15px;
+  line-height: 1.3;
+  text-overflow: ellipsis;
+}
+.studioPanel .studioRigActions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-top: 12px;
+}
+.studioPanel .studioRigActions small {
+  flex: 1 1 180px;
+  min-width: 0;
+}
+.studioPanel .studioRigActions button {
+  min-height: 40px;
+}
+.studioPanel .studioRig small[role='status'],
+.studioPanel .studioRig small[role='alert'] {
+  margin-top: 8px;
+}
+@container defaults (max-width:665px) {
+  .studioPanel .studioRig input {
+    font-size: 16px;
+  }
+}

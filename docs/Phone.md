@@ -2,6 +2,8 @@
 
 Open the same chats, projects and previews you use on your Windows PC. The PC runs LaserLab and keeps the workspace and Fortytwo key. **Your phone can spend credits, approve file changes and run tools on the PC.** Protect both devices and use a private account. Review [host access and trusted scripts](../SECURITY.md) before granting access.
 
+Need access from your Mac or phone on the **same Wi-Fi only**? [LAN pairing](Pair.md) (`LaserLab Pair.cmd` or `node pair.mjs`) prints a one-time link and QR code without Tailscale. The gateway below adds access from anywhere through your private Tailscale network.
+
 ## Before you start
 
 - [Set up LaserLab](Setup.md) on Windows. Install [Tailscale](https://tailscale.com/download) in its default location on the PC and install the app on your phone.

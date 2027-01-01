@@ -116,6 +116,20 @@ test('source exports are self-contained, private and never overwrite existing wo
   const manifest = JSON.parse(readFileSync(join(first, 'tools/release-files.json'), 'utf8'))
   assert.equal(manifest.layout, 'public')
   assert.deepEqual(shipped, manifest.files)
+  // An export can reproduce itself perfectly while omitting entire imported modules.
+  // Compare with the source tree, without ever adding files to the allowlist here.
+  for (const dir of ['server', 'src', 'tests']) {
+    for (const item of readdirSync(dir, { recursive: true, withFileTypes: true })) {
+      if (!item.isFile()) continue
+      const file = join(item.parentPath, item.name).replaceAll('\\', '/')
+      if (dir === 'tests' ? !/^tests\/[^/]+\.test\.ts$/.test(file) : !/\.(?:tsx?|js|css)$/.test(file))
+        continue
+      assert.ok(shipped.includes(file), 'Review missing source in tools/release-files.json: ' + file)
+    }
+  }
+  for (const file of ['public/foundation.webp', 'public/laserlab.svg', 'public/mark.svg']) {
+    assert.deepEqual(readFileSync(join(first, file)), readFileSync(file), 'Unexpected branding in ' + file)
+  }
   assert.match(readFileSync(join(first, 'server/ecosystemMap.ts'), 'utf8'), /Bundled examples/)
   assert.match(readFileSync(join(first, 'README.md'), 'utf8'), /Try a replay/)
   assert.match(readFileSync(join(first, 'h3Prompt.ts'), 'utf8'), /Sol wears a saffron flight jacket/)
@@ -127,9 +141,9 @@ test('source exports are self-contained, private and never overwrite existing wo
     assert.doesNotMatch(name, /(^|\/)(?:\.data|\.env|dist|node_modules|access\.txt)|\.(?:dpapi|sqlite|log)/)
     if (!name.endsWith('.md')) continue
     const text = readFileSync(join(second, name), 'utf8')
-    for (const [, link] of text.matchAll(/\]\(([^)]+)\)/g)) {
-      if (/^(?:https?:|#)/.test(link)) continue
-      const target = join(dirname(name), link.split('#')[0]).replaceAll('\\', '/')
+    for (const [, link] of text.matchAll(/(?:\]\(|(?:src|href)=")([^)"\n]+)/g)) {
+      if (/^(?:https?:|#|mailto:)/.test(link)) continue
+      const target = join(dirname(name), decodeURIComponent(link.split('#')[0])).replaceAll('\\', '/')
       assert.ok(shipped.includes(target), 'Missing link from ' + name + ' to ' + target)
     }
   }

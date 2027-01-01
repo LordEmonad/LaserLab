@@ -1,16 +1,24 @@
 import { useEffect, useState } from 'react'
 import {
   AudioLines,
+  Globe2,
   Check,
   Clapperboard,
   Cpu,
+  FolderOpen,
   Image,
   MessageSquare,
   RefreshCw,
   SlidersHorizontal,
   Sparkles,
 } from 'lucide-react'
-import { studioDefaults, type StudioConfig, type StudioPreferences } from '../shared'
+import {
+  studioDefaults,
+  searchCost,
+  maxWebSearches,
+  type StudioConfig,
+  type StudioPreferences,
+} from '../shared'
 import type { ImgnSettings, Model, Kind, Defaults } from '../imgn'
 import type { LocalStatus } from '../localMedia'
 import { checkLocalPC } from './localStatus'
@@ -27,6 +35,12 @@ const routes = [
 const effortNames = { none: 'Instant', low: 'Light', medium: 'Balanced', high: 'Deep', xhigh: 'Maximum' }
 const label = { image: 'Image', video: 'Video', text: 'Chat' }
 const empty: StudioConfig = { values: studioDefaults, revision: 0 }
+type LocalRig = {
+  saved: { h3Home: string | null; musicHome: string | null }
+  active: { h3Home: string | null; musicHome: string | null }
+  restartRequired: boolean
+  note?: string
+}
 
 export function StudioSettings() {
   const { state, refresh } = useLab()
@@ -43,6 +57,12 @@ export function StudioSettings() {
   const [saved, confirm] = useState(false)
   const [pending, busy] = useState(false)
   const [problem, warn] = useState('')
+  const [h3Home, setH3Home] = useState('')
+  const [musicHome, setMusicHome] = useState('')
+  const [rigActive, setRigActive] = useState<LocalRig['active']>()
+  const [rigNote, setRigNote] = useState('')
+  const [rigError, setRigError] = useState('')
+  const [rigPending, rigBusy] = useState(false)
   const dirty =
     Object.keys(models).length > 0 ||
     Object.entries(values).some(([k, v]) => base.values[k as keyof StudioPreferences] !== v)
@@ -100,6 +120,41 @@ export function StudioSettings() {
     })()
     return () => cancel.abort()
   }, [current.revision, retry])
+  useEffect(() => {
+    const cancel = new AbortController()
+    void api<LocalRig>('local-media/rig', undefined, cancel.signal)
+      .then((rig) => {
+        if (cancel.signal.aborted) return
+        setH3Home(rig.saved.h3Home ?? '')
+        setMusicHome(rig.saved.musicHome ?? '')
+        setRigActive(rig.active)
+      })
+      .catch(() => {
+        /* The rest of the settings panel still works if the local rig is unavailable. */
+      })
+    return () => cancel.abort()
+  }, [])
+  async function saveRig() {
+    if (rigPending) return
+    rigBusy(true)
+    setRigNote('')
+    setRigError('')
+    try {
+      const rig = await api<LocalRig>('local-media/rig', {
+        h3Home: h3Home === '' ? null : h3Home,
+        musicHome: musicHome === '' ? null : musicHome,
+      })
+      setH3Home(rig.saved.h3Home ?? '')
+      setMusicHome(rig.saved.musicHome ?? '')
+      setRigActive(rig.active)
+      setRigNote(rig.note ?? 'Saved. Restart LaserLab to apply the new local rig.')
+    } catch (e) {
+      setRigError((e as Error).message)
+    } finally {
+      rigBusy(false)
+    }
+  }
+  const activeRig = rigActive ? [rigActive.h3Home, rigActive.musicHome].filter(Boolean).join(' · ') : ''
   function update(p: Partial<StudioPreferences>) {
     confirm(false)
     warn('')
@@ -250,7 +305,7 @@ export function StudioSettings() {
       </div>
     )
   }
-  function toggle(key: 'music' | 'consistency' | 'montage', title: string, hint: string) {
+  function toggle(key: 'music' | 'consistency' | 'montage' | 'webDefault', title: string, hint: string) {
     return (
       <button
         type="button"
@@ -353,6 +408,50 @@ export function StudioSettings() {
         </div>
         <div className="studioGroup">
           <h3>
+            <Globe2 />
+            Web search
+          </h3>
+          {current.values.webLimit == null ? (
+            <small className="studioNote">
+              Restart LaserLab to load Web defaults and the large project scanner. Close the LaserLab
+              terminal, then open LaserLab.cmd again.
+            </small>
+          ) : (
+            <>
+              {toggle(
+                'webDefault',
+                'Always enable Web',
+                'Let Fortytwo search when useful in text and project chats. Private requests, Play draft and Compare keep Web off.',
+              )}
+              <label>
+                Maximum searches per reply
+                <select
+                  value={values.webLimit ?? maxWebSearches}
+                  onChange={(e) => update({ webLimit: Number(e.target.value) })}
+                >
+                  {[1, 4, 8, 16, 32, maxWebSearches].map((n) => (
+                    <option key={n} value={n}>
+                      {n} · up to {searchCost(n)} extra
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <small className="studioNote">
+                Each search costs {searchCost(1)}. Spending limits still apply. Search queries go to an
+                external provider outside Fortytwo’s zero-retention policy.
+              </small>
+              <small className="studioNote">
+                {state.webSearch
+                  ? 'External web_search tool active (' +
+                    state.webSearch +
+                    '): any compatible chat model can call it beside hosted Fortytwo search. webfetch is built in.'
+                  : 'Optional external web_search tool: set TAVILY_API_KEY, EXA_API_KEY or BRAVE_SEARCH_API_KEY on the server. webfetch needs no key.'}
+              </small>
+            </>
+          )}
+        </div>
+        <div className="studioGroup">
+          <h3>
             <Sparkles />
             Video direction
           </h3>
@@ -386,6 +485,54 @@ export function StudioSettings() {
               ? pc.musicReason || 'Music 3 is unavailable on this PC.'
               : 'Open local review for music requests in chat.',
           )}
+        </div>
+        <div className="studioGroup studioRig">
+          <h3>
+            <FolderOpen />
+            Local rig
+          </h3>
+          <div className="preferenceGrid">
+            <label>
+              H3 home folder
+              <input
+                type="text"
+                aria-label="H3 home folder"
+                value={h3Home}
+                placeholder="Full path to the H3 folder"
+                spellCheck={false}
+                autoComplete="off"
+                onChange={(e) => {
+                  setH3Home(e.target.value)
+                  setRigNote('')
+                  setRigError('')
+                }}
+              />
+            </label>
+            <label>
+              Music home folder
+              <input
+                type="text"
+                aria-label="Music home folder"
+                value={musicHome}
+                placeholder="Full path to the music folder"
+                spellCheck={false}
+                autoComplete="off"
+                onChange={(e) => {
+                  setMusicHome(e.target.value)
+                  setRigNote('')
+                  setRigError('')
+                }}
+              />
+            </label>
+          </div>
+          <div className="studioRigActions">
+            <small>Active now: {activeRig || 'not set'}</small>
+            <button type="button" onClick={saveRig} disabled={rigPending}>
+              {rigPending ? 'Saving…' : 'Save local rig'}
+            </button>
+          </div>
+          {rigNote && <small role="status">{rigNote}</small>}
+          {rigError && <small role="alert">{rigError}</small>}
         </div>
       </fieldset>
       {network && <small role="alert">imgnAI · {network}</small>}

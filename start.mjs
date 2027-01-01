@@ -55,6 +55,22 @@ if (saved('.data/built') !== version || !bundlePresent(saved('.data/ui-files.jso
   writeFileSync('.data/built', version)
 }
 if (process.argv.includes('--setup-only')) process.exit(0)
+// The server loads source once. Notice when files on disk change under a running process.
+try {
+  const { watch } = await import('node:fs')
+  let pending
+  const watcher = watch(['server', 'src', 'shared.ts', 'dist'], { recursive: true }, (_event, name) => {
+    if (name && !/\.(?:ts|tsx|css|mjs|html)$/.test(String(name))) return
+    clearTimeout(pending)
+    pending = setTimeout(
+      () => console.warn('\nLaserLab files changed on disk. Restart LaserLab to load the update.'),
+      1000,
+    )
+  })
+  watcher.unref()
+} catch {
+  /* A convenience notice only. */
+}
 process.argv.push('--launch')
 if (process.argv.includes('ecosystem')) process.argv.push('--ecosystem', '--edge')
 await import('tsx/esm')

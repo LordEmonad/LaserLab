@@ -161,7 +161,7 @@ export function createPeerVerifier() {
   return { verifyPeer, lookup, close }
 }
 
-function bodyOf(req, limit) {
+export function bodyOf(req, limit) {
   return new Promise((done, fail) => {
     const chunks = []
     let size = 0
@@ -175,7 +175,7 @@ function bodyOf(req, limit) {
   })
 }
 
-function send(options, body) {
+export function send(options, body) {
   return new Promise((resolve, reject) => {
     const req = request(options, resolve)
     req.on('error', reject)
@@ -186,7 +186,7 @@ function send(options, body) {
 // Prove that the local worker consumed a fresh, one-use launch ticket in the
 // same workspace. Pin that TCP connection. Never replay a request after a
 // reconnect, or send the cookie to a process that took over a local port.
-async function connectWorker(db, port, agent, signal) {
+export async function connectWorker(db, port, agent, signal) {
   const key = randomBytes(32).toString('hex')
   const hash = createHash('sha256').update(key).digest('hex')
   const remove = db.prepare('DELETE FROM launch_tickets WHERE digest=?')
@@ -296,7 +296,8 @@ export function createPhoneGateway({ origin, owner, verifyPeer, db, appPort = 42
         return errorResponse(res, 403)
 
       const media = !post && (probeable || /^\/api\/imgn\/gallery\/[a-f0-9-]+\/media\/\d+$/.test(path))
-      const range = media && /^bytes=(?:\d{1,12}-\d{0,12}|-\d{1,12})$/.test(h.range || '') ? h.range : undefined
+      const range =
+        media && /^bytes=(?:\d{1,12}-\d{0,12}|-\d{1,12})$/.test(h.range || '') ? h.range : undefined
       const isPreview = post && /^\/api\/chat\/(?:project\/)?[a-f0-9-]+\/preview$/.test(path)
       const isClose = post && path === '/api/chat/preview/close'
       let data,
@@ -322,7 +323,11 @@ export function createPhoneGateway({ origin, owner, verifyPeer, db, appPort = 42
           path: req.url,
           method: req.method,
           agent,
-          headers: { ...auth, ...(range ? { range } : {}), ...(post ? { 'content-type': 'application/json' } : {}) },
+          headers: {
+            ...auth,
+            ...(range ? { range } : {}),
+            ...(post ? { 'content-type': 'application/json' } : {}),
+          },
           signal: cancel.signal,
         },
         body,

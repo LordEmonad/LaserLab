@@ -1,7 +1,7 @@
 import { sameFile } from './fileIdentity.ts'
 import { hasProviderSecret } from './providerPrivacy.ts'
 import { createHash } from 'node:crypto'
-import { constants } from 'node:fs'
+import { constants, type Stats } from 'node:fs'
 import * as fs from 'node:fs/promises'
 import { homedir } from 'node:os'
 import path from 'node:path'
@@ -25,6 +25,7 @@ for (const [language, extensions] of Object.entries({
   Python: 'py pyi pyw',
   Go: 'go',
   Rust: 'rs',
+  Blood: 'blood',
   Java: 'java',
   Kotlin: 'kt kts',
   Swift: 'swift',
@@ -207,7 +208,7 @@ async function validate(target: string, signal?: AbortSignal, allowEmpty = false
       )
         return root
     }
-    if (allowEmpty && count === 0) return root
+    if (allowEmpty) return root
   } catch {
     signal?.throwIfAborted()
     throw Error('Cannot open this repository. Check local access and avoid symlinks, aliases and junctions.')
@@ -259,15 +260,101 @@ function countLines(text: string) {
   return n + (text && !/[\n\r]$/.test(text) ? 1 : 0)
 }
 
+// Only locally authored messages from this class may be shown in chat.
+export class RepositoryLimitError extends Error {}
+
+const folderKey = (name: string) => (process.platform === 'win32' ? name.toLowerCase() : name)
+
+async function readStable(absolute: string, info: Stats, signal: AbortSignal) {
+  const changed = 'Repository changed during the scan. Retry on a stable local checkout.'
+  const fd = await fs.open(
+    absolute,
+    constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0),
+  )
+  try {
+    const before = await fd.stat()
+    if (
+      !before.isFile() ||
+      before.nlink > 1 ||
+      before.ino !== info.ino ||
+      !(await sameFile(absolute, fd)) ||
+      before.size !== info.size
+    )
+      throw Error(changed)
+    const buffer = Buffer.allocUnsafe(before.size)
+    for (let offset = 0; offset < buffer.length;) {
+      signal.throwIfAborted()
+      const { bytesRead } = await fd.read(buffer, offset, Math.min(65536, buffer.length - offset), offset)
+      if (!bytesRead) throw Error(changed)
+      offset += bytesRead
+    }
+    const after = await fd.stat()
+    if (after.size !== before.size || after.mtimeMs !== before.mtimeMs || after.nlink > 1)
+      throw Error(changed)
+    return buffer
+  } finally {
+    await fd.close()
+  }
+}
+
+// A small, exclusion-only subset. Never run Git, resolve paths from the
+// file, or put its contents in the project map or a model request.
+async function ignoredRootFolders(root: string, signal: AbortSignal) {
+  const dirs = new Set<string>()
+  const file = path.join(root, '.gitignore')
+  const info = await fs.lstat(file).catch((e: NodeJS.ErrnoException) => {
+    if (e.code !== 'ENOENT') throw e
+  })
+  if (!info || !info.isFile() || info.nlink !== 1 || info.size > 64 * 1024) return dirs
+  const bytes = await readStable(file, info, signal)
+  if (!isUtf8(bytes) || bytes.includes(0)) return dirs
+  for (const line of bytes
+    .toString('utf8')
+    .replace(/^\uFEFF/, '')
+    .split(/\r?\n/)) {
+    const folder = /^\/?([\w -][\w. -]*)\/$/.exec(line)?.[1]
+    if (folder && validSegment(folder)) dirs.add(folderKey(folder))
+  }
+  return dirs
+}
+
+export type ChatScan = {
+  masked: Set<string>
+  assets: string[]
+  omitted: string[]
+  notice?: string
+}
+
+// Rank paths only after enumeration and filtering. A prompt can reorder the
+// snapshot, never supply a filesystem path or bypass a privacy check.
+function priority(file: string, size: number, focus: string) {
+  const name = path.posix.basename(file)
+  if (focus.includes(file.toLowerCase())) return -4
+  if (focus.includes(name.toLowerCase())) return -3
+  if (
+    /^(readme|agents|contributing)\.md$/i.test(file) ||
+    /^(?:index\.html|package\.json|workspace\.blood)$/i.test(file)
+  )
+    return -2
+  if (/^docs\/.*\.md$/i.test(file)) return -1
+  if (!classify(name) && /\.(jsonc?|txt|svg)$/i.test(name)) return 6
+  if (size > 512 * 1024) return 5
+  if (/^(qa|benchmarks?|examples?|fixtures?|samples?)\//i.test(file)) return 4
+  if (!file.includes('/') || /^(src|source|app|lib|packages|engine)\//i.test(file)) return 1
+  const version = /^v(\d{1,6})\//i.exec(file)
+  return version ? 1 / (1 + Number(version[1])) : 2
+}
+
 type Options = {
   signal: AbortSignal
   maxBytes: number
   allowEmpty?: boolean
-  chat?: { masked: Set<string>; assets: string[]; omitted: string[] }
+  chat?: ChatScan
+  focus?: string
 }
 export async function readRepository(
   target: string,
-  { signal, maxBytes, allowEmpty, chat }: Options,
+  { signal, maxBytes, allowEmpty, chat, focus = '' }: Options,
 ): Promise<{ map: RepoMap; files: Map<string, string> }> {
   signal.throwIfAborted()
   if (!Number.isSafeInteger(maxBytes) || maxBytes < 1) throw Error('Invalid repository byte limit.')
@@ -286,17 +373,63 @@ export async function readRepository(
   const sources = new Map<string, string>()
   let seen = 0,
     read = 0
-  const errorLimit =
-    'Repository exceeds the source limit. Choose a smaller project or raise the configured limit up to 32 MiB.'
-  const changed = 'Repository changed during the scan. Retry on a stable local checkout.'
+  const candidates: { file: string; absolute: string; info: Stats; rank: number }[] = []
+  const request = focus.slice(0, 50000).replaceAll('\\', '/').toLowerCase()
+  const folders = [{ folder: root, prefix: '', depth: 0 }]
+  let incomplete = false
+  let skipped = 0
+  let ignored: Set<string>
+
+  async function include(file: string, absolute: string, info: Stats) {
+    signal.throwIfAborted()
+    if (chat && (sources.size >= limits.files || read + info.size > budget)) {
+      skipped++
+      return
+    }
+    if (sources.size >= limits.files)
+      throw new RepositoryLimitError('Repository exceeds 4,000 source files. Select a smaller project.')
+    if (read + info.size > budget)
+      throw new RepositoryLimitError(
+        'Repository exceeds the source limit of ' +
+          budget / MiB +
+          ' MiB. Exclude build folders or select a smaller project.',
+      )
+    read += info.size
+    const buffer = await readStable(absolute, info, signal)
+    if (buffer.includes(0) || !isUtf8(buffer)) {
+      map.excluded++
+      return
+    }
+    let text = buffer.toString('utf8')
+    if (sensitiveText(text)) {
+      const safe = chat && /\.(?:[mc]?jsx?|tsx?|html?)$/i.test(file) ? maskBrowserSource(text) : undefined
+      if (!safe) {
+        chat?.omitted.push(file)
+        map.excluded++
+        return
+      }
+      chat!.masked.add(file)
+      text = safe
+    }
+    sources.set(file, text)
+  }
 
   async function visit(folder: string, prefix: string, depth: number) {
     signal.throwIfAborted()
+    if (chat && depth > limits.depth) {
+      incomplete = true
+      return
+    }
     if (depth > limits.depth || !(await plainDirectory(folder)))
       throw Error('Excessive nesting or unexpected directory link.')
     for await (const item of await fs.opendir(folder)) {
       signal.throwIfAborted()
-      if (++seen > limits.entries) throw Error('Repository exceeds 30,000 entries. Select a smaller project.')
+      if (++seen > limits.entries) {
+        if (!chat)
+          throw new RepositoryLimitError('Repository exceeds 30,000 entries. Select a smaller project.')
+        incomplete = true
+        return
+      }
       const file = prefix + item.name
       const absolute = path.join(folder, item.name)
       if (
@@ -304,7 +437,7 @@ export async function readRepository(
         file.length > 512 ||
         item.isSymbolicLink() ||
         !within(root, absolute) ||
-        (item.isDirectory() && generated.test(item.name))
+        (item.isDirectory() && (generated.test(item.name) || (!depth && ignored.has(folderKey(item.name)))))
       ) {
         map.excluded++
         continue
@@ -316,7 +449,7 @@ export async function readRepository(
           map.excluded++
           continue
         }
-        await visit(absolute, file + '/', depth + 1)
+        folders.push({ folder: absolute, prefix: file + '/', depth: depth + 1 })
         continue
       }
       if (
@@ -347,57 +480,50 @@ export async function readRepository(
         map.excluded++
         continue
       }
-      if (sources.size >= limits.files)
-        throw Error('Repository exceeds 4,000 source files. Select a smaller project.')
-      if (read + info.size > budget) throw Error(errorLimit)
-      read += info.size
-      const fd = await fs.open(
-        absolute,
-        constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0),
-      )
-      try {
-        const before = await fd.stat()
-        if (
-          !before.isFile() ||
-          before.nlink > 1 ||
-          before.ino !== info.ino ||
-          !(await sameFile(absolute, fd)) ||
-          before.size !== info.size
-        )
-          throw Error(changed)
-        const buffer = Buffer.allocUnsafe(before.size)
-        for (let offset = 0; offset < buffer.length;) {
-          signal.throwIfAborted()
-          const { bytesRead } = await fd.read(buffer, offset, Math.min(65536, buffer.length - offset), offset)
-          if (!bytesRead) throw Error(changed)
-          offset += bytesRead
-        }
-        const after = await fd.stat()
-        if (after.size !== before.size || after.mtimeMs !== before.mtimeMs || after.nlink > 1)
-          throw Error(changed)
-        if (buffer.includes(0) || !isUtf8(buffer)) {
-          map.excluded++
-          continue
-        }
-        let text = buffer.toString('utf8')
-        if (sensitiveText(text)) {
-          const safe = chat && /\.(?:[mc]?jsx?|tsx?|html?)$/i.test(file) ? maskBrowserSource(text) : undefined
-          if (!safe) {
-            chat?.omitted.push(file)
-            map.excluded++
-            continue
-          }
-          chat!.masked.add(file)
-          text = safe
-        }
-        sources.set(file, text)
-      } finally {
-        await fd.close()
-      }
+      if (chat) candidates.push({ file, absolute, info, rank: priority(file, info.size, request) })
+      else await include(file, absolute, info)
     }
   }
   try {
-    await visit(root, '', 0)
+    ignored = await ignoredRootFolders(root, signal)
+    // Visit siblings before deep subtrees so output churn in one folder
+    // doesn't hide top-level source in another. Audits remain all-or-error.
+    for (const { folder, prefix, depth } of folders) {
+      await visit(folder, prefix, depth)
+      if (seen > limits.entries) break
+    }
+    if (chat) {
+      delete chat.notice
+      const total = candidates.reduce((n, c) => n + c.info.size, 0)
+      const large = total > budget || candidates.length > limits.files || incomplete
+      if (large || total > 2_000_000 || candidates.length > 1000)
+        candidates.sort((a, b) => a.rank - b.rank || a.info.size - b.info.size || (a.file < b.file ? -1 : 1))
+      const hasSource = candidates.some((c) => c.rank < 6 && c.info.size <= budget)
+      for (const { file, absolute, info, rank } of candidates) {
+        // Keep a coherent code snapshot instead of a random prefix of a
+        // large collection of benchmark results. Named files still win.
+        if (large && hasSource && sources.size && rank === 6 && /^(qa|benchmarks?)\/.*\.json$/i.test(file)) {
+          skipped++
+          continue
+        }
+        await include(file, absolute, info)
+      }
+      if (incomplete || skipped) {
+        map.excluded += skipped
+        if (!sources.size)
+          throw new RepositoryLimitError(
+            'No eligible source fit within the project scan limits. Select a source folder.',
+          )
+        chat.notice = [
+          'Partial project scan.',
+          skipped ? skipped + ' files left out to fit the source limits.' : '',
+          incomplete ? 'Directory scan limit reached.' : '',
+          'Mention a filename or relative path in your message to prioritize it.',
+        ]
+          .filter(Boolean)
+          .join(' ')
+      }
+    }
   } catch (error) {
     signal.throwIfAborted()
     if (error instanceof Error && !('code' in error)) throw error
@@ -409,6 +535,7 @@ export async function readRepository(
   const files = new Map<string, string>()
   const byLanguage = new Map<string, RepoMap['languages'][number]>()
   const hash = createHash('sha256')
+  // Fingerprints and static copy order must not depend on the chat prompt.
   for (const file of [...sources.keys()].sort()) {
     signal.throwIfAborted()
     const text = sources.get(file)!
@@ -430,5 +557,5 @@ export async function readRepository(
   }
   map.languages = [...byLanguage.values()].sort((a, b) => b.lines - a.lines || a.name.localeCompare(b.name))
   map.hash = hash.digest('hex')
-  return { map, files }
+  return { map, files: chat && (read > 2_000_000 || files.size > 1000 || chat.notice) ? sources : files }
 }

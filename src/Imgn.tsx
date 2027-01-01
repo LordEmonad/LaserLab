@@ -31,6 +31,7 @@ import { Answer } from './Turn'
 import { readAttachment } from './attachments'
 import { Picker, labels, icons } from './ImgnPicker'
 import { ImgnGallery } from './ImgnGallery'
+import { onLiveUpdate } from './liveEvents'
 
 const kinds: Kind[] = ['image', 'video', 'text']
 type RefImage = { value: string; name: string }
@@ -758,11 +759,26 @@ export function Imgn({ settings, initialGallery = false }: { settings: boolean; 
   }
   useEffect(() => {
     if (!pending || m.sending || pending.unknown || !ready) return
-    const timer = window.setTimeout(
-      () => void check(pending.job.id),
-      1000 * Math.max(3, pending.job.pollAfterSeconds || 3),
-    )
-    return () => window.clearTimeout(timer)
+    const id = pending.job.id
+    let timer: number | undefined
+    let burst: number | undefined
+    const schedule = () => {
+      timer = window.setTimeout(() => void check(id), 1000 * Math.max(3, pending.job.pollAfterSeconds || 3))
+    }
+    schedule()
+    const off = onLiveUpdate(() => {
+      if (burst) return
+      burst = window.setTimeout(() => {
+        burst = undefined
+        window.clearTimeout(timer)
+        void check(id)
+      }, 200)
+    })
+    return () => {
+      off()
+      window.clearTimeout(timer)
+      window.clearTimeout(burst)
+    }
   }, [pending, m.sending, ready])
   const latest = m.items[0]
   useEffect(() => {

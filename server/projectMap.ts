@@ -100,6 +100,12 @@ function declarations(language: string, text: string, add: Add, offset = 0) {
       for (const match of s.matchAll(/(?:^|[},])\s*([.#][\w-]+)(?=[^;{}]{0,100}(?:\{|,\s*$|$))/g)) {
         if (!add(match[1], line, 'selector')) return
       }
+    } else if (language === 'Blood') {
+      const declaration =
+        /^(?:(?:pub|priv)\s+)?(namespace|fn|enum|struct|const|type|trait)\s+([a-zA-Z_]\w*(?:\.[a-zA-Z_]\w*)*)/.exec(
+          s,
+        )
+      if (declaration && !add(declaration[2], line, declaration[1])) return
     } else {
       const declaration =
         /^(?:(?:export|public|protected|private|pub|abstract|open|static|local|async|final)\s+){0,5}(class|struct|interface|enum|trait|module|def|fn|fun|func|function)\s+(?:\([^)]{1,120}\)\s*)?([A-Za-z_]\w*)\b/.exec(
@@ -111,7 +117,7 @@ function declarations(language: string, text: string, add: Add, offset = 0) {
 }
 
 const code =
-  /^(?:JavaScript|TypeScript|HTML|CSS|Svelte|Vue|Astro|Python|Ruby|Go|Rust|Lua|GDScript|PHP|Java|Kotlin|C\+\+|C#|Swift|Scala|Dart|Zig|Elixir)$/
+  /^(?:JavaScript|TypeScript|HTML|CSS|Svelte|Vue|Astro|Python|Ruby|Go|Rust|Blood|Lua|GDScript|PHP|Java|Kotlin|C\+\+|C#|Swift|Scala|Dart|Zig|Elixir)$/
 
 // Only inspect the already filtered, masked snapshot used by read_source.
 // Keep every eligible path visible even when the symbol budget runs out.
@@ -143,7 +149,8 @@ export function projectMap(files: Map<string, string>): MapEntry[] {
         entry.partial = true
         return false
       }
-      if (!/^[.#]?[\w$-]{1,80}$/.test(name) || sensitiveText(name)) return true
+      const valid = language === 'Blood' ? /^[\w.]{1,80}$/ : /^[.#]?[\w$-]{1,80}$/
+      if (!valid.test(name) || sensitiveText(name)) return true
       const role = roles.find(([pattern]) => pattern.test(name.toLowerCase()))?.[1]
       symbols.push({ name, line, kind, role })
       remaining--

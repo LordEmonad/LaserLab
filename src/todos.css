@@ -1,0 +1,28 @@
+.todoList {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 0 0 10px;
+  padding: 8px 10px;
+  border: 1px solid #2a2a33;
+  border-radius: 10px;
+  background: #14141b;
+  font-size: 0.92em;
+}
+.todoItem {
+  display: flex;
+  gap: 8px;
+  align-items: baseline;
+}
+.todoItem > span:first-child {
+  width: 1em;
+  font-family: 'IBM Plex Mono', ui-monospace, monospace;
+  opacity: 0.8;
+}
+.todoItem.completed > span:last-child {
+  opacity: 0.6;
+  text-decoration: line-through;
+}
+.todoItem.in_progress > span:first-child {
+  opacity: 1;
+}

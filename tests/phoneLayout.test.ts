@@ -226,6 +226,7 @@ test(
       throw e
     } finally {
       await browser.close()
+      server.closeAllConnections()
       server.close()
       store.close()
       assert.match(relative(base, target), /^localqa-[\w-]+$/)

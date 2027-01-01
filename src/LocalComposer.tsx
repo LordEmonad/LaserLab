@@ -22,6 +22,7 @@ import type { LocalRoute } from '../localHandoff'
 import { formatH3, localCast } from '../h3Prompt'
 import { H3Direction, useH3Direction } from './H3Direction'
 import { api } from './context'
+import { onLiveUpdate } from './liveEvents'
 import './localComposer.css'
 
 export const localModels = {
@@ -460,8 +461,19 @@ export function LocalTurn({
     if (!active) return
     const controller = new AbortController()
     const signal = controller.signal
-    let timer: number
+    let timer: number | undefined
+    let burst: number | undefined
+    let running = false
+    let queued = false
     async function update() {
+      if (running) {
+        queued = true
+        return
+      }
+      running = true
+      clearTimeout(timer)
+      timer = undefined
+      let done = false
       try {
         const latest = await api<LocalJob>(
           'local-media/jobs/' + encodeURIComponent(initial.id),
@@ -472,17 +484,34 @@ export function LocalTurn({
         setJob(latest)
         if (latest.status !== 'queued' && latest.status !== 'running') onStatus?.(latest)
         retry(false)
-        if (latest.status !== 'queued' && latest.status !== 'running') return
+        done = latest.status !== 'queued' && latest.status !== 'running'
       } catch {
         if (signal.aborted) return
         retry(true)
+      } finally {
+        running = false
+      }
+      if (signal.aborted || done) return
+      if (queued) {
+        queued = false
+        void update()
+        return
       }
       timer = window.setTimeout(update, document.hidden ? 5000 : 1200)
     }
+    const off = onLiveUpdate(() => {
+      if (burst) return
+      burst = window.setTimeout(() => {
+        burst = undefined
+        void update()
+      }, 200)
+    })
     void update()
     return () => {
+      off()
       controller.abort()
       clearTimeout(timer)
+      clearTimeout(burst)
     }
   }, [active, initial.id])
   const { name, Icon } = localModels[job.kind]

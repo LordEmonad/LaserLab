@@ -26,6 +26,9 @@ async function round(button: Locator, diameter = 44) {
 
 async function checkRow(p: Page, width: number, height: number) {
   await p.setViewportSize({ width, height })
+  await p.evaluate(
+    () => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))),
+  )
   const tools = p.locator('.composerTools')
   await round(tools.locator('.voiceLaunch'))
   await round(tools.locator('.sendChat'))
