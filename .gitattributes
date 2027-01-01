@@ -4,3 +4,5 @@
 *.webp binary
 *.mp4 binary
 *.svg binary
+LaserLab.app/** binary
+tools/macos/*.sh text eol=lf

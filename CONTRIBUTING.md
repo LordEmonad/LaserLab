@@ -28,6 +28,14 @@ Use `npm start` to test the full launch path. For server work, `npm run dev` wat
 
 ## Verify a change
 
+### Mac launcher
+
+The ZIP contains a universal Mac launcher. To build a local copy on macOS with Xcode installed, run `bash tools/macos/build.sh "$PWD/../LaserLab.app"` with a fresh destination. Place the new app in a clean checkout alongside `start.mjs` before testing. The [launcher workflow](.github/workflows/mac-launcher.yml) builds both architectures. The app uses an ad hoc signature. It does not carry a Developer ID or notarization.
+
+When changing the launcher, review the Swift code, plist and setup script, rebuild the bundle, and update the five SHA-256 entries under `LaserLab.app/` in `tools/release-files.json`. Keep the executable at Git mode `100755`. The executable bit, signature and exact resource bytes must survive both export and ZIP extraction. The launch test exercises first run, Chromium, quit and a second launch on a disposable Mac.
+
+### Desktop and packaging checks
+
 The [desktop workflow](.github/workflows/ci.yml) builds and checks formatting on Windows and macOS. Both run the export, agent, workspace, pairing and browser tests. The Windows job includes additional provider and project coverage. The Mac job runs Chromium and WebKit. These checks use simulated services and disposable projects.
 
 If you add a runtime file or a test, review it for private content and list it in `tools/release-files.json`. Keep the list sorted. Use `node --import tsx --test tests/release.test.ts` to check the package, including local documentation links and artwork. Before distribution, [stage a fresh source copy](docs/Setup.md#make-a-private-source-copy) and run the build there.

@@ -8,6 +8,7 @@ import {
   readFileSync,
   readdirSync,
   rmSync,
+  statSync,
   writeFileSync,
 } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -96,6 +97,12 @@ test('source exports are self-contained, private and never overwrite existing wo
     'src/Providers.tsx',
     'chatRouting.ts',
     '.github/workflows/ci.yml',
+    '.github/workflows/mac-launcher.yml',
+    'tools/macos/build.sh',
+    'tools/macos/Launcher.swift',
+    'tools/macos/smoke.sh',
+    'LaserLab.app/Contents/_CodeSignature/CodeResources',
+    'LaserLab.app/Contents/Resources/LaserLab.icns',
     'server/ecosystemMap.ts',
     'phone.mjs',
     'phone-preview.mjs',
@@ -116,6 +123,26 @@ test('source exports are self-contained, private and never overwrite existing wo
   const manifest = JSON.parse(readFileSync(join(first, 'tools/release-files.json'), 'utf8'))
   assert.equal(manifest.layout, 'public')
   assert.deepEqual(shipped, manifest.files)
+  const app = 'LaserLab.app/Contents/'
+  for (const path of [first, second]) {
+    const binary = join(path, app, 'MacOS/LaserLab')
+    const bytes = readFileSync(binary)
+    assert.equal(bytes.readUInt32BE(0), 0xcafebabe, 'Expected a universal Mach-O executable')
+    assert.equal(bytes.readUInt32BE(4), 2)
+    assert.deepEqual(
+      [bytes.readUInt32BE(8), bytes.readUInt32BE(28)].sort((a, b) => a - b),
+      [0x01000007, 0x0100000c],
+      'Intel and Apple silicon slices',
+    )
+    if (process.platform !== 'win32')
+      assert.ok(statSync(binary).mode & 0o100, 'Mac launcher must be executable')
+    for (const [source, target] of [
+      ['Info.plist', 'Info.plist'],
+      ['setup.sh', 'Resources/setup.sh'],
+    ]) {
+      assert.deepEqual(readFileSync(join(path, app, target)), readFileSync(join(path, 'tools/macos', source)))
+    }
+  }
   // An export can reproduce itself perfectly while omitting entire imported modules.
   // Compare with the source tree, without ever adding files to the allowlist here.
   for (const dir of ['server', 'src', 'tests']) {
@@ -168,6 +195,11 @@ test('source exports are self-contained, private and never overwrite existing wo
   writeFileSync(icon, 'changed')
   rejected(/Review changed asset/)
   writeFileSync(icon, bytes)
+  const launcher = join(second, app, 'MacOS/LaserLab')
+  const originalBinary = readFileSync(launcher)
+  writeFileSync(launcher, 'changed')
+  rejected(/Review changed asset/)
+  writeFileSync(launcher, originalBinary)
   linkSync(readme, join(root, 'link'))
   rejected(/Linked or invalid source/)
   writeFileSync(join(first, 'README.md'), 'Keep this edit')

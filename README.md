@@ -8,7 +8,9 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/LordEmonad/LaserLab/archive/refs/heads/main.zip"><img src="docs/download.svg" width="266" alt="Download the latest LaserLab source ZIP"></a>
+  <a href="https://github.com/LordEmonad/LaserLab/archive/refs/heads/main.zip"><img src="docs/download.svg" width="266" alt="Download LaserLab for Mac and Windows"></a><br>
+  <strong>One ZIP for Mac and Windows</strong><br>
+  Extract the folder, then double-click <b>LaserLab.app</b> on Mac or <b>LaserLab.cmd</b> on Windows.
 </p>
 <p align="center">
   <a href="docs/Setup.md#windows">Windows setup</a> &nbsp;·&nbsp;
@@ -31,15 +33,15 @@ Open a project in **Plan** mode to investigate. Switch back to editing to reques
 
 ## Quick start
 
-Install [Node.js](https://nodejs.org/) 22.14 or a newer LTS release with npm. Extract the source ZIP into a writable folder. Open the folder containing `package.json`.
+[Download the ZIP](https://github.com/LordEmonad/LaserLab/archive/refs/heads/main.zip). Extract it, keep the whole folder together and open it in Finder or File Explorer. You’ll need an internet connection the first time.
 
 | Where you want to work | How to start |
 | --- | --- |
-| **Windows PC** | Double-click **LaserLab.cmd** or run `npm start`. Browser checks use Microsoft Edge when installed. |
-| **Mac** | In Terminal, run `node start.mjs --setup-only`, then `npx playwright install chromium`, then `npm start`. [Mac setup and limits](docs/Setup.md#macos) |
+| **Mac · macOS 14 or later** | Double-click **LaserLab.app**. The launcher installs its own Node.js and Chromium. No Terminal commands. [Mac first-open help](docs/Setup.md#macos) |
+| **Windows PC** | Install [Node.js LTS](https://nodejs.org/) once, then double-click **LaserLab.cmd**. Browser checks use Microsoft Edge when available. |
 | **Mac or phone using your PC** | Leave LaserLab running on Windows. Start **LaserLab Pair.cmd** and open the one-time link on a trusted network. [Pairing guide](docs/Pair.md) |
 
-The first launch downloads dependencies and builds the interface. Keep the terminal open while you work. The app opens in your browser. Later launches only need `npm start`.
+LaserLab opens in your browser. Leave the launcher running while you work. On a Mac, use **Quit LaserLab** when you’re done. The Mac launcher is a developer preview without Apple notarization, so you may see a first-open warning.
 
 > [!IMPORTANT]
 > **Development build.** Start with a copy of a trusted project. Code proposals use a reviewable draft by default. Direct folder creation, moves and deletions take effect immediately, even in **Review first**. Deletions have no undo. [Permissions and backups](SECURITY.md#review-what-can-run)

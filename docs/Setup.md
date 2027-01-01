@@ -1,14 +1,28 @@
 # Local setup
 
-Install [Node.js](https://nodejs.org/) 22.14 or a newer LTS release with npm. [Download the latest source](https://github.com/LordEmonad/LaserLab/archive/refs/heads/main.zip) and extract it to a writable folder. Use the folder containing `package.json`. Avoid hidden folders and `node_modules`.
+[Download LaserLab for Windows and Mac](https://github.com/LordEmonad/LaserLab/archive/refs/heads/main.zip). Extract the ZIP into a writable folder and keep the contents together. Avoid hidden folders and `node_modules`. Your chats and settings are stored in the hidden `.data` directory inside this folder.
 
 ## Windows
 
-Double-click **LaserLab.cmd**. Alternatively, open PowerShell in the extracted folder and run `npm start`. For browser testing, use Microsoft Edge. If Edge is unavailable, follow the Chromium step below.
+Install [Node.js](https://nodejs.org/) 22.14 or a newer LTS release with npm. Double-click **LaserLab.cmd**. For browser testing, use Microsoft Edge. If Edge is unavailable, follow the Chromium step below.
 
 ## macOS
 
-Open Terminal in the extracted folder. One way is to type `cd `, drag the folder from Finder into Terminal and press Return. The first two commands prepare the app and the local browser used for checks. On subsequent launches, just run `npm start`.
+**Apple silicon and Intel · macOS 14 or later**
+
+1. Open the extracted **LaserLab-main** folder in Finder. Double-click **LaserLab.app**, which Finder may show as **LaserLab** with a blue icon. Leave the app in that folder. To make a shortcut, drag it to the Dock.
+2. If a folder picker opens, choose the **LaserLab-main** folder you extracted. The launcher needs the adjacent project files. Only select a copy you trust.
+3. Let setup finish. The first run needs internet access and can take several minutes. LaserLab downloads and checks a private copy of Node.js, installs the locked packages and prepares Chromium for browser tests. It opens your default browser automatically.
+4. Minimize the launcher while you work. **Open Workspace** reopens the browser. When jobs finish, use **Quit LaserLab** or **⌘Q**. Double-click the app again to return to the same workspace.
+
+**First-open warning** · This preview is locally signed and has no Apple Developer ID or notarization. If macOS cannot verify the developer, check the source and follow [Apple’s guidance for opening downloaded apps](https://support.apple.com/en-us/102445). Only use **System Settings → Privacy & Security → Open Anyway** if you trust this specific download. If macOS reports malware or damaged files, stop and get a fresh copy.
+
+**Setup interrupted?** Check your connection, free space and access to the extracted folder, then choose **Try Again**. **View Log** opens a local diagnostic log. Review it for personal paths before sharing. Node stays under `~/Library/Application Support/LaserLab/Runtimes`. The launcher leaves system Node installations alone.
+
+<details>
+<summary>Optional command-line setup with your own Node.js</summary>
+
+Install Node.js 22.14 or a newer LTS release with npm. In the extracted folder, run the following commands.
 
 ```sh
 node start.mjs --setup-only
@@ -16,20 +30,22 @@ npx playwright install chromium
 npm start
 ```
 
+</details>
+
 This runs a separate workspace on the Mac. For access to your existing Windows workspace, leave it running on the PC and use [LAN pairing](Pair.md) instead. Windows credential storage, Windows desktop control and PC speech voices require a Windows host. Use session credentials, environment variables or a local chat model on a Mac. Local GPU renderers have their own installation and hardware requirements.
 
 ## First launch
 
-The launcher downloads [locked packages](Dependencies.md), builds the interface and opens a browser tab. Keep the terminal open. Later launches reuse the installation. Press Ctrl+C to stop the worker after jobs finish. To prepare the app without launching it, run `node start.mjs --setup-only`.
+The launcher downloads [locked packages](Dependencies.md), builds the interface and opens a browser tab. Later launches reuse the installation. Keep the launcher open. On Windows or when starting from a terminal, press Ctrl+C to stop the worker after jobs finish.
 
-You can try **Task studio → Replay → Load flight demo** without a provider key. Browser checks and replays use Microsoft Edge on Windows when available. Otherwise run `npx playwright install chromium` from the project folder after setup. Linux hosts also need the matching system libraries.
+You can try **Task studio → Replay → Load flight demo** without a provider key. The Mac launcher sets up Chromium automatically. On Windows, browser checks and replays use Microsoft Edge when available. For a Windows PC without Edge or a manual Linux installation, run `npx playwright install chromium` from the project folder after setup. Linux hosts also need the matching system libraries.
 
 ## Update an existing installation
 
 1. Let work finish, pause scheduled runs and stop the worker. Stop any pairing gateway with `node pair.mjs --stop`.
 2. Back up the whole installation, including the hidden `.data` directory. It contains private chats, files, access material and settings. Keep it on the same host and out of Git.
 3. For an unmodified clone on `main`, run `git pull --ff-only`. For ZIP installs, extract into a fresh folder, move a copy of your backed-up `.data` into that folder before first launch, and keep the old install stopped. Check saved project and renderer paths.
-4. Run `npm start`, check your chats and spending limits, then enable only the routines you want to resume. Never run two copies of the same workspace at once.
+4. Double-click the launcher in the updated folder, check your chats and spending limits, then enable only the routines you want to resume. Never run two copies of the same workspace at once.
 
 ## Connect a model
 

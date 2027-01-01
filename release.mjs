@@ -1,4 +1,4 @@
-// Build a new source-only tree. Never walk a live workspace looking for files.
+// Export reviewed sources and the pinned Mac app. Never walk a live workspace looking for files.
 import { createHash } from 'node:crypto'
 import { existsSync, lstatSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { resolve, dirname } from 'node:path'
@@ -24,9 +24,20 @@ const { layout, files, assets } = JSON.parse(source(manifest))
 const worktree = layout === 'worktree'
 const overlays = 'tools/public-files/'
 const guide = 'docs/GitHub.md'
+const macExecutable = 'LaserLab.app/Contents/MacOS/LaserLab'
+const macBundle = [
+  macExecutable,
+  'LaserLab.app/Contents/Resources/LaserLab.icns',
+  'LaserLab.app/Contents/Resources/setup.sh',
+  'LaserLab.app/Contents/Info.plist',
+  'LaserLab.app/Contents/_CodeSignature/CodeResources',
+]
 if (!worktree && (layout !== 'public' || existsSync(overlays) || existsSync(guide)))
   throw Error('Inconsistent distribution layout')
 const names = new Set()
+for (const name of macBundle) {
+  if (!Object.hasOwn(assets, name)) throw Error('Missing Mac launcher hash for ' + name)
+}
 for (const name of files) {
   if (
     !/^[\w. -]+(?:\/[\w. -]+)*$/.test(name) ||
@@ -113,7 +124,8 @@ const release = await Promise.all(
     if (/\.(?:png|jpg|webp|mp4|svg)$/i.test(name) || Object.hasOwn(assets, name)) {
       if (createHash('sha256').update(bytes).digest('hex') !== assets[name])
         throw Error('Review changed asset in ' + name)
-      if (!name.endsWith('.svg')) return [name, bytes]
+      // Only the actual binary resources skip the text and privacy checks.
+      if (name === macExecutable || /\.(?:png|jpg|webp|mp4|icns)$/i.test(name)) return [name, bytes]
     }
     if (forDistribution && /\.(?:tsx?|html)$/.test(name)) {
       bytes = Buffer.from(await forDistribution(name, new TextDecoder('utf8', { fatal: true }).decode(bytes)))
@@ -131,6 +143,6 @@ mkdirSync(out)
 for (const [name, bytes] of release) {
   const dest = resolve(out, name)
   mkdirSync(dirname(dest), { recursive: true })
-  writeFileSync(dest, bytes, { flag: 'wx' })
+  writeFileSync(dest, bytes, { flag: 'wx', mode: name === macExecutable ? 0o755 : 0o644 })
 }
 console.log('Staged ' + release.length + ' files for review.')
