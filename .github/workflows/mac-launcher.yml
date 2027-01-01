@@ -16,7 +16,11 @@ permissions:
   contents: read
 jobs:
   launcher:
-    runs-on: macos-15
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15, macos-15-intel]
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 18
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -27,6 +31,7 @@ jobs:
           bash tools/macos/build.sh "$RUNNER_TEMP/LaserLab.app"
           ditto -c -k --keepParent --norsrc "$RUNNER_TEMP/LaserLab.app" "$RUNNER_TEMP/LaserLab-mac.zip"
       - name: Save the launcher for review
+        if: matrix.os == 'macos-15'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: mac-launcher
@@ -35,8 +40,10 @@ jobs:
       - name: Test first run, Chromium, workspace reuse and quit with Launch Services
         run: |
           demo="$RUNNER_TEMP/LaserLab setup test"
+          echo "Testing on $(uname -m)"
           mkdir "$demo"
-          git archive HEAD | tar -x -C "$demo"
+          git archive --format=zip --output="$RUNNER_TEMP/LaserLab-source.zip" HEAD
+          ditto -xk "$RUNNER_TEMP/LaserLab-source.zip" "$demo"
           if [[ ! -d "$demo/LaserLab.app" ]]; then
             ditto -xk "$RUNNER_TEMP/LaserLab-mac.zip" "$demo"
           fi
