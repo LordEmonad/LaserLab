@@ -1,0 +1,45 @@
+name: Desktop installers
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'tools/desktop/**'
+      - 'tools/macos/**'
+      - '.github/workflows/desktop-installers.yml'
+permissions:
+  contents: read
+concurrency:
+  group: desktop-installers-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  dmg:
+    runs-on: macos-15
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build a universal disk image from the public payload
+        run: bash tools/desktop/dmg.sh "$RUNNER_TEMP/LaserLab.dmg"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: LaserLab-Mac
+          path: ${{ runner.temp }}/LaserLab.dmg
+          if-no-files-found: error
+          retention-days: 7
+      - name: Mount, copy, eject and run on Apple silicon
+        run: bash tools/desktop/test-dmg.sh "$RUNNER_TEMP/LaserLab.dmg"
+  intel:
+    needs: dmg
+    runs-on: macos-15-intel
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: LaserLab-Mac
+          path: ${{ runner.temp }}
+      - name: Mount, copy, eject and run the same disk image on Intel
+        run: bash tools/desktop/test-dmg.sh "$RUNNER_TEMP/LaserLab.dmg"

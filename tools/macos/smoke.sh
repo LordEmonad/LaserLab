@@ -8,8 +8,7 @@ codesign --verify --deep --strict "$bundle"
 lipo "$bundle/Contents/MacOS/LaserLab" -verify_arch arm64 x86_64
 log="$HOME/Library/Logs/LaserLab/Launcher.log"
 test -x "$bundle/Contents/MacOS/LaserLab"
-root=$(dirname "$bundle")
-cd "$root"
+root=${2:-$(dirname "$bundle")}
 # A fresh Finder launch should handle installation, browser setup and sign-in.
 for pass in 1 2; do
   echo "Launch $pass"
@@ -29,6 +28,7 @@ for pass in 1 2; do
   fi
   curl -fsS http://127.0.0.1:4288/lab | grep -q 'id="root"'
   echo "Workspace ready"
+  cd "$root"
   [[ "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:4288/api/state)" == 401 ]]
   [[ -f .data/workspace/lab.sqlite ]]
   if [[ "$pass" == 1 ]]; then

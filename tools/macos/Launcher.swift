@@ -20,6 +20,7 @@ final class Launcher: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private var logURL: URL?
     private var workspace: URL?
     private var failure: String?
+    private let packaged = Bundle.main.url(forResource: "workspace", withExtension: "zip") != nil
     private let home = URL(string: "http://127.0.0.1:4288/lab")!
 
     func applicationDidFinishLaunching(_ note: Notification) {
@@ -108,12 +109,25 @@ final class Launcher: NSObject, NSApplicationDelegate, NSWindowDelegate {
         primary.title = "Starting…"
         primary.isEnabled = false
         secondary.isEnabled = false
-        guard let root = chooseWorkspace() else { NSApp.terminate(nil); return }
-        guard valid(root) else {
-            fail("Select the entire extracted LaserLab folder in a writable location. Keep the files together.")
-            return
+        if packaged {
+            let folder = FileManager.default.homeDirectoryForCurrentUser
+                .appendingPathComponent("Library/Application Support/LaserLab/Desktop", isDirectory: true)
+            do {
+                try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true,
+                                                        attributes: [.posixPermissions: 0o700])
+            } catch {
+                fail("Couldn’t create your LaserLab folder in Application Support. Check permissions and disk space.")
+                return
+            }
+            workspace = folder
+        } else {
+            guard let root = chooseWorkspace() else { NSApp.terminate(nil); return }
+            guard valid(root) else {
+                fail("Select the entire extracted LaserLab folder in a writable location. Keep the files together.")
+                return
+            }
+            workspace = root
         }
-        workspace = root
         checkPort()
     }
 
@@ -138,7 +152,7 @@ final class Launcher: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
 
     private func startWorker() {
-        guard let root = workspace, let script = Bundle.main.url(forResource: "setup", withExtension: "sh") else {
+        guard let root = workspace, let script = Bundle.main.url(forResource: packaged ? "install" : "setup", withExtension: "sh") else {
             fail("The launcher is incomplete. Extract a fresh download and try again.")
             return
         }
