@@ -51,6 +51,10 @@ for pass in 1 2; do
   done
   if kill -0 "$pid" 2>/dev/null || curl -fsS http://127.0.0.1:4288/health 2>/dev/null; then
     echo "Launcher or worker did not stop"
+    tail -15 "$log"
+    ps -p "$pid" -o pid,pgid,state,comm || true
+    ps -ax -o pid,ppid,pgid,state,comm | awk -v pid="$pid" '$2 == pid {print}'
+    lsof -nP -iTCP:4288 -sTCP:LISTEN || true
     exit 1
   fi
 done

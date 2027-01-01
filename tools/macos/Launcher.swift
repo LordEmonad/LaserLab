@@ -191,7 +191,7 @@ final class Launcher: NSObject, NSApplicationDelegate, NSWindowDelegate {
                 self.worker = nil
                 try? self.log?.close()
                 self.log = nil
-                if self.stopping { NSApp.reply(toApplicationShouldTerminate: true); return }
+                if self.stopping { NSApp.terminate(nil); return }
                 if task.terminationStatus == 0 && self.ready {
                     self.markReady(existing: true)
                 } else {
@@ -272,13 +272,29 @@ final class Launcher: NSObject, NSApplicationDelegate, NSWindowDelegate {
         }
         stopping = true
         if !task.isRunning { return .terminateNow }
+        title.stringValue = "Stopping LaserLab…"
+        detail.stringValue = "Waiting for the local workspace to close."
+        primary.isEnabled = false
+        secondary.isEnabled = false
+        try? log?.write(contentsOf: Data("Stopping the local worker.\n".utf8))
         let pid = task.processIdentifier
         if getpgid(pid) == pid && pid != getpgrp() {
             killpg(pid, SIGTERM)
         } else {
             task.terminate()
         }
-        return .terminateLater
+        // Stay in the regular event loop while the output reader and Process
+        // deliver the exit. A nested modal termination loop can block both.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 6) {
+            guard self.stopping else { return }
+            if task.isRunning {
+                try? self.log?.write(contentsOf: Data("Requesting an interrupt.\n".utf8))
+                task.interrupt()
+            } else {
+                NSApp.terminate(nil)
+            }
+        }
+        return .terminateCancel
     }
 }
 
