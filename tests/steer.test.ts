@@ -279,10 +279,15 @@ test('steer a live reply at request boundaries', { timeout: 120000 }, async (sui
             allowWorkspace: true,
           })
           const first = await next()
-          assert.deepEqual(
-            first.body.tools?.map((tool) => tool.function.name),
-            ['propose_edits'],
-          )
+          // An empty workspace supports direct file operations until a draft exists.
+          // Source readers, copies and repairs still require their respective inputs.
+          assert.deepEqual(first.body.tools?.map((tool) => tool.function.name).sort(), [
+            'create_folder',
+            'delete_path',
+            'move_path',
+            'open_project',
+            'propose_edits',
+          ])
           const system = String(first.body.messages[0].content)
           assert.doesNotMatch(system, /read relevant source first/i)
           assert.match(system, /start directly with propose_edits/i)

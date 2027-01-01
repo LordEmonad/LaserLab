@@ -63,7 +63,7 @@ jobs:
           LASERLAB_TEST: '1'
         run: >-
           node --import tsx --test --test-concurrency=1
-          tests/release.test.ts tests/agentLoop.test.ts tests/workspaceOps.test.ts
+          tests/release.test.ts tests/agentLoop.test.ts tests/workspaceOps.test.ts tests/steer.test.ts
           tests/pair.test.ts tests/parallelTools.test.ts tests/streamTools.test.ts
           tests/pluginsChat.test.ts tests/formatter.test.ts tests/queue.test.ts
           tests/chatButtons.test.ts tests/phoneLayout.test.ts tests/studio.test.ts
