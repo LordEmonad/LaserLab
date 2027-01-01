@@ -1,19 +1,27 @@
 name: Mac launcher
 on:
+  workflow_dispatch:
   push:
     paths:
       - 'tools/macos/**'
       - 'LaserLab.app/**'
       - '.github/workflows/mac-launcher.yml'
       - 'start.mjs'
+      - 'tools/build-inputs.mjs'
       - 'package-lock.json'
   pull_request:
     paths:
       - 'tools/macos/**'
       - 'LaserLab.app/**'
       - '.github/workflows/mac-launcher.yml'
+      - 'start.mjs'
+      - 'tools/build-inputs.mjs'
+      - 'package-lock.json'
 permissions:
   contents: read
+concurrency:
+  group: mac-launcher-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
 jobs:
   launcher:
     strategy:

@@ -2,6 +2,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { chromium } from 'playwright'
 import { once } from 'node:events'
+import { setTimeout as wait } from 'node:timers/promises'
 import { existsSync } from 'node:fs'
 import { join, resolve, relative } from 'node:path'
 import { mkdtemp, writeFile, rm } from 'node:fs/promises'
@@ -13,6 +14,7 @@ test(
     process.env.LASERLAB_TEST = '1'
     const { createApp, pass } = await import('../server/app')
     const store = await import('../server/store')
+    const { rows, item } = await import('../server/desk')
     const base = resolve('tests/fixtures')
     const target = await mkdtemp(join(base, 'localqa-'))
     await writeFile(
@@ -125,6 +127,13 @@ test(
       await btn('Load flight demo').click()
       await btn('Run replay').click()
       await page.getByText('Fix reproduced twice', { exact: true }).last().waitFor({ timeout: 35000 })
+      // The verdict is visible before the replay browser closes and the worker saves its final state.
+      const replay = rows('job').find((job) => job.scenario)
+      assert(replay)
+      for (let i = 0; i < 200 && !item('job', replay.id).end; i++) await wait(50)
+      const finishedReplay = item('job', replay.id)
+      assert.ok(finishedReplay.end, 'Replay must finish before the test closes the database')
+      assert.equal(finishedReplay.status, 'passed')
       await page.locator('.takePair img').first().waitFor()
       await page.waitForFunction(() =>
         Array.from(document.querySelectorAll<HTMLImageElement>('.takePair img')).every(
@@ -145,7 +154,7 @@ test(
       throw e
     } finally {
       await browser.close()
-      server.close()
+      await new Promise<void>((resolve) => server.close(() => resolve()))
       store.close()
       assert.match(relative(base, target), /^localqa-[\w-]+$/)
       await rm(target, { recursive: true, force: true })
