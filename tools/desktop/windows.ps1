@@ -10,6 +10,20 @@ if($LASTEXITCODE){throw 'Export failed'}
 tar.exe -xmf "$stage\payload.zip" -C "$app"
 if($LASTEXITCODE){throw 'Extraction failed'}
 Copy-Item -LiteralPath "$PSScriptRoot\windows.mjs" -Destination "$app\windows.mjs"
+# The optional desktop helpers also need to work without npm or a system Node installation.
+foreach($name in 'LaserLab Pair.cmd','LaserLab Phone.cmd','Set LaserLab Key.cmd'){
+  $path=Join-Path $app $name
+  $text=[IO.File]::ReadAllText($path)
+  if($name -eq 'Set LaserLab Key.cmd'){
+    $text=$text.Replace('call npm run check:fortytwo','"%~dp0..\runtime\node.exe" --import tsx server/check-provider.ts')
+  } else {
+    $text=$text.Replace('where node.exe >nul 2>&1','"%~dp0..\runtime\node.exe" --version >nul 2>&1')
+    $text=$text.Replace('Install Node.js 22.14 or newer and open LaserLab.cmd first.','Please reinstall LaserLab.')
+    $text=$text -replace '(?m)^node ', '"%~dp0..\runtime\node.exe" '
+  }
+  if(!$text.Contains('..\runtime\node.exe') -or $text -match 'call npm|(?m)^node '){throw "Could not adapt $name"}
+  [IO.File]::WriteAllText($path,$text,[Text.UTF8Encoding]::new($false))
+}
 $version='22.24.0'
 $archive="$stage\node.zip"
 Invoke-WebRequest -Uri "https://nodejs.org/dist/v$version/node-v$version-win-x64.zip" -OutFile $archive -TimeoutSec 300

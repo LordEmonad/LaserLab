@@ -4,6 +4,13 @@ import { join } from 'node:path'
 import { spawn } from 'node:child_process'
 process.stdin.on('end', () => process.exit(0))
 process.stdin.resume()
+// A source checkout may already own this port and a different workspace.
+const { createServer } = await import('node:net')
+const probe = createServer()
+await new Promise((resolve, reject) => {
+  probe.once('error', reject)
+  probe.listen(Number(process.env.LASERLAB_PORT || 4288), '127.0.0.1', () => probe.close(resolve))
+})
 const edge = ['ProgramFiles(x86)', 'ProgramFiles', 'LOCALAPPDATA'].some(
   k => process.env[k] && existsSync(join(process.env[k], 'Microsoft/Edge/Application/msedge.exe')),
 )

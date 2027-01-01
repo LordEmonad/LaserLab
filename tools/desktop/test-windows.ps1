@@ -16,6 +16,9 @@ if($StageOnly){
 }
 if((Get-FileHash -LiteralPath "$root\runtime\node.exe").Hash -ne 'f691be7921d1e32d13307f3ed4ef16958d2ea36b69586c5a51043cbd220ca825'){throw 'Unexpected installed runtime'}
 $marker=Join-Path $root 'app\.data\workspace\desktop-test'
+foreach($name in 'LaserLab Pair.cmd','LaserLab Phone.cmd','Set LaserLab Key.cmd'){
+  if(!([IO.File]::ReadAllText("$root\app\$name")).Contains('..\runtime\node.exe')){throw "Missing bundled runtime path in $name"}
+}
 if(Test-Path -LiteralPath "$root\app\.data\workspace"){throw 'Refusing to touch an existing workspace'}
 $env:LASERLAB_DESKTOP_SMOKE='1'
 $probe=[Net.Sockets.TcpListener]::new([Net.IPAddress]::Loopback,0)

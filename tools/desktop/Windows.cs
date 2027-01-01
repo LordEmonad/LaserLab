@@ -164,6 +164,7 @@ internal sealed class LaserLab : Form {
                 if(!worker.WaitForExit(4500)) worker.Kill();
             }
         } catch(InvalidOperationException) {}
+        catch(IOException) {}
         worker.Dispose();
     }
 }

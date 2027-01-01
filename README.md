@@ -8,14 +8,13 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/LordEmonad/LaserLab/archive/refs/heads/main.zip"><img src="docs/download.svg" width="266" alt="Download LaserLab for Mac and Windows"></a><br>
-  <strong>One ZIP for Mac and Windows</strong><br>
-  Extract the folder, then double-click <b>LaserLab.app</b> on Mac or <b>LaserLab.cmd</b> on Windows.<br>
-  <b>Mac says “LaserLab” Not Opened?</b> Click <b>Done</b> and follow the <a href="docs/Setup.md#mac-first-open">one-time Mac steps</a>. No Terminal needed.
+  <a href="https://foundation.emonad.lol/laserlab/"><img src="docs/download.svg" width="266" alt="Download LaserLab for Mac and Windows"></a><br>
+  <strong>Mac and Windows desktop preview</strong> · No separate Node.js installation<br>
+  <a href="https://foundation.emonad.lol/laserlab/#mac">Mac first-open help</a> &nbsp;·&nbsp;
+  <a href="https://foundation.emonad.lol/laserlab/#windows">Windows setup</a> &nbsp;·&nbsp;
+  <a href="https://github.com/LordEmonad/LaserLab/archive/refs/heads/main.zip">Source ZIP</a>
 </p>
 <p align="center">
-  <a href="docs/Setup.md#windows">Windows setup</a> &nbsp;·&nbsp;
-  <a href="docs/Setup.md#macos">Mac setup</a> &nbsp;·&nbsp;
   <a href="docs/Setup.md#update-an-existing-installation">Update</a> &nbsp;·&nbsp;
   <a href="CHANGELOG.md">What changed</a> &nbsp;·&nbsp;
   <a href="https://raw.githubusercontent.com/LordEmonad/LaserLab/main/docs/signal.mp4">Watch Signal (1:44)</a>
@@ -34,15 +33,15 @@ Open a project in **Plan** mode to investigate. Switch back to editing to reques
 
 ## Quick start
 
-[Download the ZIP](https://github.com/LordEmonad/LaserLab/archive/refs/heads/main.zip). Extract it, keep the whole folder together and open it in Finder or File Explorer. You’ll need an internet connection the first time.
+Choose your computer on the [download page](https://foundation.emonad.lol/laserlab/). The setup guide opens while the file downloads. The preview has no Apple notarization or Windows publisher signature. Check that you trust the original [release](https://github.com/LordEmonad/LaserLab/releases/tag/v0.3.0-preview.1) before opening it.
 
 | Where you want to work | How to start |
 | --- | --- |
-| **Mac · macOS 14 or later** | Double-click **LaserLab.app**. The launcher installs its own Node.js and Chromium. No Terminal commands. [Mac first-open help](docs/Setup.md#macos) |
-| **Windows PC** | Install [Node.js LTS](https://nodejs.org/) once, then double-click **LaserLab.cmd**. Browser checks use Microsoft Edge when available. |
+| **Mac · macOS 14 or later** | Open **LaserLab.dmg**, drag LaserLab into Applications, then open it there. If Apple can’t verify the app, click **Done** and open **Setup Help** on the disk image for the Privacy & Security button. |
+| **Windows 10 or 11 · x64** | Run **LaserLab-Setup.exe** and choose **Install**, then **Finish**. Use the desktop shortcut next time. |
 | **Mac or phone using your PC** | Leave LaserLab running on Windows. Start **LaserLab Pair.cmd** and open the one-time link on a trusted network. [Pairing guide](docs/Pair.md) |
 
-LaserLab opens in your browser. Leave the launcher running while you work. On a Mac, use **Quit LaserLab** when you’re done. The ZIP includes [1 - Start Here.txt](1%20-%20Start%20Here.txt) with the first-open steps.
+LaserLab opens in your browser. Keep the launcher running while you work and use **Quit LaserLab** when you’re done. Already using the source ZIP? Its [first-open steps](1%20-%20Start%20Here.txt) still apply. Desktop installs start a separate workspace. [Update and data locations](docs/Setup.md#update-an-existing-installation)
 
 > [!IMPORTANT]
 > **Development build.** Start with a copy of a trusted project. Code proposals use a reviewable draft by default. Direct folder creation, moves and deletions take effect immediately, even in **Review first**. Deletions have no undo. [Permissions and backups](SECURITY.md#review-what-can-run)

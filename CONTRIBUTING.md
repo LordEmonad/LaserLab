@@ -28,6 +28,15 @@ Use `npm start` to test the full launch path. For server work, `npm run dev` wat
 
 ## Verify a change
 
+### Desktop installers
+
+The [installer workflow](.github/workflows/desktop-installers.yml) builds two artifacts from a clean public commit. It never publishes releases. Trigger it manually for new app versions, including changes outside the packaging paths. Compare `tools/desktop/download.html`, the Foundation download page and the release asset URLs before shipping.
+
+- On macOS 15 with Xcode, Python 3.11+ and Node 22, use `bash tools/desktop/dmg.sh "$PWD/../LaserLab.dmg"`. The bundle embeds the reviewed runtime payload. Its first launch creates a versioned working copy in Application Support and uses the same private data folder across upgrades. CI mounts the image, copies out the app and ejects it, then checks two launches on Intel and Apple silicon.
+- On Windows x64 with PowerShell 7, Inno Setup 6, Node 22 and npm, use `./tools/desktop/windows.ps1 -Destination (Join-Path $env:TEMP ('LaserLab-' + [guid]::NewGuid()))`. The installer includes a checksum-verified Node runtime, license, built interface and locked dependencies. CI checks installation, shortcuts, startup without a system Node, shutdown, restart and preservation of the workspace after uninstall.
+
+Only run the install and uninstall tests on disposable machines. The hosted checks do not reproduce the first-open warning on a quarantined browser download.
+
 ### Mac launcher
 
 The ZIP contains a universal Mac launcher. To build a local copy on macOS with Xcode installed, run `bash tools/macos/build.sh "$PWD/../LaserLab.app"` with a fresh destination. Place the new app in a clean checkout alongside `start.mjs` before testing. The [launcher workflow](.github/workflows/mac-launcher.yml) builds both architectures. The app uses an ad hoc signature. It does not carry a Developer ID or notarization.

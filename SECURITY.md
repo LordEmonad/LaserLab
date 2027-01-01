@@ -1,6 +1,8 @@
 # Reporting security problems
 
-**Mac launcher** · The universal app uses a local signature and has no Apple notarization. Only use a trusted checkout. The launcher runs the contents of the selected project distribution, including the package install and build scripts. Download it from the official repository, keep it with its original files and review the [Mac setup guide](docs/Setup.md#macos). The installer verifies the Node.js archive against the pinned checksum for the selected CPU. Keep the local launcher log private.
+**Desktop downloads** · The preview has no Apple notarization or Windows publisher signature. Download only from the [official release](https://github.com/LordEmonad/LaserLab/releases/tag/v0.3.0-preview.1). Check the SHA-256 values there before approving a download. Stop if your system detects malware or damage. Keep launcher logs private.
+
+**Mac launcher** · The disk image contains the app and reviewed project files. Its local signature covers the project archive. The source ZIP launcher runs files from the selected folder, including the package install and build scripts. Only choose a trusted checkout. Both verify the Node.js download against a pinned checksum for the selected CPU. The [Mac guide](docs/Setup.md#macos) links to the Privacy & Security pane. It cannot change any security preferences.
 
 If the repository offers **Security → Report a vulnerability**, use that private channel. For a privately supplied build, contact the maintainer who shared it. If neither option is available, ask a maintainer for a private reporting channel without describing the problem publicly.
 
