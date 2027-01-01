@@ -13,7 +13,7 @@ concurrency:
   cancel-in-progress: true
 jobs:
   dmg:
-    runs-on: macos-15
+    runs-on: macos-15-intel
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -27,11 +27,11 @@ jobs:
           path: ${{ runner.temp }}/LaserLab.dmg
           if-no-files-found: error
           retention-days: 7
-      - name: Mount, copy, eject and run on Apple silicon
+      - name: Mount, copy, eject and run on Intel
         run: bash tools/desktop/test-dmg.sh "$RUNNER_TEMP/LaserLab.dmg"
-  intel:
+  silicon:
     needs: dmg
-    runs-on: macos-15-intel
+    runs-on: macos-15
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -41,5 +41,28 @@ jobs:
         with:
           name: LaserLab-Mac
           path: ${{ runner.temp }}
-      - name: Mount, copy, eject and run the same disk image on Intel
+      - name: Mount, copy, eject and run the same disk image on Apple silicon
         run: bash tools/desktop/test-dmg.sh "$RUNNER_TEMP/LaserLab.dmg"
+  windows:
+    runs-on: windows-2025
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '22.24.0'
+          package-manager-cache: false
+      - name: Build the Windows installer with its private Node runtime
+        shell: pwsh
+        run: ./tools/desktop/windows.ps1 -Destination "$env:RUNNER_TEMP\LaserLab-build"
+      - name: Test install, both shortcuts, two launches and uninstall
+        shell: pwsh
+        run: ./tools/desktop/test-windows.ps1 -Build "$env:RUNNER_TEMP\LaserLab-build"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: LaserLab-Windows
+          path: ${{ runner.temp }}/LaserLab-build/LaserLab-Setup.exe
+          if-no-files-found: error
+          retention-days: 7
