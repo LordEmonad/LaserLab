@@ -1,5 +1,8 @@
 LaserLab  |  First launch
 
+For the desktop installers, go to https://foundation.emonad.lol/laserlab/
+The instructions below cover the source ZIP.
+
 Extract the ZIP and keep this folder together. Connect to the internet
 for the first run. Setup can take a few minutes.
 
@@ -21,7 +24,7 @@ Privacy & Security again. The button is available for about an hour.
 If macOS reports malware or damaged files, stop. Leave security settings on.
 
 If a folder picker appears, choose the extracted LaserLab-main folder.
-LaserLab sets up Node.js and Chromium, then opens your browser. You can
+LaserLab sets up Node.js and Chromium, then opens its own window. You can
 drag the app to the Dock for next time. Leave the original in this folder.
 
 WINDOWS

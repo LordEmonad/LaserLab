@@ -1,6 +1,6 @@
 # Reporting security problems
 
-**Desktop downloads** · The preview has no Apple notarization or Windows publisher signature. Download only from the [official release](https://github.com/LordEmonad/LaserLab/releases/tag/v0.3.0-preview.1). Check the SHA-256 values there before approving a download. Stop if your system detects malware or damage. Keep launcher logs private.
+**Desktop downloads** · The preview has no Apple notarization or Windows publisher signature. Download only from the [official release](https://github.com/LordEmonad/LaserLab/releases/tag/v0.3.0-preview.2). Check the SHA-256 values there before approving a download. Stop if your system detects malware or damage. Keep launcher logs private. The app signs in to the local workspace with a one-use ticket. Keep WebView2 profile data and Mac website data private too.
 
 **Mac launcher** · The disk image contains the app and reviewed project files. Its local signature covers the project archive. The source ZIP launcher runs files from the selected folder, including the package install and build scripts. Only choose a trusted checkout. Both verify the Node.js download against a pinned checksum for the selected CPU. The [Mac guide](docs/Setup.md#macos) links to the Privacy & Security pane. It cannot change any security preferences.
 

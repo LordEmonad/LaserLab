@@ -57,7 +57,21 @@ try {
   $icon.Write($bytes.ToArray())
   $bytes.Dispose()
 } finally {$icon.Dispose();$source.Dispose()}
-& "$env:windir\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /nologo /target:winexe /platform:x64 /optimize+ "/out:$stage\LaserLab.exe" "/win32icon:$stage\LaserLab.ico" "$PSScriptRoot\Windows.cs"
+# Bundle the pinned WebView2 bindings. Only PCs missing the Evergreen runtime need the bootstrapper.
+$sdk=New-Item -ItemType Directory -Path "$stage\sdk"
+$version='1.0.4402.50'
+Invoke-WebRequest -Uri "https://api.nuget.org/v3-flatcontainer/microsoft.web.webview2/$version/microsoft.web.webview2.$version.nupkg" -OutFile "$sdk\webview.zip" -TimeoutSec 180
+if((Get-FileHash "$sdk\webview.zip").Hash -ne 'CE932A5FC2E49A050839434EEC3D31F8FF0B7CB8E2FFCC79CB541B256F4B1F2B'){throw 'Unexpected WebView2 SDK'}
+tar.exe -xmf "$sdk\webview.zip" -C "$sdk" "lib/net462/*" "build/native/x64/WebView2Loader.dll" LICENSE.txt NOTICE.txt
+if($LASTEXITCODE){throw 'SDK extraction failed'}
+foreach($name in 'Core','WinForms'){Copy-Item -LiteralPath "$sdk\lib\net462\Microsoft.Web.WebView2.$name.dll" -Destination $stage}
+Copy-Item -LiteralPath "$sdk\build\native\x64\WebView2Loader.dll" -Destination $stage
+foreach($name in 'LICENSE','NOTICE'){Copy-Item -LiteralPath "$sdk\$name.txt" -Destination "$stage\WebView2-$name.txt"}
+$bootstrap="$stage\MicrosoftEdgeWebview2Setup.exe"
+Invoke-WebRequest -Uri 'https://go.microsoft.com/fwlink/p/?LinkId=2124703' -OutFile $bootstrap -TimeoutSec 180
+$sig=Get-AuthenticodeSignature -LiteralPath $bootstrap
+if($sig.Status -ne 'Valid' -or $sig.SignerCertificate.Subject -notmatch '^CN=Microsoft Corporation,'){throw 'Unverified WebView2 bootstrapper'}
+& "$env:windir\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /nologo /target:winexe /platform:x64 /optimize+ "/out:$stage\LaserLab.exe" "/win32icon:$stage\LaserLab.ico" "/reference:$stage\Microsoft.Web.WebView2.Core.dll" "/reference:$stage\Microsoft.Web.WebView2.WinForms.dll" "$PSScriptRoot\Windows.cs"
 if($LASTEXITCODE){throw 'Launcher compile failed'}
 if(!$StageOnly){
   $compiler=Join-Path ([Environment]::GetFolderPath('ProgramFilesX86')) 'Inno Setup 6\ISCC.exe'

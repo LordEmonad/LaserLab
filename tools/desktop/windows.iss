@@ -1,7 +1,7 @@
 [Setup]
 AppId=LaserLab-Emonad-Desktop
 AppName=LaserLab
-AppVersion=0.3.0-preview.1
+AppVersion=0.3.0-preview.2
 AppPublisher=The Emonad Foundation
 AppPublisherURL=https://foundation.emonad.lol/laserlab/
 AppSupportURL=https://github.com/LordEmonad/LaserLab
@@ -27,6 +27,10 @@ CloseApplications=no
 RestartApplications=no
 [Files]
 Source: "{#Stage}\LaserLab.exe"; DestDir: "{app}"; Flags: ignoreversion
+Source: "{#Stage}\Microsoft.Web.WebView2.*.dll"; DestDir: "{app}"; Flags: ignoreversion
+Source: "{#Stage}\WebView2Loader.dll"; DestDir: "{app}"; Flags: ignoreversion
+Source: "{#Stage}\WebView2-*.txt"; DestDir: "{app}"; Flags: ignoreversion
+Source: "{#Stage}\MicrosoftEdgeWebview2Setup.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#Stage}\runtime\*"; DestDir: "{app}\runtime"; Flags: ignoreversion recursesubdirs
 Source: "{#Stage}\app\*"; DestDir: "{app}\app"; Excludes: "\.data\*,\.git\*,\.env*,\tmp\*"; Flags: ignoreversion recursesubdirs
 [Icons]

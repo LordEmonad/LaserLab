@@ -15,7 +15,7 @@ The [main branch](https://github.com/LordEmonad/LaserLab) includes the following
 
 ### Creative tools and devices
 
-- [Download the desktop preview](https://foundation.emonad.lol/laserlab/) for Mac or Windows. The disk image includes a first-open guide with a Privacy & Security shortcut. Windows Setup includes Node.js and creates Start menu and desktop shortcuts.
+- [Download the desktop preview](https://foundation.emonad.lol/laserlab/) for Mac or Windows. Both installers open the workspace inside LaserLab. Quit and replace the Mac app or rerun Windows Setup to upgrade from the first desktop preview and keep your chats. The disk image includes a first-open guide with a Privacy & Security shortcut. Windows Setup includes Node.js and creates Start menu and desktop shortcuts.
 
 - On macOS 14 or later, double-click **LaserLab.app** in the shared ZIP. The [Mac launcher](docs/Setup.md#macos) installs its own Node.js and Chromium, opens your browser and provides a Quit button.
 - Prepare media briefs, find earlier work and draft routines from the conversation. Follow jobs in Background activity and choose local renderer folders in Settings.

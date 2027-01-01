@@ -46,7 +46,16 @@ foreach($round in 1..2){
     if(!(Test-Path -LiteralPath "$root\app\.data\workspace\lab.sqlite")){throw 'Missing database'}
     if($round -eq 1) {Set-Content -LiteralPath $marker -Value 'still here'}
     elseif((Get-Content -LiteralPath $marker) -ne 'still here'){throw 'Workspace not preserved'}
-    Write-Output "Launch $round passed on private Node."
+    foreach($attempt in 1..100){
+      $lines=[IO.File]::ReadAllText("$root\app\.data\Launcher.log")
+      if($lines -match 'LL_WINDOW|#access='){throw 'Sensitive launch data in log'}
+      if($lines.Contains('Desktop workspace rendered.') -or $p.HasExited){break}
+      Start-Sleep -Milliseconds 400
+    }
+    if(!$lines.Contains('Desktop workspace rendered.')){throw "WebView2 did not render the signed-in workspace. $lines"}
+    $again=Start-Process -FilePath "$root\LaserLab.exe" -PassThru -WindowStyle Hidden
+    if(!$again.WaitForExit(8000) -or $p.HasExited){throw 'Second launch did not reuse the app'}
+    Write-Output "Launch $round passed with the authenticated editor inside Microsoft WebView2."
   } finally {
     Set-Content -LiteralPath "$root\close-test" -Value 1
     if(!$p.WaitForExit(15000)){throw 'Launcher did not exit'}

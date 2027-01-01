@@ -101,6 +101,7 @@ test('source exports are self-contained, private and never overwrite existing wo
     '.github/workflows/mac-launcher.yml',
     '.github/workflows/desktop-installers.yml',
     'tools/desktop/Windows.cs',
+    'tools/macos/Workspace.swift',
     'tools/desktop/dmg.sh',
     'tools/desktop/download.html',
     'tools/desktop/windows.ps1',

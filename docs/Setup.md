@@ -6,7 +6,7 @@ If you’re using the [source ZIP](https://github.com/LordEmonad/LaserLab/archiv
 
 ## Windows
 
-**Desktop installer · Windows 10 or 11 x64**. Open **LaserLab-Setup.exe**, choose **Install** and leave **Launch LaserLab** checked when you click **Finish**. Use the Start menu or desktop shortcut next time. This preview has no publisher signature. Only open the original installer from the [official release](https://github.com/LordEmonad/LaserLab/releases/tag/v0.3.0-preview.1) if you trust it. Stop if your security software reports malware. The installer includes Node.js and the built interface. LaserLab uses Edge for browser checks and downloads Chromium if Edge is missing.
+**Desktop installer · Windows 10 or 11 x64**. Open **LaserLab-Setup.exe**, choose **Install** and leave **Launch LaserLab** checked when you click **Finish**. Use the Start menu or desktop shortcut next time. This preview has no publisher signature. Only open the original installer from the [official release](https://github.com/LordEmonad/LaserLab/releases/tag/v0.3.0-preview.2) if you trust it. Stop if your security software reports malware. The installer includes Node.js and the built interface. LaserLab opens its own window using Microsoft WebView2. The first launch installs that runtime if needed. Browser checks use Edge or download Chromium if Edge is missing.
 
 ### Windows source ZIP
 
@@ -18,14 +18,14 @@ Install [Node.js](https://nodejs.org/) 22.14 or a newer LTS release with npm. Do
 
 Open **LaserLab.dmg** in Downloads, drag **LaserLab** onto **Applications**, then open **LaserLab** from Applications. If Apple can’t verify the app, choose **Done** and open **Setup Help** inside the disk image or [the Mac guide](https://foundation.emonad.lol/laserlab/#mac). The **Open Privacy & Security** button opens System Settings on supported Macs. Only you can approve LaserLab. See [Mac first open](#mac-first-open).
 
-Keep your Mac online for the first launch while it prepares Node.js, packages and Chromium. Once LaserLab opens in your browser, you can eject the disk image. Keep LaserLab running while you work and use **Quit LaserLab** when finished.
+Keep your Mac online for the first launch while it prepares Node.js, packages and Chromium. Once the workspace appears in LaserLab, eject the disk image. Closing the window keeps jobs running. Click the Dock icon to bring the window back. Use **⌘Q** to quit.
 
 ### Mac source ZIP
 
 1. Open the extracted **LaserLab-main** folder in Finder. Double-click **LaserLab.app**, which Finder may show as **LaserLab** with a blue icon. Leave the app in that folder. To make a shortcut, drag it to the Dock.
 2. If a folder picker opens, choose the **LaserLab-main** folder you extracted. The launcher needs the adjacent project files. Only select a copy you trust.
-3. Let setup finish. The first run needs internet access and can take several minutes. LaserLab downloads and checks a private copy of Node.js, installs the locked packages and prepares Chromium for browser tests. It opens your default browser automatically.
-4. Minimize the launcher while you work. **Open Workspace** reopens the browser. When jobs finish, use **Quit LaserLab** or **⌘Q**. Double-click the app again to return to the same workspace.
+3. Let setup finish. The first run needs internet access and can take several minutes. LaserLab downloads and checks a private copy of Node.js, installs the locked packages and prepares Chromium for browser tests. The workspace opens in the app.
+4. Click LaserLab in the Dock to bring back a closed window. When jobs finish, use **Quit LaserLab** or **⌘Q**. Double-click the app again to return to the same workspace.
 
 ### Mac first open
 
@@ -60,13 +60,13 @@ This runs a separate workspace on the Mac. For access to your existing Windows w
 
 ## First launch
 
-The desktop app opens a browser tab. Mac and source installs download [locked packages](Dependencies.md) and build the interface on first launch. Windows Setup already includes these files. Later launches reuse the installation. Leave the launcher open. After jobs finish, use **Quit LaserLab** in the desktop app, or press Ctrl+C if running from a terminal.
+Both desktop installers open the workspace inside LaserLab. External links can still open your browser. The Windows source ZIP and command-line launches use a browser tab. Mac and source installs download [locked packages](Dependencies.md) and build the interface on first launch. Windows Setup already includes these files. Later launches reuse the installation. After jobs finish, use **⌘Q** on Mac, close the Windows app and confirm, or press Ctrl+C if running from a terminal.
 
 You can try **Task studio → Replay → Load flight demo** without a provider key. The Mac launcher sets up Chromium automatically. On Windows, browser checks and replays use Microsoft Edge when available. For a Windows PC without Edge or a manual Linux installation, run `npx playwright install chromium` from the project folder after setup. Linux hosts also need the matching system libraries.
 
 ## Update an existing installation
 
-Quit LaserLab and back up private data before an update. On Mac replace the app in Applications. On Windows rerun the installer. These desktop installations keep the workspace on disk when you replace or uninstall the app. Treat backups as private and never upload them to GitHub.
+Quit LaserLab and back up private data before an update. On Mac drag the new app to Applications and choose **Replace**. You may need to repeat the [first-open approval](#mac-first-open). On Windows rerun the installer. You can leave the previous desktop version installed until then. These desktop installations keep the workspace on disk when you replace or uninstall the app. Treat backups as private and never upload them to GitHub.
 
 - **Mac disk image** stores data in `~/Library/Application Support/LaserLab/Desktop/Data`. Use **Finder → Go → Go to Folder** to reach it.
 - **Windows installer** stores data in `%LOCALAPPDATA%\Programs\LaserLab\app\.data`. The app files and helper scripts are in the parent `app` folder.
@@ -129,7 +129,7 @@ For [project checks](Workflows.md), start with **Isolated checks**. **Trusted pr
 
 ## Troubleshooting
 
-- If no tab opens, enter `127.0.0.1:4288/lab` in a browser on the host. Unlock with the local code from `.data/workspace/access.txt`. The launcher normally signs you in with a one-use link. Keep both private.
+- If the desktop window fails to open, quit other copies and retry. If a command-line launch opens no tab, enter `127.0.0.1:4288/lab` in a browser on the host. Unlock with the local code from `.data/workspace/access.txt`. The launcher normally signs you in with a one-use link. Keep both private.
 - If a model is unavailable, check the [provider status and recovery steps](Providers.md#cost-removal-and-recovery). Session-only keys expire when the worker stops.
 - The service listens only on 127.0.0.1. Set `LASERLAB_PORT` to use another port, or `LASERLAB_HEADLESS=1` to suppress browser launch. Only one worker can own a workspace.
 - If dependencies are missing after changing branches, stop the worker and run `node start.mjs --setup-only`. For a clean manual reinstall and build, run `npm ci` then `npm run build`.
