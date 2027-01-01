@@ -10,7 +10,8 @@
 <p align="center">
   <a href="https://github.com/LordEmonad/LaserLab/archive/refs/heads/main.zip"><img src="docs/download.svg" width="266" alt="Download LaserLab for Mac and Windows"></a><br>
   <strong>One ZIP for Mac and Windows</strong><br>
-  Extract the folder, then double-click <b>LaserLab.app</b> on Mac or <b>LaserLab.cmd</b> on Windows.
+  Extract the folder, then double-click <b>LaserLab.app</b> on Mac or <b>LaserLab.cmd</b> on Windows.<br>
+  <b>Mac says “LaserLab” Not Opened?</b> Click <b>Done</b> and follow the <a href="docs/Setup.md#mac-first-open">one-time Mac steps</a>. No Terminal needed.
 </p>
 <p align="center">
   <a href="docs/Setup.md#windows">Windows setup</a> &nbsp;·&nbsp;
@@ -41,7 +42,7 @@ Open a project in **Plan** mode to investigate. Switch back to editing to reques
 | **Windows PC** | Install [Node.js LTS](https://nodejs.org/) once, then double-click **LaserLab.cmd**. Browser checks use Microsoft Edge when available. |
 | **Mac or phone using your PC** | Leave LaserLab running on Windows. Start **LaserLab Pair.cmd** and open the one-time link on a trusted network. [Pairing guide](docs/Pair.md) |
 
-LaserLab opens in your browser. Leave the launcher running while you work. On a Mac, use **Quit LaserLab** when you’re done. The Mac launcher is a developer preview without Apple notarization, so you may see a first-open warning.
+LaserLab opens in your browser. Leave the launcher running while you work. On a Mac, use **Quit LaserLab** when you’re done. The ZIP includes [1 - Start Here.txt](1%20-%20Start%20Here.txt) with the first-open steps.
 
 > [!IMPORTANT]
 > **Development build.** Start with a copy of a trusted project. Code proposals use a reviewable draft by default. Direct folder creation, moves and deletions take effect immediately, even in **Review first**. Deletions have no undo. [Permissions and backups](SECURITY.md#review-what-can-run)

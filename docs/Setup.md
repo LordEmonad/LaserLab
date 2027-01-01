@@ -15,7 +15,19 @@ Install [Node.js](https://nodejs.org/) 22.14 or a newer LTS release with npm. Do
 3. Let setup finish. The first run needs internet access and can take several minutes. LaserLab downloads and checks a private copy of Node.js, installs the locked packages and prepares Chromium for browser tests. It opens your default browser automatically.
 4. Minimize the launcher while you work. **Open Workspace** reopens the browser. When jobs finish, use **Quit LaserLab** or **⌘Q**. Double-click the app again to return to the same workspace.
 
-**First-open warning** · This preview is locally signed and has no Apple Developer ID or notarization. If macOS cannot verify the developer, check the source and follow [Apple’s guidance for opening downloaded apps](https://support.apple.com/en-us/102445). Only use **System Settings → Privacy & Security → Open Anyway** if you trust this specific download. If macOS reports malware or damaged files, stop and get a fresh copy.
+### Mac first open
+
+If you see **“LaserLab” Not Opened** and Apple says it could not verify the app, click **Done** to keep it. This preview has a local signature and no Apple Developer ID or notarization. Only proceed if you trust [the official download](https://github.com/LordEmonad/LaserLab) and know it hasn't been altered. Stop if macOS reports malware or damaged files.
+
+1. Open **Apple menu → System Settings → Privacy & Security**.
+2. Scroll down to **Security** and find the message about LaserLab.
+3. Select **Open Anyway**. Confirm when asked. Your Mac may ask for your password.
+
+If the button is missing, double-click LaserLab again, click **Done** and return to Privacy & Security. [Apple shows the button for about an hour](https://support.apple.com/guide/mac-help/mh40617/mac). A managed Mac may require help from its administrator.
+
+Your Mac normally remembers this copy. For one-click access next time, drag the app to the Dock and keep the original inside the extracted folder. [Apple’s guide to downloaded apps](https://support.apple.com/en-us/102445)
+
+### Mac setup help
 
 **Setup interrupted?** Check your connection, free space and access to the extracted folder, then choose **Try Again**. **View Log** opens a local diagnostic log. Review it for personal paths before sharing. Node stays under `~/Library/Application Support/LaserLab/Runtimes`. The launcher leaves system Node installations alone.
 

@@ -1,0 +1,33 @@
+LaserLab  |  First launch
+
+Extract the ZIP and keep this folder together. Connect to the internet
+for the first run. Setup can take a few minutes.
+
+MAC  ·  macOS 14 or later
+
+Double-click the blue LaserLab app. Finder may hide the .app extension.
+
+If you see “LaserLab” Not Opened and Apple says it could not verify the app,
+click Done to keep it. This preview hasn't been notarized by Apple.
+Only continue if you trust this copy from github.com/LordEmonad/LaserLab
+and know it hasn't been altered.
+
+  1. Open the Apple menu → System Settings → Privacy & Security.
+  2. Scroll down to Security. Find the message about LaserLab.
+  3. Click Open Anyway and confirm. Your Mac may ask for your password.
+
+Missing the button? Try opening LaserLab again, click Done, then check
+Privacy & Security again. The button is available for about an hour.
+If macOS reports malware or damaged files, stop. Leave security settings on.
+
+If a folder picker appears, choose the extracted LaserLab-main folder.
+LaserLab sets up Node.js and Chromium, then opens your browser. You can
+drag the app to the Dock for next time. Leave the original in this folder.
+
+WINDOWS
+
+Install Node.js LTS once from https://nodejs.org/ and reopen this folder.
+Double-click LaserLab.cmd.
+
+Keep the launcher open while you work. Your chats stay in this folder.
+For setup help, visit https://github.com/LordEmonad/LaserLab/blob/main/docs/Setup.md

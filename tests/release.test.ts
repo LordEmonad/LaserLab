@@ -89,6 +89,7 @@ test('source exports are self-contained, private and never overwrite existing wo
     ...readdirSync('.').filter((file) => file.endsWith('.ts') || file.endsWith('.cmd')),
     ...readdirSync('public').map((file) => 'public/' + file),
     'README.md',
+    '1 - Start Here.txt',
     'CONTRIBUTING.md',
     'docs/phone.png',
     'docs/signal.jpg',
