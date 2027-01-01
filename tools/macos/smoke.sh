@@ -12,6 +12,7 @@ root=${2:-$(dirname "$bundle")}
 # A fresh Finder launch should handle installation, browser setup and sign-in.
 for pass in 1 2; do
   echo "Launch $pass"
+  if [[ -f "$log" ]]; then : > "$log"; fi
   open -n "$bundle"
   for n in {1..210}; do
     if [[ "$n" == 14 && ! -f "$log" ]]; then
@@ -28,6 +29,13 @@ for pass in 1 2; do
   fi
   curl -fsS http://127.0.0.1:4288/lab | grep -q 'id="root"'
   echo "Workspace ready"
+  for n in {1..80}; do
+    if grep -q '^Desktop workspace rendered' "$log"; then break; fi
+    sleep 1
+  done
+  grep -q '^Desktop workspace rendered' "$log" || { echo "No authenticated chat in the native window"; exit 1; }
+  if grep -qE 'LL_WINDOW |#access=' "$log"; then echo "Private ticket appeared in log"; exit 1; fi
+  echo "Authenticated chat rendered inside WKWebView"
   cd "$root"
   [[ "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:4288/api/state)" == 401 ]]
   [[ -f .data/workspace/lab.sqlite ]]

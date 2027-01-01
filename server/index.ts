@@ -11,6 +11,12 @@ const port = Number(process.env.LASERLAB_PORT || 4288)
 const url = 'http://127.0.0.1:' + port
 const launch = process.argv.includes('--launch')
 function open() {
+  // Installed desktops receive a one-use ticket over the launcher's private
+  // output pipe. Never start a system browser or put this ticket in argv.
+  if (launch && process.env.LASERLAB_DESKTOP_WINDOW === '1') {
+    if (!process.stdout.isTTY) process.stdout.write('LL_WINDOW ' + pass() + '\n')
+    return
+  }
   if (!launch || process.env.LASERLAB_HEADLESS === '1') return
   const project = process.argv.find((arg) => arg.startsWith('--project='))?.slice(10)
   const audit = process.argv.find((arg) => arg.startsWith('--audit='))?.slice(8)

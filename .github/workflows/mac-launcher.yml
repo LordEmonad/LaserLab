@@ -50,7 +50,7 @@ jobs:
           demo="$RUNNER_TEMP/LaserLab setup test"
           echo "Testing on $(uname -m)"
           mkdir "$demo"
-          git archive --format=zip --output="$RUNNER_TEMP/LaserLab-source.zip" HEAD
+          git archive --format=zip --output="$RUNNER_TEMP/LaserLab-source.zip" HEAD -- . ':(exclude)LaserLab.app'
           ditto -xk "$RUNNER_TEMP/LaserLab-source.zip" "$demo"
           if [[ ! -d "$demo/LaserLab.app" ]]; then
             ditto -xk "$RUNNER_TEMP/LaserLab-mac.zip" "$demo"

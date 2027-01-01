@@ -1,5 +1,6 @@
 import AppKit
 import Foundation
+import WebKit
 
 // The Finder launcher owns only the worker it starts. All app data stays in the
 // selected LaserLab checkout, just as it does for the Windows and CLI launchers.
@@ -21,7 +22,7 @@ final class Launcher: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private var workspace: URL?
     private var failure: String?
     private let packaged = Bundle.main.url(forResource: "workspace", withExtension: "zip") != nil
-    private let home = URL(string: "http://127.0.0.1:4288/lab")!
+    private var desktop: Workspace?
 
     func applicationDidFinishLaunching(_ note: Notification) {
         let main = NSMenu()
@@ -30,6 +31,7 @@ final class Launcher: NSObject, NSApplicationDelegate, NSWindowDelegate {
         let menu = NSMenu()
         menu.addItem(withTitle: "Quit LaserLab", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
         appItem.submenu = menu
+        Workspace.addMenus(to: main)
         NSApp.mainMenu = main
         window.title = "LaserLab"
         window.delegate = self
@@ -103,7 +105,7 @@ final class Launcher: NSObject, NSApplicationDelegate, NSWindowDelegate {
         ready = false
         failure = nil
         title.stringValue = "Starting LaserLab"
-        detail.stringValue = "The first launch downloads Node.js and Chromium and builds the workspace. Keep this window open. This can take a few minutes."
+        detail.stringValue = "Your workspace will open in LaserLab. The first launch downloads Node.js and Chromium and can take a few minutes."
         progress.isHidden = false
         progress.startAnimation(nil)
         primary.title = "Starting…"
@@ -132,7 +134,7 @@ final class Launcher: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
 
     private func checkPort() {
-        var request = URLRequest(url: URL(string: "/health", relativeTo: home)!)
+        var request = URLRequest(url: URL(string: "http://127.0.0.1:4288/health")!)
         request.timeoutInterval = 2
         request.cachePolicy = .reloadIgnoringLocalCacheData
         URLSession.shared.dataTask(with: request) { data, response, error in
@@ -142,8 +144,7 @@ final class Launcher: NSObject, NSApplicationDelegate, NSWindowDelegate {
                     self.startWorker()
                 } else if let bytes = data, let payload = try? JSONSerialization.jsonObject(with: bytes) as? [String: Any],
                           payload["service"] as? String == "LaserLab" {
-                    self.markReady(existing: true)
-                    NSWorkspace.shared.open(self.home)
+                    self.fail("Another copy of LaserLab is running. Quit that copy, then choose Try Again.")
                 } else {
                     self.fail("Port 4288 is already in use or unavailable. Close the other service and try again.")
                 }
@@ -164,6 +165,7 @@ final class Launcher: NSObject, NSApplicationDelegate, NSWindowDelegate {
         for key in ["BASH_ENV", "ENV", "LASERLAB_PORT", "LASERLAB_TEST", "LASERLAB_HEADLESS"] {
             env.removeValue(forKey: key)
         }
+        env["LASERLAB_DESKTOP_WINDOW"] = "1"
         task.environment = env
         task.standardInput = FileHandle.nullDevice
         let output = Pipe()
@@ -206,38 +208,36 @@ final class Launcher: NSObject, NSApplicationDelegate, NSWindowDelegate {
                 try? self.log?.close()
                 self.log = nil
                 if self.stopping { NSApp.terminate(nil); return }
-                if task.terminationStatus == 0 && self.ready {
-                    self.markReady(existing: true)
-                } else {
-                    self.fail(self.failure ?? "LaserLab stopped. Check your connection and available disk space, then try again. The local log has details.")
-                }
+                self.desktop?.close()
+                self.desktop = nil
+                self.present()
+                self.fail(self.failure ?? "LaserLab stopped. Check your connection and available disk space, then try again. The local log has details.")
             }
         }
     }
 
     private func receive(_ line: String) {
         guard !stopping else { return }
+        if line.hasPrefix("LL_WINDOW ") {
+            let ticket = String(line.dropFirst(10))
+            guard !ready, ticket.range(of: "^[a-f0-9]{64}$", options: .regularExpression) != nil else { return }
+            ready = true
+            progress.stopAnimation(nil)
+            window.orderOut(nil)
+            let ui = Workspace()
+            desktop = ui
+            ui.onLoaded = { [weak self] in
+                try? self?.log?.write(contentsOf: Data("Desktop workspace rendered.\n".utf8))
+            }
+            ui.start(ticket)
+            return
+        }
         if !ready { try? log?.write(contentsOf: Data((line + "\n").utf8)) }
         if line.hasPrefix("LL_STEP ") { title.stringValue = String(line.dropFirst(8)) }
         if line.hasPrefix("LL_ERROR ") { failure = String(line.dropFirst(9)) }
         if line.hasPrefix("Installing locked dependencies") { title.stringValue = "Installing packages…" }
         if line.hasPrefix("Building LaserLab") { title.stringValue = "Building LaserLab…" }
-        if line.hasPrefix("LaserLab is available at ") { markReady(existing: false) }
-        if line == "LaserLab is already running." { markReady(existing: true) }
-    }
-
-    private func markReady(existing: Bool) {
-        ready = true
-        title.stringValue = "LaserLab is running"
-        detail.stringValue = existing
-            ? "Another LaserLab session is running. You can open its workspace here. Quitting this launcher will leave that session running."
-            : "Your workspace opens in the browser. Keep LaserLab running while you work. You can minimize this window and reopen it from the Dock."
-        progress.stopAnimation(nil)
-        progress.isHidden = true
-        primary.title = "Open Workspace"
-        primary.isEnabled = true
-        secondary.title = "Quit LaserLab"
-        secondary.isEnabled = true
+        if line.hasPrefix("LaserLab is available at ") { title.stringValue = "Opening your workspace…" }
     }
 
     private func fail(_ message: String) {
@@ -253,7 +253,7 @@ final class Launcher: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
 
     @objc private func action() {
-        if ready { NSWorkspace.shared.open(home) } else { launch() }
+        launch()
     }
 
     @objc private func showLog() {
@@ -262,8 +262,7 @@ final class Launcher: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
-        window.makeKeyAndOrderFront(nil)
-        if ready { NSWorkspace.shared.open(home) }
+        if let ui = desktop { ui.show() } else { window.makeKeyAndOrderFront(nil) }
         return true
     }
 
@@ -285,6 +284,8 @@ final class Launcher: NSObject, NSApplicationDelegate, NSWindowDelegate {
             if prompt.runModal() != .alertSecondButtonReturn { return .terminateCancel }
         }
         stopping = true
+        desktop?.close()
+        desktop = nil
         if !task.isRunning { return .terminateNow }
         title.stringValue = "Stopping LaserLab…"
         detail.stringValue = "Waiting for the local workspace to close."
