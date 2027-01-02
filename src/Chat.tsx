@@ -1,4 +1,5 @@
 import { Providers } from './Providers'
+import { FortytwoKey } from './FortytwoKey'
 import { isLocalChat, exemptChat, chatProvider } from '../chatRouting'
 import {
   Fragment,
@@ -4231,15 +4232,8 @@ export default function Chat({ updateReady }: { updateReady: boolean }) {
           )}
           {panel === 'setup' && (
             <>
-              <p>Connect a hosted account, run a local model, or try the browser checks without a key.</p>
+              <FortytwoKey refresh={refresh} locked={state.localOnly} />
               <button onClick={showProviders}>Manage providers</button>
-              <a className="link" href="https://platform.fortytwo.network" target="_blank" rel="noreferrer">
-                Get a Fortytwo API key <ArrowUpRight />
-              </a>
-              <p>
-                On Windows, run <b>Set LaserLab Key.cmd</b> and restart LaserLab. On other systems set{' '}
-                <code>FORTYTWO_API_KEY</code> before starting. Keep your key out of chat.
-              </p>
               <small>
                 {workspaceFunds(state)} ·{' '}
                 {state.settings.perRun === 0

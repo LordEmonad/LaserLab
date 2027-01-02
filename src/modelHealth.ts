@@ -57,7 +57,7 @@ export function providerIssue(state: Snapshot, id: string, check?: Connections):
   if (provider === 'Fortytwo' && !state.ready)
     return {
       title: 'Fortytwo key missing',
-      detail: 'Set FORTYTWO_API_KEY on the host and restart LaserLab, or choose a connected provider.',
+      detail: 'Add your Fortytwo API key in Settings or choose another provider.',
       action: 'setup',
     }
   const row = check?.providers.find((p) => p.kind === id.split('/')[0])

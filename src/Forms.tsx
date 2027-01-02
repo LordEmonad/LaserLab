@@ -1,4 +1,5 @@
 import { Providers } from './Providers'
+import { FortytwoKey } from './FortytwoKey'
 import { useState, useRef, useEffect, type FormEvent } from 'react'
 import { ArrowUpRight, Check, ChevronRight, Plus, X, Pencil } from 'lucide-react'
 import type { Project, Settings as Config } from '../shared'
@@ -79,6 +80,7 @@ export function Settings() {
         }
       >
         <div className="pad stack">
+          {!providers && <FortytwoKey refresh={refresh} locked={state.localOnly} />}
           <p>
             {state.localOnly
               ? 'Local-only chat is on. Hosted models are paused.'
@@ -100,9 +102,8 @@ export function Settings() {
       >
         <div className="pad stack">
           <p>
-            Use <code>Set LaserLab Key.cmd</code> on Windows or set the server variable{' '}
-            <code>FORTYTWO_API_KEY</code>. Restart LaserLab after changes. Use a dedicated key with its own
-            provider limit. Browser-only runs stay local.
+            Manage your key in Model providers above. Use a dedicated key with its own spending limit.
+            Browser-only runs stay local.
           </p>
           <div className="scroll">
             <table className="modelPrices">

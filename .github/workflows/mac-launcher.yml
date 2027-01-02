@@ -39,7 +39,7 @@ jobs:
           bash tools/macos/build.sh "$RUNNER_TEMP/LaserLab.app"
           ditto -c -k --keepParent --norsrc "$RUNNER_TEMP/LaserLab.app" "$RUNNER_TEMP/LaserLab-mac.zip"
       - name: Save the launcher for review
-        if: matrix.os == 'macos-15'
+        if: matrix.os == 'macos-15-intel'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: mac-launcher

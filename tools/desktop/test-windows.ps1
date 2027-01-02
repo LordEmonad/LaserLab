@@ -53,6 +53,8 @@ foreach($round in 1..2){
       Start-Sleep -Milliseconds 400
     }
     if(!$lines.Contains('Desktop workspace rendered.')){throw "WebView2 did not render the signed-in workspace. $lines"}
+    & "$root\runtime\node.exe" "$PSScriptRoot\test-key.mjs" "$root\app" "$base" "$round"
+    if($LASTEXITCODE -or [IO.File]::ReadAllText("$root\app\.data\Launcher.log").Contains('desktop-fixture-')){throw 'Credential check failed'}
     $again=Start-Process -FilePath "$root\LaserLab.exe" -PassThru -WindowStyle Hidden
     if(!$again.WaitForExit(8000) -or $p.HasExited){throw 'Second launch did not reuse the app'}
     Write-Output "Launch $round passed with the authenticated editor inside Microsoft WebView2."

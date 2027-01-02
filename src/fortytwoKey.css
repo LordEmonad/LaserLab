@@ -1,0 +1,114 @@
+.fortytwoKey {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+  padding: 15px 16px;
+  border: 1px solid #2c425b;
+  border-radius: 14px;
+  background: #101d2b;
+  color: #ecf5ff;
+  text-align: left;
+}
+.fortytwoKey .ftTop,
+.fortytwoKey .ftActions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.fortytwoKey .ftTop {
+  justify-content: space-between;
+}
+.fortytwoKey :is(strong, a, label) {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 14px;
+  line-height: 1.45;
+}
+.fortytwoKey strong svg,
+.fortytwoKey a {
+  color: #84d4ff;
+}
+.fortytwoKey :is(label, a, button) {
+  cursor: pointer;
+  font-size: 13px;
+  font-weight: 500;
+}
+.fortytwoKey form {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+}
+.fortytwoKey input[type='password'] {
+  flex: 1 1 180px;
+  min-width: 0;
+  max-width: 100%;
+  width: 100%;
+  padding: 10px 12px;
+  background: #09131e;
+  border: 1px solid #384e67;
+  border-radius: 9px;
+  color: #f2f9ff;
+  font-size: 16px;
+  height: 42px;
+}
+.fortytwoKey input[type='checkbox'] {
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  accent-color: #80cbfa;
+}
+.fortytwoKey .ftActions button {
+  border: 1px solid #364e66;
+  background: #1a2c3f;
+  color: #e0efff;
+  border-radius: 9px;
+  min-height: 38px;
+  padding: 8px 12px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: auto;
+}
+.fortytwoKey .ftActions button.ftSave {
+  background: #89d7ff;
+  color: #071727;
+  font-weight: 650;
+  min-height: 42px;
+}
+.fortytwoKey .ftActions button:hover:not(:disabled) {
+  filter: brightness(1.14);
+}
+.fortytwoKey .ftActions button:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+.fortytwoKey :focus-visible {
+  outline: 2px solid #8ed7ff;
+  outline-offset: 2px;
+}
+.fortytwoKey small {
+  display: block;
+  font-size: 12px;
+  line-height: 1.5;
+  color: #b4c6da;
+}
+.fortytwoKey small[role='alert'] {
+  color: #ffb6a5;
+}
+.fortytwoKey small[role='status'] {
+  color: #8ae5c3;
+}
+@media (max-width: 500px) {
+  .fortytwoKey {
+    padding: 12px;
+  }
+  .fortytwoKey input[type='password'] {
+    flex-basis: 100%;
+  }
+  .fortytwoKey .ftActions button {
+    flex: auto;
+    min-height: 42px;
+  }
+}

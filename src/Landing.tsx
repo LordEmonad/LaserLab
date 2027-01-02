@@ -70,7 +70,7 @@ const FAQ = [
   ],
   [
     'Does an audit require an API key?',
-    'Browser testing and local rules work without a key. For model analysis, set a dedicated FORTYTWO_API_KEY on the server, then configure spending limits in Settings.',
+    'Browser testing and local rules work without a key. For model analysis, add a Fortytwo API key in Settings, then choose a spending limit.',
   ],
   [
     'Can LaserLab change my code?',

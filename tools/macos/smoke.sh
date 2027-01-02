@@ -4,6 +4,7 @@ set -euo pipefail
 [[ "${GITHUB_ACTIONS:-}" == true && "${RUNNER_OS:-}" == macOS ]] || exit 1
 cd "$(dirname "$0")/../.."
 bundle="$1"
+key_test="$PWD/tools/desktop/test-key.mjs"
 codesign --verify --deep --strict "$bundle"
 lipo "$bundle/Contents/MacOS/LaserLab" -verify_arch arm64 x86_64
 log="$HOME/Library/Logs/LaserLab/Launcher.log"
@@ -39,6 +40,8 @@ for pass in 1 2; do
   cd "$root"
   [[ "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:4288/api/state)" == 401 ]]
   [[ -f .data/workspace/lab.sqlite ]]
+  node "$key_test" "$root" http://127.0.0.1:4288 "$pass"
+  if grep -qE 'LL_VAULT|desktop-fixture-' "$log"; then echo 'Unexpected credential data in log'; exit 1; fi
   if [[ "$pass" == 1 ]]; then
     node --input-type=module -e 'import { chromium } from "playwright"; const browser = await chromium.launch(); await browser.close()'
     echo preserved > .data/workspace/launcher-test

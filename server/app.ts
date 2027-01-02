@@ -14,6 +14,7 @@ import { z } from 'zod'
 import { devices, active, availableBudget, issues, canReplay, type ModelPulse } from '../shared'
 import { ecosystem, validateSource } from './isolation'
 import { isLocalOnly, mountProviders } from './providers'
+import { mountFortytwo } from './fortytwoSettings'
 import { modelReady, chatCatalog, CATALOG, EFFORTS, MODELS } from './model'
 import { pinOrigin } from './engineNet'
 import { enqueue, cancel, evidenceDir, liveRun } from './jobs'
@@ -124,6 +125,7 @@ export function createApp() {
       return res.status(401).json({ error: 'Unlock your local workspace.' })
     next()
   })
+  mountFortytwo(app)
   app.get('/api/state', (_, res) =>
     res.json({
       workspaceId,

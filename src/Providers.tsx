@@ -15,6 +15,7 @@ import {
   X,
 } from 'lucide-react'
 import { api } from './context'
+import { FortytwoKey } from './FortytwoKey'
 import { useSheetSwipe } from './useSheetSwipe'
 import './providers.css'
 
@@ -542,19 +543,8 @@ export function Providers({ close, refresh }: { close: () => void; refresh: () =
               </p>
             </div>
             {!selected && error && <p role="alert">{error}</p>}
+            {!selected && <FortytwoKey refresh={refresh} locked={locked} />}
             {group('On this PC', ['ollama', 'lmstudio'])}
-            <section className="pvGroup">
-              <h3>Hosted providers</h3>
-              <div className="pvDefault">
-                <img src="/mark.svg" width="23" height="23" alt="" />
-                <div className="pvName">
-                  <b>Fortytwo</b>
-                  <small>Set LaserLab Key.cmd or FORTYTWO_API_KEY</small>
-                </div>
-                <span className="pvState">{locked ? 'Paused' : 'Default'}</span>
-              </div>
-              <p>Other providers bill separately. Enable a provider, then choose its model in chat.</p>
-            </section>
             {group('Other accounts', ['openai', 'anthropic', 'codex'])}
           </>
         )}

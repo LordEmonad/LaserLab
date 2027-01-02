@@ -272,6 +272,7 @@ export function createPhoneGateway({ origin, owner, verifyPeer, db, appPort = 42
         req.socket.localAddress !== loopback ||
         req.socket.remoteAddress !== loopback ||
         !allowedPath ||
+        /^\/api\/fortytwo\/?$/i.test(path) ||
         path.includes('//') ||
         path.includes('..') ||
         path.includes('/./') ||

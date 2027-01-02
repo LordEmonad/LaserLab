@@ -434,6 +434,7 @@ export function createPairGateway({
           ))
       if (
         !allowedPath ||
+        /^\/api\/fortytwo\/?$/i.test(path) ||
         (site !== undefined && site !== 'same-origin' && !(site === 'none' && !post) && !navigation) ||
         (h.origin !== undefined && h.origin !== origin) ||
         (!post &&

@@ -1,12 +1,12 @@
 import { existsSync, readFileSync } from 'node:fs'
 import { isAbsolute, join } from 'node:path'
-import { loadWindowsKey } from './credential'
+import { loadDesktopKey } from './credential'
 import { claim } from './lease'
 import { spawn } from 'node:child_process'
 import { createApp, pass } from './app'
 import { startRoutines } from './work'
 import { recoverJobs } from './desk'
-import { recover, data } from './store'
+import { recover, data, workspaceId } from './store'
 const port = Number(process.env.LASERLAB_PORT || 4288)
 const url = 'http://127.0.0.1:' + port
 const launch = process.argv.includes('--launch')
@@ -100,9 +100,9 @@ if (!claim()) {
       console.warn('Could not load local-rig.json. Check your local media configuration.')
     }
   }
+  await loadDesktopKey(workspaceId())
   createApp()
     .listen(port, '127.0.0.1', () => {
-      loadWindowsKey()
       recover()
       recoverJobs()
       startRoutines()
