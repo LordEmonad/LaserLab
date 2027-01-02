@@ -737,6 +737,11 @@
     overscroll-behavior: contain;
     padding-block: 5px;
   }
+  /* Reserve space for the engine label when the keyboard makes a narrow
+     composer wrap its project and Web controls onto separate lines. */
+  .app .studio:not(.emptyStudio) .composeArea:has(.composerEngine) {
+    max-height: calc(100cqh - 64px - env(safe-area-inset-top, 0px));
+  }
   .app .studio .sendNote button.quiet {
     min-height: 33px;
   }
