@@ -1,5 +1,15 @@
 import { Providers } from './Providers'
 import { FortytwoKey } from './FortytwoKey'
+import {
+  AgentAccessButton,
+  AgentAccessSheet,
+  AgentJobNotice,
+  AgentRequestHint,
+  BackgroundNotice,
+  readAgentLimits,
+  useLimits,
+  type AgentAccess,
+} from './AgentLimits'
 import { isLocalChat, exemptChat, chatProvider } from '../chatRouting'
 import {
   Fragment,
@@ -11,6 +21,7 @@ import {
   useState,
   useRef,
   useLayoutEffect,
+  type SetStateAction,
 } from 'react'
 import {
   RefreshCw,
@@ -79,6 +90,7 @@ import {
   cloudApprovalId,
   directorMessage,
   privateBrief,
+  privateDelegation,
   suggestPriorStill,
   type MediaTarget,
 } from '../mediaPlan'
@@ -123,7 +135,7 @@ import { playIntent } from '../playtest'
 import { ModelDiagnostics } from './ModelDiagnostics'
 import { ActivityButton } from './Activity'
 import { PermissionButton, PermissionSheet, TaskReceipt, usePermissions } from './Permissions'
-import { wantsEdit, reviewOnly, requestedPreview } from '../pilot'
+import { wantsEdit, reviewOnly, agentReviewOnly, requestedPreview } from '../pilot'
 import { VoicePanel } from './VoicePanel'
 import { insertTranscript } from './voice'
 import { durationInText } from '../localMedia'
@@ -153,7 +165,9 @@ import {
 import {
   commandWords,
   comparisonQuestion,
+  delegationIntent,
   navigationIntent,
+  teamRequest,
   tools,
   type WorkspaceTool,
 } from '../workspaceTools'
@@ -359,11 +373,13 @@ export default function Chat({ updateReady }: { updateReady: boolean }) {
   const [projectCommands, setProjectCommands] = useState<
     { name: string; description: string; template: string }[]
   >([])
+  const [commandsFor, setCommandsFor] = useState<string | null>('')
   const [projectAgents, setProjectAgents] = useState<{ name: string; description: string }[]>([])
   const [agent, setAgent] = useState('')
   useEffect(() => setPlanMode(false), [id])
   useEffect(() => {
     setAgent('')
+    setCommandsFor('')
     if (!project) {
       setProjectCommands([])
       setProjectAgents([])
@@ -377,11 +393,13 @@ export default function Chat({ updateReady }: { updateReady: boolean }) {
       .then((r) => {
         if (!live) return
         setProjectCommands(r.commands ?? [])
+        setCommandsFor(project)
         setProjectAgents(r.agents ?? [])
       })
       .catch(() => {
         if (!live) return
         setProjectCommands([])
+        setCommandsFor(null)
         setProjectAgents([])
       })
     return () => {
@@ -398,11 +416,22 @@ export default function Chat({ updateReady }: { updateReady: boolean }) {
     online(false)
     setSkipWeb(true)
   }
-  const [prompt, write] = useState(
+  const [limits] = useLimits(state.workspaceId)
+  const [agentSelection, setAgentSelection] = useState<{ scope: string; value: AgentAccess }>()
+  const [goalShortcut, setGoalShortcut] = useState<{ scope: string; name: string; goal: string }>()
+  const [backgroundChat, setBackgroundChat] = useState<{ id: string; title: string }>()
+  const [prompt, setPrompt] = useState(
     discussing
       ? 'Prioritize the measured failures in this audit. Separate confirmed issues from hypotheses and give me a test plan.'
       : (handoff?.prompt ?? resume?.prompt ?? ''),
   )
+  // Programmatic replacements (replay, voice, restored drafts, commands, etc.)
+  // must never inherit permissions granted to a previous message.
+  const write = useCallback((next: SetStateAction<string>) => {
+    setAgentSelection(undefined)
+    setGoalShortcut(undefined)
+    setPrompt(next)
+  }, [])
   const [files, setFiles] = useState<Attachment[]>(resume?.files ?? [])
   const [drag, dragging] = useState(false)
   const [pending, setPending] = useState(false)
@@ -431,7 +460,31 @@ export default function Chat({ updateReady }: { updateReady: boolean }) {
   const [reviewItem, selectReview] = useState<LocalRoute>()
   const [once, chooseOnce] = useState<'local' | 'imgn'>()
   useEffect(() => chooseOnce(undefined), [id, prompt])
-  const direct = useMemo(() => localRoute(prompt, chat?.turns, local === 'image'), [prompt, chat, local])
+  const supportsDelegation = isFortytwo && !!model.tools && !audit
+  const repos = state.projects.filter((p) => p.kind === 'repository')
+  const current = repos.find((p) => p.id === project)
+  const accessScope = JSON.stringify([
+    state.workspaceId,
+    id,
+    last?.id,
+    model.id,
+    project,
+    current?.target,
+    planMode,
+    agent,
+    audit,
+    local,
+  ])
+  const selectedAccess: AgentAccess = agentSelection?.scope === accessScope ? agentSelection.value : {}
+  const agentJob = !!(selectedAccess.yolo || selectedAccess.persistent)
+  // An explicit job handles the text as its assignment. Do not infer a media
+  // handoff, scheduled action, preview or workspace command from that text.
+  const delegate =
+    agentJob || (supportsDelegation && !local && !privateDelegation(prompt) && delegationIntent(prompt))
+  const direct = useMemo(
+    () => (delegate ? undefined : localRoute(prompt, chat?.turns, local === 'image')),
+    [prompt, chat, local, delegate],
+  )
   const songDraft = useMemo(() => (chat && !busy ? recentSong(chat.turns) : undefined), [chat, busy])
   const recentBatch = useMemo(
     () => (chat && !busy && !last?.localDraft ? recentImages(chat.turns) : undefined),
@@ -463,7 +516,7 @@ export default function Chat({ updateReady }: { updateReady: boolean }) {
   const explicitLocal = direct?.kind
   const imgn = useImgnChat(
     chat,
-    direct || local ? '' : prompt,
+    direct || local || delegate ? '' : prompt,
     files,
     resumeTurn ? resume?.imgn : undefined,
     prefs,
@@ -479,6 +532,7 @@ export default function Chat({ updateReady }: { updateReady: boolean }) {
   )
   const manualMedia = !!(local || imgn.manual)
   const plannerId = imgn.textChoice
+  const delegating = delegate && !manualMedia && !plannerId
   const planner = imgn.models.find((m) => m.kind === 'text' && m.id === plannerId && !m.disabledReason)
   const wantsGPTImages =
     codexImagesReady &&
@@ -496,20 +550,22 @@ export default function Chat({ updateReady }: { updateReady: boolean }) {
     target,
     ask: asking,
     route,
-  } = chatMedia(prompt, prefs, {
-    turns: chat?.turns,
-    codexImages: wantsGPTImages,
-    local: direct,
-    decision: imgn.decision,
-    manual: manualMedia,
-    online: imgn.enabled,
-    plannerReady:
-      (!!plannerId && !state.localOnly) ||
-      (connected && (model.id !== 'codex/chatgpt' || !!state.codexModels)),
-    once,
-    keepPrivate: prompt === bypass,
-    detected: imgn.kind === 'text' ? undefined : imgn.kind,
-  })
+  } = delegating
+    ? {}
+    : chatMedia(prompt, prefs, {
+        turns: chat?.turns,
+        codexImages: wantsGPTImages,
+        local: direct,
+        decision: imgn.decision,
+        manual: manualMedia,
+        online: imgn.enabled,
+        plannerReady:
+          (!!plannerId && !state.localOnly) ||
+          (connected && (model.id !== 'codex/chatgpt' || !!state.codexModels)),
+        once,
+        keepPrivate: prompt === bypass,
+        detected: imgn.kind === 'text' ? undefined : imgn.kind,
+      })
   const guided = !!target
   const localKind = route?.kind ?? local
   const plan = reviewing?.mediaPlan
@@ -597,8 +653,9 @@ export default function Chat({ updateReady }: { updateReady: boolean }) {
       : /\b(?:song|track)\b/i.test(command)
         ? 'music'
         : undefined
-  const matchedTool: WorkspaceTool | undefined =
-    routineIntent(prompt) || (command && routineIntent(command))
+  const matchedTool: WorkspaceTool | undefined = delegating
+    ? undefined
+    : routineIntent(prompt) || (command && routineIntent(command))
       ? 'routines'
       : (projectIntent(command) ??
         controlIntent(prompt) ??
@@ -615,6 +672,7 @@ export default function Chat({ updateReady }: { updateReady: boolean }) {
   }, [model.id, codexModel, project, id, last?.id])
   const mayTest = !!(
     state.playtesting &&
+    !delegating &&
     project &&
     !web &&
     !audit &&
@@ -647,8 +705,12 @@ export default function Chat({ updateReady }: { updateReady: boolean }) {
     !playRequested &&
     (!matchedTool || matchedTool === 'web') &&
     !previewIntent(prompt)
-  const webActive = web || defaultWeb
-  const slashQuery = prompt.startsWith('/') && !prompt.includes('\n') ? prompt.slice(1) : null
+  const shortcut =
+    goalShortcut?.scope === accessScope &&
+    !(commandsFor === project && projectCommands.some((c) => c.name.toLowerCase() === goalShortcut.name))
+      ? goalShortcut
+      : undefined
+  const slashQuery = !shortcut && prompt.startsWith('/') && !prompt.includes('\n') ? prompt.slice(1) : null
   const slashCommands =
     slashQuery !== null
       ? projectCommands
@@ -659,12 +721,11 @@ export default function Chat({ updateReady }: { updateReady: boolean }) {
     !disabled &&
     !manualMedia &&
     prompt !== skipTool &&
-    !webActive &&
+    !web &&
+    !defaultWeb &&
     !(playRequested && matchedTool !== 'routines')
       ? matchedTool
       : undefined
-  const repos = state.projects.filter((p) => p.kind === 'repository')
-  const current = repos.find((p) => p.id === project)
   const memory = useProjectMemory(
     state.workspaceId,
     project,
@@ -678,6 +739,7 @@ export default function Chat({ updateReady }: { updateReady: boolean }) {
   const [skipPreview, setSkipPreview] = useState('')
   const previewAction =
     !disabled &&
+    !delegating &&
     !generating &&
     (!action || action === 'preview') &&
     !web &&
@@ -706,6 +768,111 @@ export default function Chat({ updateReady }: { updateReady: boolean }) {
   const evidence = state.history.find((r) => r.id === audit)
   const paidReady = availableBudget(state.settings, state.spent, state.reserved) > 0
   const ready = connected && (exemptChat(model.id) || paidReady)
+  // Only direct typing/pasting can arm a shortcut. Replays, templates, restored
+  // drafts and voice use write() and cannot start an ongoing job.
+  function typeMessage(text: string) {
+    const prefix = !busy && /^\/(persistent|goal)(?=\s|$)\s*([\s\S]*)/i.exec(text)
+    if (!text.trim() || prefix) setAgentSelection(undefined)
+    setGoalShortcut(
+      prefix ? { scope: accessScope, name: prefix[1].toLowerCase(), goal: prefix[2] } : undefined,
+    )
+    setPrompt(text)
+  }
+  const shortcutIssue = !shortcut
+    ? ''
+    : !shortcut.goal
+      ? 'Type your goal after /' + shortcut.name + '.'
+      : commandsFor === null
+        ? 'Could not verify project commands. Choose Persistent in Agent access instead.'
+        : commandsFor !== project
+          ? 'Checking project commands…'
+          : !supportsDelegation || !ready || manualMedia || plannerId || agent
+            ? 'Choose a ready Fortytwo chat with the default agent for Persistent.'
+            : web
+              ? 'Turn off Web to use Persistent.'
+              : /^(?:\/|--\S|-[a-z](?:\s|$))/i.test(shortcut.goal)
+                ? 'Enter a goal without flags or another slash command.'
+                : ''
+  useEffect(() => {
+    if (!goalShortcut) return
+    if (!shortcut) return setGoalShortcut(undefined)
+    if (shortcutIssue || disabled || steering || queued) return
+    setGoalShortcut(undefined)
+    setAgentSelection({ scope: accessScope, value: { persistent: true } })
+    setPrompt(shortcut.goal)
+    paidRender.current = undefined
+    incoming.current = undefined
+    chooseOnce(undefined)
+    chooseTest(undefined)
+    setProof(false)
+  }, [goalShortcut, shortcut, shortcutIssue, accessScope, disabled, steering, queued])
+  const showAgentAccess =
+    supportsDelegation &&
+    ready &&
+    !disabled &&
+    !generating &&
+    !manualMedia &&
+    !plannerId &&
+    !steering &&
+    !queued &&
+    !action &&
+    !previewAction &&
+    !playRequested
+  const accessBlock = !showAgentAccess
+    ? 'Use a regular Fortytwo chat for agent access.'
+    : !limits.depth
+      ? 'Enable subagents in Settings to use these options.'
+      : privateDelegation(prompt)
+        ? 'Private requests cannot use subagents.'
+        : agent
+          ? 'Choose the default agent first.'
+          : files.length || notes.length || memory.included.length
+            ? 'Remove attachments and project notes first.'
+            : ''
+  const editBlock =
+    accessBlock ||
+    (!current
+      ? 'Attach a project to allow edits or commands.'
+      : planMode
+        ? 'Turn off Plan mode to allow changes.'
+        : agentReviewOnly(prompt)
+          ? 'This request sounds read-only. If you want edits, specify what agents may change and which files to leave untouched.'
+          : '')
+  const backgroundBlock =
+    accessBlock ||
+    (web
+      ? 'Turn off Web for jobs and background chats.'
+      : prompt.length > 20000 || prompt.includes('\0')
+        ? 'Use up to 20,000 characters of plain text for jobs and background chats.'
+        : /^\s*(?:\/\w|--\S|-[a-z](?:\s|$))/i.test(prompt)
+          ? 'Enter a goal without flags or another slash command.'
+          : '')
+  const accessIssue =
+    ((agentJob || selectedAccess.background) && backgroundBlock) ||
+    ((selectedAccess.yolo || selectedAccess.allowAgentEdits || selectedAccess.allowAgentShell) &&
+      editBlock) ||
+    ''
+  const jobIssue = agentJob ? accessIssue : ''
+  const access: AgentAccess = !agentJob && accessIssue ? {} : selectedAccess
+  const accessDisclosure = jobIssue
+    ? 'Resolve the job settings before sending.'
+    : access.yolo || access.allowAgentShell
+      ? 'Commands can change files outside the project.'
+      : access.allowAgentEdits
+        ? 'Agents can edit files without review.'
+        : access.persistent
+          ? 'This job is read-only.'
+          : access.background
+            ? 'This background chat is read-only.'
+            : ''
+  const webActive = !agentJob && !access.background && (web || defaultWeb)
+  useEffect(() => {
+    if (
+      agentSelection &&
+      (agentSelection.scope !== accessScope || manualMedia || plannerId || (!agentJob && accessIssue))
+    )
+      setAgentSelection(undefined)
+  }, [agentSelection, accessScope, manualMedia, plannerId, agentJob, accessIssue])
   const autoSteps =
     action === 'browser' &&
     grants?.browser &&
@@ -822,6 +989,8 @@ export default function Chat({ updateReady }: { updateReady: boolean }) {
   }
   async function openChat(key: string, keep = true) {
     if (pending || steering) return
+    setAgentSelection(undefined)
+    setBackgroundChat(undefined)
     closePreview()
     incoming.current = undefined
     setProjectCard(undefined)
@@ -1192,6 +1361,7 @@ export default function Chat({ updateReady }: { updateReady: boolean }) {
   }
   const selection = useRef([0, 0])
   function openVoice() {
+    setAgentSelection(undefined)
     const el = textarea.current
     selection.current = [el?.selectionStart ?? prompt.length, el?.selectionEnd ?? prompt.length]
     link('voice')
@@ -1276,6 +1446,8 @@ export default function Chat({ updateReady }: { updateReady: boolean }) {
         parent: last?.id,
         prompt: text,
         model: model.id,
+        agentLimits:
+          supportsDelegation && !privateDelegation(text) ? readAgentLimits(state.workspaceId) : undefined,
         codexModel,
         effort: 'none',
         project: project || undefined,
@@ -1643,13 +1815,9 @@ export default function Chat({ updateReady }: { updateReady: boolean }) {
     if (tool === 'team') {
       if (project || web || notes.length || files.length || audit || plannerId || privateBrief(raw || prompt))
         return warn('Use a plain text chat without private data for parallel agents.')
-      setTeamSize(/^(?:please )?(?:use|run) (?:three|3) agents\b/i.test(raw || prompt) ? 3 : 2)
-      setTeamPrompt(
-        (raw || prompt).replace(
-          /^(?:please )?(?:(?:open|start|use|ask|run|launch|have) (?:an? |the |your )?(?:agent team|team of agents|parallel agents)|(?:use|run) (?:two|three|[23]) agents|agent team|\/team)(?:\s+to\b)?[ ,:–-]*/i,
-          '',
-        ),
-      )
+      const team = teamRequest(raw || prompt)
+      setTeamSize(team.size)
+      setTeamPrompt(team.goal)
       return link(ready ? 'team' : 'setup')
     }
     if (Object.hasOwn(projectLabels, tool)) {
@@ -1882,7 +2050,13 @@ export default function Chat({ updateReady }: { updateReady: boolean }) {
       return
     dispatchAction(last.workspaceTool, last.prompt)
   }, [last?.id, last?.end, disabled])
-  async function send() {
+  async function send(manual = false) {
+    if (shortcut) return
+    if (agentJob) {
+      if (!manual || spokenHandoff.current) return
+      if (jobIssue) return warn(jobIssue)
+      return askModel(undefined, false, webLimit, access)
+    }
     if (action) return dispatchAction(action, prompt, true)
     if (asking && disabled) return
     if (
@@ -1980,9 +2154,14 @@ export default function Chat({ updateReady }: { updateReady: boolean }) {
       link('imgn')
       return
     }
-    return askModel()
+    return askModel(undefined, webActive, webLimit, manual && !spokenHandoff.current ? access : {})
   }
-  async function askModel(target?: MediaTarget, search = !target && webActive, searchLimit = webLimit) {
+  async function askModel(
+    target?: MediaTarget,
+    search = !target && webActive,
+    searchLimit = webLimit,
+    access: AgentAccess = {},
+  ) {
     const cloud =
       !spokenHandoff.current &&
       !reviewOnly(prompt) &&
@@ -2000,15 +2179,34 @@ export default function Chat({ updateReady }: { updateReady: boolean }) {
       link('setup')
       return
     }
+    const job = !!(access.yolo || access.persistent)
+    const explicit = !!(job || access.allowAgentEdits || access.allowAgentShell || access.background)
+    const independent = !!access.background
+    const agentLimits =
+      supportsDelegation && !target && !playRequested && !privateDelegation(prompt)
+        ? readAgentLimits(state.workspaceId)
+        : undefined
+    setAgentSelection(undefined)
+    if (explicit && !agentLimits?.depth) return warn('Subagents are off. Check Settings before sending.')
+    if (job && (jobIssue || target || search || spokenHandoff.current || !agentJob))
+      return warn(jobIssue || 'Check the job options before sending.')
     submitting.current = true
     setPending(true)
     warn('')
     try {
+      const noteIds = target || independent ? [] : memory.noteIds()
+      if (job && noteIds.length) return warn('Remove project notes before starting a job.')
       const result = await api<Conversation>('chat/send', {
-        id: id || undefined,
-        parent: last?.id,
+        id: independent ? undefined : id || undefined,
+        parent: independent ? undefined : last?.id,
         prompt,
         model: model.id,
+        agentLimits,
+        allowAgentEdits: access.yolo || access.allowAgentEdits,
+        allowAgentShell: access.yolo || access.allowAgentShell,
+        background: access.background,
+        yolo: access.yolo,
+        persistent: access.persistent,
         codexModel,
         codexImages: (!target && wantsGPTImages) || undefined,
         playMode:
@@ -2020,6 +2218,8 @@ export default function Chat({ updateReady }: { updateReady: boolean }) {
         effort,
         mediaTarget: target,
         auto:
+          !explicit &&
+          !delegating &&
           !planMode &&
           !agent &&
           !spokenHandoff.current &&
@@ -2034,10 +2234,12 @@ export default function Chat({ updateReady }: { updateReady: boolean }) {
                 ? 'edit'
                 : undefined
             : undefined,
-        allowShell: !!grants?.shell,
+        allowShell: !job && !independent && !!grants?.shell,
         planMode: planMode || undefined,
         agent: agent || undefined,
         allowWorkspace:
+          !explicit &&
+          !delegating &&
           !target &&
           (!project || !wantsEdit(prompt)) &&
           !audit &&
@@ -2045,6 +2247,8 @@ export default function Chat({ updateReady }: { updateReady: boolean }) {
           prompt !== skipTool &&
           prompt !== skipPreview,
         allowBrief:
+          !explicit &&
+          !delegating &&
           !target &&
           prompt !== skipTool &&
           prompt !== skipPreview &&
@@ -2056,22 +2260,26 @@ export default function Chat({ updateReady }: { updateReady: boolean }) {
             imgn.enabled
           ),
         project: target ? undefined : project || undefined,
-        notes: target ? [] : memory.noteIds(),
-        noteModel: !target ? model.id : undefined,
+        notes: noteIds,
+        noteModel: !target && !independent && !job ? model.id : undefined,
         audit: audit || undefined,
         web: search,
         webLimit: search && supportsWebDefaults ? searchLimit : undefined,
         attachments: files,
       })
       drafts.current.delete(id)
-      follow.current = true
-      incoming.current = result.turns.at(-1)?.id
-      paidRender.current = cloud && incoming.current ? { ...cloud, turn: incoming.current } : undefined
-      accept(result)
+      if (independent) {
+        setBackgroundChat({ id: result.id, title: result.title || prompt })
+      } else {
+        follow.current = true
+        incoming.current = result.turns.at(-1)?.id
+        paidRender.current = cloud && incoming.current ? { ...cloud, turn: incoming.current } : undefined
+        accept(result)
+      }
       setProjectCard(undefined)
       if (target || search) close()
       imgn.select('fortytwo')
-      if (!target) memory.sent()
+      if (!target && !independent) memory.sent()
       pickNotes([])
       setFiles([])
       write('')
@@ -2183,7 +2391,7 @@ export default function Chat({ updateReady }: { updateReady: boolean }) {
     }
     pickLocal(undefined)
     if (imgn.enabled) imgn.select(imgnChoice(t) ?? 'fortytwo')
-    write(t.team ? 'use ' + (t.team.steps.length - 1) + ' agents to ' + t.prompt : t.prompt)
+    write(t.team ? '/team ' + (t.team.steps.length - 1) + ' ' + t.prompt : t.prompt)
     setFiles(t.attachments)
     attachRun(t.audit)
     folder(chatScope(chat) ?? t.project ?? '')
@@ -2191,6 +2399,7 @@ export default function Chat({ updateReady }: { updateReady: boolean }) {
     focus()
   }
   function selectFolder(p: string) {
+    setAgentSelection(undefined)
     closePreview()
     pickNotes([])
     folder(p)
@@ -2593,6 +2802,7 @@ export default function Chat({ updateReady }: { updateReady: boolean }) {
                         <Turn
                           t={t}
                           id={id}
+                          onOpenChat={(key) => void openChat(key)}
                           busy={disabled}
                           onPreview={
                             t.project && t.project === previous && !startingPreview
@@ -2791,9 +3001,11 @@ export default function Chat({ updateReady }: { updateReady: boolean }) {
                       </>
                     ) : current ? (
                       current.name +
-                      (grants?.edits === current.id
-                        ? ' · Checked edits apply automatically.'
-                        : ' · Review every change before it lands.')
+                      (accessDisclosure
+                        ? ' · ' + accessDisclosure
+                        : grants?.edits === current.id
+                          ? ' · Checked edits apply automatically.'
+                          : ' · Review every change before it lands.')
                     ) : evidence ? (
                       evidence.project.name + ' · ' + evidence.issues + ' measured findings'
                     ) : (
@@ -2805,6 +3017,14 @@ export default function Chat({ updateReady }: { updateReady: boolean }) {
                 </div>
               )}
               <div className="composeWidth">
+                {backgroundChat && (
+                  <BackgroundNotice
+                    title={backgroundChat.title}
+                    open={() => void openChat(backgroundChat.id)}
+                    fresh={id ? fresh : undefined}
+                    dismiss={() => setBackgroundChat(undefined)}
+                  />
+                )}
                 {(chat || jobs.length > 0) && toLatest && (
                   <button
                     className="jumpDown"
@@ -2885,6 +3105,29 @@ export default function Chat({ updateReady }: { updateReady: boolean }) {
                   <button className="setupHint" onClick={() => navigate('Settings')}>
                     <KeyRound /> Connect imgnAI in Settings <ArrowUpRight />
                   </button>
+                )}
+                {shortcutIssue && (
+                  <div className="agentRequestHint" role="status">
+                    {shortcutIssue}
+                  </div>
+                )}
+                {agentJob && (
+                  <AgentJobNotice
+                    value={access}
+                    blocked={jobIssue}
+                    clear={() => setAgentSelection(undefined)}
+                  />
+                )}
+                {!agentJob && delegating && ready && !busy && !generating && (
+                  <AgentRequestHint
+                    limits={limits}
+                    blocked={
+                      files.length || notes.length || memory.included.length
+                        ? 'Remove attachments and notes to use subagents.'
+                        : ''
+                    }
+                    settings={() => navigate('Settings')}
+                  />
                 )}
                 {!previewAction && !generating && !ready && !busy && (!!chat || !jobs.length || !!prompt) && (
                   <button
@@ -3070,7 +3313,7 @@ export default function Chat({ updateReady }: { updateReady: boolean }) {
                     }
                     onChange={(e) => {
                       setSkipPreview('')
-                      write(e.target.value)
+                      typeMessage(e.target.value)
                     }}
                     onPaste={(e) => {
                       if (e.clipboardData.files.length) {
@@ -3086,12 +3329,13 @@ export default function Chat({ updateReady }: { updateReady: boolean }) {
                         !matchMedia('(pointer:coarse)').matches
                       ) {
                         e.preventDefault()
-                        void send()
+                        void send(true)
                       }
                     }}
                   />
                   {!imgnBusy &&
-                    ((current && !generating && !busy) ||
+                    (showAgentAccess ||
+                      (current && !generating && !busy) ||
                       (busy && !checkingStatus && last.auto?.stage !== 'checking')) && (
                       <div className="composerModes">
                         {current && !generating && !busy && (
@@ -3131,6 +3375,9 @@ export default function Chat({ updateReady }: { updateReady: boolean }) {
                               <span>Plan</span>
                             </button>
                           </>
+                        )}
+                        {showAgentAccess && (
+                          <AgentAccessButton value={access} open={() => link('agentAccess')} />
                         )}
                         {busy && !checkingStatus && last.auto?.stage !== 'checking' && (
                           <button
@@ -3202,14 +3449,16 @@ export default function Chat({ updateReady }: { updateReady: boolean }) {
                       className="quiet"
                       aria-label="Web search"
                       title={
-                        generating || !isFortytwo
-                          ? 'Choose a Fortytwo model for Web search'
-                          : privateBrief(prompt)
-                            ? 'Private requests stay off Web search'
-                            : 'Web search'
+                        agentJob || access.background
+                          ? 'Web is off for jobs and background chats'
+                          : generating || !isFortytwo
+                            ? 'Choose a Fortytwo model for Web search'
+                            : privateBrief(prompt)
+                              ? 'Private requests stay off Web search'
+                              : 'Web search'
                       }
                       aria-pressed={webActive && !generating}
-                      disabled={generating || imgnBusy || !isFortytwo}
+                      disabled={agentJob || access.background || generating || imgnBusy || !isFortytwo}
                       onClick={searchWeb}
                     >
                       <Globe2 />
@@ -3318,10 +3567,20 @@ export default function Chat({ updateReady }: { updateReady: boolean }) {
                                     : 'Review local generation'
                                   : usingImgn
                                     ? 'Review imgnAI request'
-                                    : 'Send message'
+                                    : access.background
+                                      ? 'Start a background chat'
+                                      : agentJob
+                                        ? 'Start job in this chat'
+                                        : 'Send message'
                         }
-                        disabled={!prompt.trim() || pending || (!!previewAction && startingPreview)}
-                        onClick={send}
+                        disabled={
+                          !!shortcut ||
+                          !!jobIssue ||
+                          !prompt.trim() ||
+                          pending ||
+                          (!!previewAction && startingPreview)
+                        }
+                        onClick={() => void send(true)}
                       >
                         {pending || (previewAction && startingPreview) ? (
                           <LoaderCircle />
@@ -3593,9 +3852,10 @@ export default function Chat({ updateReady }: { updateReady: boolean }) {
                     <span className="disclosure">
                       {' '}
                       · Eligible source goes to {providerName}.{' '}
-                      {grants?.edits === project
-                        ? 'Checked edits apply automatically.'
-                        : 'Apply after review.'}
+                      {accessDisclosure ||
+                        (grants?.edits === project
+                          ? 'Checked edits apply automatically.'
+                          : 'Apply after review.')}
                     </span>
                   </small>
                 )}
@@ -3672,6 +3932,7 @@ export default function Chat({ updateReady }: { updateReady: boolean }) {
               {
                 tools: 'Tools',
                 permissions: 'Permissions',
+                agentAccess: 'Agent access',
                 team: 'Agent team',
                 usage: 'Usage and limits',
                 voice: 'Voice',
@@ -3701,6 +3962,27 @@ export default function Chat({ updateReady }: { updateReady: boolean }) {
               imgn={imgn.settings}
               includeBalance={balanceRequest}
               settings={() => navigate('Settings')}
+            />
+          )}
+          {panel === 'agentAccess' && (
+            <AgentAccessSheet
+              key={accessScope}
+              value={access}
+              project={current?.name}
+              editBlock={editBlock}
+              backgroundBlock={backgroundBlock}
+              apply={(value) => {
+                if (value.yolo || value.persistent) {
+                  paidRender.current = undefined
+                  incoming.current = undefined
+                  chooseOnce(undefined)
+                  chooseTest(undefined)
+                  setProof(false)
+                }
+                setAgentSelection({ scope: accessScope, value })
+                close()
+                focus()
+              }}
             />
           )}
           {panel === 'permissions' && (

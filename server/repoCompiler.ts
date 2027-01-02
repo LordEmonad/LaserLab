@@ -151,7 +151,7 @@ function declaredRoots(files: Map<string, string>) {
     : []
 }
 
-function scan(files: Map<string, string>, truncated: boolean, excluded: number): RepoScan {
+function scan(files: Map<string, string>, truncated: boolean, excluded: number, compare = false): RepoScan {
   const checks: RepoScan['checks'] = [],
     findings: RepoFinding[] = []
   let reported = 0
@@ -186,7 +186,9 @@ function scan(files: Map<string, string>, truncated: boolean, excluded: number):
     severity: RepoFinding['severity'] = 'high',
   ) {
     reported++
-    if (findings.length >= 200) {
+    // Interactive reports stay short. An edit comparison must also catch
+    // regressions beyond the visible findings. Fail closed at the larger bound.
+    if (findings.length >= (compare ? 10000 : 200)) {
       truncated = true
       return
     }
@@ -416,4 +418,7 @@ function scan(files: Map<string, string>, truncated: boolean, excluded: number):
   return { checks, findings, ...(truncated ? { truncated: true } : {}) }
 }
 
-if (parentPort) parentPort.postMessage(scan(workerData.files, workerData.truncated, workerData.excluded))
+if (parentPort)
+  parentPort.postMessage(
+    scan(workerData.files, workerData.truncated, workerData.excluded, workerData.compare),
+  )

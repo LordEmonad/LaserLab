@@ -1,0 +1,215 @@
+.agentLimitFields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 160px), 1fr));
+  gap: 14px;
+}
+.agentLimitFields select {
+  width: 100%;
+  min-height: 40px;
+}
+.agentLimitFields select:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+.agentLimitNote,
+.agentRequestHint {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  font-size: 13px;
+  line-height: 1.45;
+  color: #b8c8db;
+}
+.agentLimitNote > svg,
+.agentRequestHint > svg {
+  flex: none;
+  color: #8fcdfd;
+}
+.agentLimits .panelhead button {
+  font-size: 12px;
+  padding-inline: 8px;
+}
+.agentRequestHint {
+  font-size: 12px;
+  margin: 0 0 6px;
+  padding: 2px 10px;
+}
+.agentRequestHint span {
+  flex: 1;
+  min-width: 0;
+}
+.agentRequestHint button.quiet {
+  color: #8fcdfd;
+  font-size: inherit;
+  min-height: 32px;
+  padding: 3px 7px;
+}
+.app .studio .composerModes .agentAccessButton {
+  max-width: 100%;
+  white-space: normal;
+}
+.app .studio .composerModes .agentAccessButton[data-enabled='true'] {
+  border: 1px solid #946939;
+  color: #ffd39c;
+  background: #43312180;
+}
+.app .studio .llModes.agentAccessSheet .accessReason {
+  color: #adcff7;
+}
+.app .studio .llModes.agentAccessSheet .agentCostNote {
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: #d4dfef;
+  margin: 0 8px 3px;
+}
+.agentCostNote code {
+  color: #9dd2ff;
+  font-size: 12px;
+}
+.app .studio .llModes.agentAccessSheet .llGrant {
+  padding: 9px 11px;
+}
+.app .studio .llModes.agentAccessSheet .llGrant[data-option='yolo']:has(input:checked) {
+  border-color: #d89858;
+  background: #3e2b1e;
+}
+.app .studio .llModes.agentAccessSheet .llGrant[data-option='yolo']:has(input:checked) b {
+  color: #ffcf9d;
+}
+.app .studio .llModes.agentAccessSheet .llGrant[data-implied='true'] {
+  opacity: 1;
+}
+.agentAccessSheet .llGrant i {
+  display: inline-block;
+  margin-left: 8px;
+  color: #f7c08c;
+  font-size: 12px;
+  font-style: normal;
+  font-weight: 500;
+  line-height: 1.4;
+}
+.agentJobNotice {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 9px 10px 9px 13px;
+  background: #122538;
+  border: 1px solid #406589;
+  color: #acd9ff;
+  border-radius: 15px;
+  margin-bottom: 8px;
+  font-size: 13px;
+  line-height: 1.45;
+}
+.agentJobNotice[data-danger='true'] {
+  color: #ffcc98;
+  border-color: #a77242;
+  background: #31241c;
+}
+.agentJobNotice svg {
+  flex: none;
+  width: 18px;
+  height: 18px;
+}
+.agentJobNotice div {
+  min-width: 0;
+  flex: 1;
+}
+.agentJobNotice span,
+.agentJobNotice b {
+  display: block;
+  font-size: 12px;
+}
+.agentJobNotice b {
+  color: #ffb1ab;
+}
+.app .studio .agentJobNotice button.quiet {
+  color: inherit;
+  align-self: center;
+  padding: 7px;
+}
+@media (width > 640px) {
+  .studio dialog.chatSheet:has(.agentAccessSheet) {
+    width: min(560px, 94vw);
+    max-width: 94vw;
+    max-height: 93dvh;
+  }
+}
+@media (width <= 960px), (height < 760px) {
+  .app .studio.emptyStudio .composeArea:has(.agentJobNotice) .glassArt {
+    display: none;
+  }
+}
+@media (width <= 640px) {
+  .app .studio .agentJobNotice button.quiet {
+    min-width: 44px;
+    min-height: 44px;
+    margin-right: -5px;
+  }
+  .agentJobNotice {
+    gap: 6px;
+    padding-inline: 10px 5px;
+  }
+  .agentJobNotice > svg {
+    display: none;
+  }
+  .app .studio .llModes.agentAccessSheet small {
+    font-size: 12.5px;
+  }
+}
+.agentAccessSheet .llGrant span {
+  overflow-wrap: anywhere;
+}
+.agentAccessSheet .accessActions,
+.agentBackgroundNotice {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.agentAccessSheet .accessActions {
+  margin-top: 6px;
+  justify-content: space-between;
+}
+.agentBackgroundNotice {
+  border: 1px solid #35526c;
+  border-radius: 15px;
+  margin-bottom: 10px;
+  padding: 6px 9px 6px 14px;
+  background: #132337;
+  color: #c9e0fc;
+  font-size: 13px;
+}
+.agentBackgroundNotice span {
+  flex: 1 1 140px;
+  min-width: 0;
+}
+.agentBackgroundNotice small {
+  display: block;
+  color: #abc2db;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.app .studio .agentBackgroundNotice button {
+  color: #b1d9ff;
+  font-size: 13px;
+  padding-inline: 7px;
+}
+.agentBackgroundNotice svg {
+  width: 16px;
+  height: 16px;
+}
+@media (max-width: 540px) {
+  .agentLimitFields select,
+  .app .studio .agentBackgroundNotice button,
+  .agentRequestHint button.quiet {
+    min-height: 44px;
+  }
+  .agentBackgroundNotice span {
+    flex-basis: 100%;
+  }
+  .agentBackgroundNotice button:last-child {
+    margin-left: auto;
+  }
+}

@@ -56,7 +56,11 @@ export function resolveLocal(
   return { file: '' }
 }
 
-export async function scanRepository(files: Map<string, string>, signal: AbortSignal): Promise<RepoScan> {
+export async function scanRepository(
+  files: Map<string, string>,
+  signal: AbortSignal,
+  compare = false,
+): Promise<RepoScan> {
   signal.throwIfAborted()
   const selected = new Map<string, string>()
   let bytes = 0,
@@ -84,7 +88,7 @@ export async function scanRepository(files: Map<string, string>, signal: AbortSi
     // Node 22.14+ type stripping loads this one trusted .ts module. Do not
     // inherit tsx hooks, server credentials, NODE_OPTIONS or inspector flags.
     const worker = new Worker(new URL('./repoCompiler.ts', import.meta.url), {
-      workerData: { files: selected, truncated, excluded: files.size - selected.size },
+      workerData: { files: selected, truncated, excluded: files.size - selected.size, compare },
       execArgv: ['--experimental-strip-types', '--no-warnings'],
       env: {},
       stdin: false,

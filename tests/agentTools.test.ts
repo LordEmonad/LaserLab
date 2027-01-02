@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict'
+import { redact } from '../server/modelPrivacy'
 import { after, before, test } from 'node:test'
+import { writeFileSync } from 'node:fs'
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
 import {
@@ -9,6 +11,7 @@ import {
   grepFilesTool,
   readFileTool,
   runShellTool,
+  shellResultPreview,
 } from '../server/agentTools'
 
 const WIN = process.platform === 'win32'
@@ -78,6 +81,8 @@ after(async () => {
 })
 
 test('agent tool definitions match exported names and JSON schema shape', () => {
+  const shell = agentToolDefs.find((d) => d.function.name === 'run_shell')!
+  assert(shell.function.description.includes(process.platform === 'win32' ? 'cmd.exe' : '/bin/sh'))
   assert.equal(agentToolDefs.length, 4)
   assert.deepEqual(
     agentToolDefs.map((def) => def.function.name),
@@ -88,6 +93,25 @@ test('agent tool definitions match exported names and JSON schema shape', () => 
     assert.ok(def.function.description.length > 30)
     assert.equal(def.function.parameters.type, 'object')
     assert.equal(typeof def.function.parameters.properties, 'object')
+  }
+})
+
+test('redaction preserves numbered source after a colon and hides Windows paths', async () => {
+  const source = '// All commands included:\nexport const active = true\n'
+  const path = 'description.ts'
+  await writeFile(join(root, path), source)
+  try {
+    const raw = await readFileTool(root, { path })
+    assert.equal(redact(raw, ''), raw)
+    assert.match(JSON.parse(raw).content, /included:\n   2\| export const active/)
+    const local = 'C:\\Examples\\person\\project'
+    for (const text of [local, 'source=' + local, JSON.stringify({ path: local })]) {
+      const value = redact(text, '')
+      assert.match(value, /\[local path\]/)
+      assert(!value.includes('person'))
+    }
+  } finally {
+    await rm(join(root, path))
   }
 })
 
@@ -315,7 +339,14 @@ test('grep_files rejects invalid regex, missing paths and bad arguments', async 
 
 test('run_shell refuses when shell access is not granted and runs nothing', async () => {
   const marker = join(root, 'should-not-exist.txt')
-  const raw = await runShellTool(root, { command: `echo nope > "${marker}"` }, { allowed: false })
+  const output: string[] = []
+  const raw = await runShellTool(
+    root,
+    { command: `echo nope > "${marker}"` },
+    { allowed: false, onOutput: (text) => output.push(text) },
+  )
+  assert.deepEqual(output, [])
+  assert.deepEqual(shellResultPreview(raw), { text: 'Shell access was not granted.', problem: true })
   assert.deepEqual(parseJson<Failure>(raw), {
     error: 'Shell access was not granted for this turn. Ask the user to enable command permission.',
   })
@@ -362,6 +393,165 @@ test('run_shell runs commands, reports exit codes and hides secret environment v
   assert.match(missingCwd, /Unable to start shell/)
 })
 
+test(
+  'run_shell streams complete lines before exit and masks credentials across writes',
+  { timeout: 20000 },
+  async () => {
+    const original = process.env.FORTYTWO_API_KEY
+    const key = 'synthetic-provider-for-live-preview'
+    process.env.FORTYTWO_API_KEY = key
+    const updates: string[] = []
+    try {
+      // The command waits for a live observation before it completes the key.
+      await writeFile(
+        join(root, 'watch.cjs'),
+        [
+          "const fs = require('node:fs')",
+          "process.stdout.write('started\\r\\nsynthetic-provider-')",
+          "process.stderr.write('first warning\\n')",
+          'const check = setInterval(() => {',
+          "  if (!fs.existsSync('observed')) return",
+          '  clearInterval(check)',
+          "  process.stdout.write('for-live-preview\\n')",
+          "  process.stderr.write('password=another-secret\\n')",
+          "  const boundary = '-'.repeat(5)",
+          "  process.stderr.write(boundary + 'BEGIN PRIVATE KEY' + boundary + '\\nprivate-content\\n' + boundary + 'END PRIVATE KEY' + boundary + '\\n')",
+          "  process.stdout.write('\\x1b[32mfinished\\x1b[0m\\nunfinished')",
+          '}, 25)',
+        ].join('\n'),
+      )
+      const result = parseJson<ShellOk>(
+        await runShellTool(
+          root,
+          { command: 'node watch.cjs', timeoutSeconds: 10 },
+          {
+            allowed: true,
+            onOutput(snapshot) {
+              updates.push(snapshot)
+              if (snapshot.includes('started') && process.env.FORTYTWO_API_KEY === key) {
+                process.env.FORTYTWO_API_KEY = 'updated-fixture'
+                writeFileSync(join(root, 'observed'), 'seen')
+              }
+            },
+          },
+        ),
+      )
+      assert.equal(result.exitCode, 0)
+      assert.ok(updates.length >= 2)
+      assert.ok(updates.some((value) => value.includes('stdout\nstarted') && !value.includes('finished')))
+      for (const snapshot of updates) {
+        assert.doesNotMatch(
+          snapshot,
+          /synthetic-provider|for-live-preview|another-secret|private-content|\x1b|\r|unfinished/,
+        )
+      }
+      assert.match(updates.at(-1)!, /stderr\nfirst warning/)
+      assert.match(updates.at(-1)!, /\[redacted\]/)
+      assert.match(updates.at(-1)!, /finished/)
+      const final = shellResultPreview(JSON.stringify(result))
+      assert.equal(final.problem, false)
+      assert.match(final.text, /Exit code 0/)
+      assert.match(final.text, /finished\nunfinished/)
+      assert.doesNotMatch(
+        final.text,
+        /synthetic-provider|for-live-preview|another-secret|private-content|\x1b|\r/,
+      )
+    } finally {
+      if (original === undefined) delete process.env.FORTYTWO_API_KEY
+      else process.env.FORTYTWO_API_KEY = original
+    }
+  },
+)
+
+test('run_shell coalesces bursts, bounds previews, and never publishes a line cut at the collector cap', async () => {
+  await writeFile(
+    join(root, 'burst.cjs'),
+    [
+      "process.stdout.write('item\\n'.repeat(3000) + 'partial-marker' + 'x'.repeat(1500) + '\\n')",
+      "process.stderr.write('warning\\n'.repeat(1500))",
+    ].join('\n'),
+  )
+  const output: string[] = []
+  const result = parseJson<ShellOk>(
+    await runShellTool(
+      root,
+      { command: 'node burst.cjs' },
+      {
+        allowed: true,
+        onOutput(value) {
+          output.push(value)
+          throw Error('observer disconnected')
+        },
+      },
+    ),
+  )
+  assert.equal(result.exitCode, 0)
+  assert.match(result.stdout, /\[truncated\]/)
+  assert.match(result.stderr, /warning/)
+  assert.ok(output.length > 0 && output.length < 10)
+  assert.match(output.at(-1)!, /item/)
+  assert.match(output.at(-1)!, /warning/)
+  for (const value of output) {
+    assert.ok(value.length <= 8192)
+    assert.doesNotMatch(value, /partial-marker/)
+  }
+  const final = shellResultPreview(JSON.stringify(result))
+  assert.ok(final.text.length <= 8192)
+  assert.match(final.text, /\[truncated\]/)
+  assert.doesNotMatch(final.text, /partial-marker/)
+})
+
+test('shell result previews label both streams, flag failures and reject untrusted error payloads', () => {
+  const command = { exitCode: 0, timedOut: false, stdout: 'done', stderr: 'warning\n' }
+  const preview = (overrides: Partial<ShellOk>) =>
+    shellResultPreview(JSON.stringify({ ...command, ...overrides }))
+  assert.deepEqual(preview({}), { text: 'Exit code 0\n\nstdout\ndone\n\nstderr\nwarning', problem: false })
+  assert.match(preview({ exitCode: 17 }).text, /Exit code 17/)
+  assert.equal(preview({ exitCode: 17 }).problem, true)
+  assert.equal(preview({ exitCode: null }).problem, true)
+  const timeout = preview({ timedOut: true, stdout: 'working\npart-of-secret' })
+  assert.equal(timeout.problem, true)
+  assert.match(timeout.text, /timed out/)
+  assert.match(timeout.text, /working/)
+  assert.doesNotMatch(timeout.text, /part-of-secret/)
+  const cancelled = preview({ aborted: true, exitCode: null })
+  assert.equal(cancelled.problem, true)
+  assert.match(cancelled.text, /stopped/)
+  for (const bad of [
+    'private-error',
+    JSON.stringify({ error: 'private-error' }),
+    JSON.stringify({ stdout: 'private-error' }),
+    JSON.stringify({ ...command, exitCode: 'private-error' }),
+  ]) {
+    const final = shellResultPreview(bad)
+    assert.equal(final.problem, true)
+    assert.doesNotMatch(final.text, /private-error/)
+  }
+})
+
+test('shell result previews redact terminal controls and configured values before clipping', () => {
+  const key = 'preview-test-fixture'
+  const previous = process.env.FORTYTWO_API_KEY
+  process.env.FORTYTWO_API_KEY = key
+  try {
+    const preview = shellResultPreview(
+      JSON.stringify({
+        exitCode: 0,
+        timedOut: false,
+        stdout: 'before\n' + key + '!\n' + 'ok\n'.repeat(1330) + 'end',
+        stderr: '\x1b[35mpreview-test-\x1b[0mfixture\n\u202Esecret=hidden-example\n',
+      }),
+    )
+    assert.equal(preview.problem, false)
+    assert.match(preview.text, /\[redacted\]/)
+    assert.match(preview.text, /end/)
+    assert.doesNotMatch(preview.text, /fixture|hidden-example|\x1b|\u202E/)
+  } finally {
+    if (previous === undefined) delete process.env.FORTYTWO_API_KEY
+    else process.env.FORTYTWO_API_KEY = previous
+  }
+})
+
 test('run_shell kills the process tree on timeout', { timeout: 20000 }, async () => {
   const command = WIN ? 'ping -n 6 127.0.0.1 > nul' : 'sleep 5'
   const started = Date.now()
@@ -373,6 +563,38 @@ test('run_shell kills the process tree on timeout', { timeout: 20000 }, async ()
   assert.notEqual(result.exitCode, 0)
   assert.equal(result.aborted, undefined)
   assert.ok(elapsed < 4500, 'timeout should kill the command quickly, took ' + elapsed + 'ms')
+})
+
+test('run_shell abort stops descendants holding the output pipe open', { timeout: 20000 }, async () => {
+  // Killing only the shell leaves this grandchild alive with our stdout pipe.
+  await writeFile(
+    join(root, 'parent.cjs'),
+    `require('node:child_process').spawn(process.execPath, ['-e',
+      "console.log('child ready'); setTimeout(() => console.log('child survived'), 6000)"
+    ], { stdio: 'inherit', windowsHide: true })`,
+  )
+  const controller = new AbortController()
+  let stopped = 0
+  const result = parseJson<ShellOk>(
+    await runShellTool(
+      root,
+      { command: 'node parent.cjs', timeoutSeconds: 12 },
+      {
+        allowed: true,
+        signal: controller.signal,
+        onOutput(snapshot) {
+          if (!snapshot.includes('child ready')) return
+          stopped = Date.now()
+          controller.abort()
+        },
+      },
+    ),
+  )
+  assert.equal(result.aborted, true)
+  assert.equal(result.timedOut, false)
+  assert.match(result.stdout, /child ready/)
+  assert.doesNotMatch(result.stdout, /child survived/)
+  assert.ok(Date.now() - stopped < 4500, 'a descendant kept the command open after abort')
 })
 
 test('run_shell aborts when the signal fires or is already aborted', { timeout: 20000 }, async () => {

@@ -12,6 +12,8 @@ resources="$app/Contents/Resources"
 node tools/desktop/payload.mjs "$resources/workspace.zip"
 shasum -a 256 "$resources/workspace.zip" | cut -d' ' -f1 > "$resources/workspace.sha256"
 cp tools/desktop/install.sh "$resources/install.sh"
+# The distributed app has its own build number. Keep the signed source launcher intact.
+plutil -replace CFBundleVersion -string 4 "$app/Contents/Info.plist"
 codesign --force --sign - --timestamp=none "$app"
 codesign --verify --deep --strict "$app"
 cp tools/desktop/download.html "$root/Setup Help.html"

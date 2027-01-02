@@ -6,7 +6,7 @@ If you’re using the [source ZIP](https://github.com/LordEmonad/LaserLab/archiv
 
 ## Windows
 
-**Desktop installer · Windows 10 or 11 x64**. Open **LaserLab-Setup.exe**, choose **Install** and leave **Launch LaserLab** checked when you click **Finish**. Use the Start menu or desktop shortcut next time. This preview has no publisher signature. Only open the original installer from the [official release](https://github.com/LordEmonad/LaserLab/releases/tag/v0.3.0-preview.3) if you trust it. Stop if your security software reports malware. The installer includes Node.js and the built interface. LaserLab opens its own window using Microsoft WebView2. The first launch installs that runtime if needed. Browser checks use Edge or download Chromium if Edge is missing.
+**Desktop installer · Windows 10 or 11 x64**. Open **LaserLab-Setup.exe**, choose **Install** and leave **Launch LaserLab** checked when you click **Finish**. Use the Start menu or desktop shortcut next time. This preview has no publisher signature. Only open the original installer from the [official release](https://github.com/LordEmonad/LaserLab/releases/tag/v0.3.0-preview.4) if you trust it. Stop if your security software reports malware. The installer includes Node.js and the built interface. LaserLab opens its own window using Microsoft WebView2. The first launch installs that runtime if needed. Browser checks use Edge or download Chromium if Edge is missing.
 
 ### Windows source ZIP
 

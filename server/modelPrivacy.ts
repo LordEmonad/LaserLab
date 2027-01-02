@@ -4,29 +4,36 @@ import { redactProviderSecrets } from './providerPrivacy.ts'
 /** Best effort for already selected fields only. Sending source and images still requires explicit consent. */
 export function redact(text: string, key: string) {
   text = redactProviderSecrets(text)
-  return (key ? text.replaceAll(key, '[redacted]') : text)
-    .replace(/-----BEGIN [^\n]*PRIVATE KEY-----[\s\S]*?(?:-----END [^\n]*PRIVATE KEY-----|$)/gi, '[redacted]')
-    .replace(
-      /\b(?:sk-[\w-]{8,}|gh[pousr]_[\w-]{8,}|github_pat_[\w-]+|AKIA[A-Z0-9]{16}|eyJ[\w-]+\.[\w-]+\.[\w-]+)\b/g,
-      '[redacted]',
-    )
-    .replace(/\b(?:Bearer|Basic)\s+[\w.+/=-]+/gi, '[redacted]')
-    .replace(
-      /(?:passw(?:or)?d|pwd|api[_-]?key|secret|authorization|cookie|token|session(?:id)?|nonce)["']?\s*[:=]\s*(?:"[^"]*"|'[^']*'|[^\r\n<>]+)/gi,
-      '[redacted]',
-    )
-    .replace(/https?:\/\/[^\s"'<>()]+/gi, (url) => {
-      try {
-        const u = new URL(url)
-        return u.origin + u.pathname
-      } catch {
-        return '[redacted]'
-      }
-    })
-    .replace(/\?[\w%.-]+=[^\s"'<>]+/g, '?[redacted]')
-    .replace(/[a-z]:\\[^\r\n"'<>]+/gi, '[local path]')
-    .replace(/[\w.+-]+@[\w.-]+\.\w+/g, '[email]')
-    .replace(/[\w+/=-]{36,}/g, '[redacted]')
+  return (
+    (key ? text.replaceAll(key, '[redacted]') : text)
+      .replace(
+        /-----BEGIN [^\n]*PRIVATE KEY-----[\s\S]*?(?:-----END [^\n]*PRIVATE KEY-----|$)/gi,
+        '[redacted]',
+      )
+      .replace(
+        /\b(?:sk-[\w-]{8,}|gh[pousr]_[\w-]{8,}|github_pat_[\w-]+|AKIA[A-Z0-9]{16}|eyJ[\w-]+\.[\w-]+\.[\w-]+)\b/g,
+        '[redacted]',
+      )
+      .replace(/\b(?:Bearer|Basic)\s+[\w.+/=-]+/gi, '[redacted]')
+      .replace(
+        /(?:passw(?:or)?d|pwd|api[_-]?key|secret|authorization|cookie|token|session(?:id)?|nonce)["']?\s*[:=]\s*(?:"[^"]*"|'[^']*'|[^\r\n<>]+)/gi,
+        '[redacted]',
+      )
+      .replace(/https?:\/\/[^\s"'<>()]+/gi, (url) => {
+        try {
+          const u = new URL(url)
+          return u.origin + u.pathname
+        } catch {
+          return '[redacted]'
+        }
+      })
+      .replace(/\?[\w%.-]+=[^\s"'<>]+/g, '?[redacted]')
+      // In serialized source a colon followed by a newline is spelled ":\n".
+      // The last letter of "included:" is not a Windows drive.
+      .replace(/\b[a-z]:\\[^\r\n"'<>]+/gi, '[local path]')
+      .replace(/[\w.+-]+@[\w.-]+\.\w+/g, '[email]')
+      .replace(/[\w+/=-]{36,}/g, '[redacted]')
+  )
 }
 
 /** Remove nonpublic fields while preserving the exact bytes of ordinary, patchable HTML tags. */

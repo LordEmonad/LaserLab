@@ -1,8 +1,10 @@
 # Agent team
 
-Use a team when a second perspective or a concrete test plan would improve an answer. For example, “Use three agents to review the workshop schedule above. Give me one revision, the biggest remaining risk and a way to test it.”
+Use a team for a text-only review with a planner, reviewer and optional tester. Try `/team 3 Review the workshop schedule above. Give me one revision, the biggest remaining risk and a way to test it.`
 
-1. In a plain text chat, choose **Tools → Agent team**, or send a command like the one above. This opens a review panel. The team starts only after confirmation.
+“Use three agents” goes to ordinary chat, where Fortytwo can [start subagents](Chat.md#use-subagents-in-chat) without a separate confirmation. For project work or [background agents](Chat.md#run-agents-in-the-background), use ordinary chat. For a text review with a cost preview, use `/team`. Team review stays available when chat delegation is off. **Agent access** grants do not give the team file or command tools.
+
+1. In a plain text chat, choose **Tools → Agent team** or send `/team` followed by your goal. The review panel opens.
 2. Choose **2 specialists** for a planner and reviewer or **3 specialists** to add a tester. They work independently on your goal. The tester proposes checks you can perform. All roles use the same [selected chat model](Providers.md).
 3. Review **Preview shared context** when available. Uncheck **Include recent text exchanges** to send only the goal for this run. That choice leaves the original conversation intact. Future ordinary messages still use the usual chat history.
 4. Review the maximum reservation and select **Start team**. The editor uses the finished reviews to write one answer in this conversation. Expand a specialist’s row to inspect its individual notes and estimated cost. Ask follow-up questions as usual.

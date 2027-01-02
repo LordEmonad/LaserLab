@@ -24,6 +24,16 @@ export const privateBrief = (s: string) =>
   /\b(?:offline|on[- ]device|(?:keep|stay|remain)(?: \w+){0,4} on (?:my|this|the) (?:device|pc|computer|laptop|machine)|on (?:my|this|the) (?:device|pc|computer|laptop|machine) only|local[- ]only|only (?:run |use )?local(?:ly)?|privat(?:e|ely)|no (?:cloud|internet|online|external|api)|without (?:using )?(?:the )?(?:cloud|internet|api)|(?:do not|don['’]?t|never) (?:upload|send|share|use (?:the )?(?:cloud|api|fortytwo|imgnai)))\b/i.test(
     s,
   )
+// Product features such as "offline sync" describe the assignment. Explicit
+// local-only instructions still gate delegation, Web and media keep their own rules.
+export const privateDelegation = (text: string) =>
+  privateBrief(
+    text.replace(
+      /\boffline(?=(?:[ -](?:sync(?:hroni[sz]ation)?|caching|cache|storage|support|queue|first)|[- ]to[- ]online)\b)/gi,
+      '',
+    ),
+  )
+
 export const directBrief = (s: string) =>
   privateBrief(s) ||
   /^\s*\/(?:local|image|video|music|song)\b/i.test(s) ||

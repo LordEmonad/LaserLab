@@ -23,6 +23,25 @@ export function reviewOnly(text: string) {
     request,
   )
 }
+// Only for explicit per-message grants. An implementation request can also
+// delegate a review or limit its scope. Other restrictions still take priority.
+export function agentReviewOnly(text: string) {
+  let request = text
+    .replace(/\bwithout (?:delegation|delegating|subagents?)\b(?=\s*(?:[.,!?;]|$))/gi, '')
+    .replace(/\buntil I say ["'“]?stop["'”]?(?=\s*(?:[.,!?;]|$))/gi, '')
+  if (/^\s*(?:please\s+)?(?:implement|fix|update|edit|refactor|add|build)\b/i.test(request)) {
+    request = request
+      .replace(
+        /\b(?:do not|don['’]?t|never) (?:edit|modify|touch|change) (?:any )?other files\b(?=\s*(?:[.,!?;]|$))/gi,
+        '',
+      )
+      .replace(
+        /\b(?:delegate|assign|request) (?:a )?(?:nested )?read[- ]only (?:review|audit|research task)\b/gi,
+        '',
+      )
+  }
+  return reviewOnly(request)
+}
 export function wantsEdit(text: string) {
   if (
     reviewOnly(text) ||

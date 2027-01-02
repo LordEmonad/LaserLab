@@ -1,4 +1,4 @@
-import type { ChatTurn } from '../chat'
+import type { ChatTurn, TurnEvent } from '../chat'
 import { hasProviderSecret } from './providerPrivacy'
 
 // Progress is intentionally a small, non-executable projection. Never persist
@@ -50,6 +50,16 @@ export function retainCheckedDraft(t: ChatTurn) {
   if (!p.blocked && t.status !== 'Stopped') t.status = 'Draft saved for review'
 }
 
+// Only tool spans have durations. Ordinary timeline entries are point events.
+function interruptTools(events: TurnEvent[] | undefined, at: number) {
+  for (const event of events ?? []) {
+    if (!event.tool || event.end !== undefined) continue
+    event.end = Math.max(event.at, at)
+    event.problem = true
+    event.detail = [event.detail, 'Interrupted by server restart'].filter(Boolean).join(' · ')
+  }
+}
+
 export function interruptChat(
   t: ChatTurn,
   updated: number,
@@ -66,6 +76,19 @@ export function interruptChat(
   }
   t.end = Math.max(t.start, updated, progress?.at ?? 0)
   t.status = 'Interrupted'
+  if (t.job) {
+    t.job.state = 'stopped'
+    delete t.job.wakeAt
+  }
+  interruptTools(t.activity, t.end)
+  for (const agent of t.agents ?? []) {
+    if (agent.status !== 'done' && agent.status !== 'failed' && agent.status !== 'stopped') {
+      agent.status = 'stopped'
+      agent.end ??= Math.max(agent.start, t.end)
+      agent.error ??= 'The server stopped before this subagent finished.'
+    }
+    interruptTools(agent.activity, agent.end ?? t.end)
+  }
   delete t.previewDuringReply
   delete t.recoverableDraft
   for (const s of t.steering ?? []) {

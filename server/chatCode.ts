@@ -251,13 +251,14 @@ export function commitPatch(root: string, patch: CodePatch, action: 'apply' | 'u
     }
   patch.state = apply ? 'applied' : 'undone'
 }
-export async function checks(files: Map<string, string>, signal: AbortSignal) {
-  const scan = await scanRepository(files, signal)
+export async function checks(files: Map<string, string>, signal: AbortSignal, compare = false) {
+  const scan = await scanRepository(files, signal, compare)
   const units = await runUnitTests(files, signal)
   return {
     checks: [...scan.checks, ...units.checks],
     findings: [...scan.findings, ...units.findings],
     partial: scan.truncated || units.truncated,
+    scanTruncated: scan.truncated,
   }
 }
 export async function preparePatch(
@@ -266,6 +267,8 @@ export async function preparePatch(
   args: unknown,
   signal: AbortSignal,
   copy = false,
+  skipFormat = false,
+  compareBaseline = false,
 ): Promise<CodePatch> {
   const { edits } = specs.propose_edits[1].parse(args)
   const missing = new Set<string>()
@@ -355,7 +358,8 @@ export async function preparePatch(
       original.replace(before, () => after),
     )
   }
-  await formatPatchedFiles(root, next, paths, signal)
+  // Automatic workers must not execute project-supplied Prettier configs or plugins.
+  if (!skipFormat) await formatPatchedFiles(root, next, paths, signal)
   const changes = paths.map((file) => ({ file, before: files.get(file) ?? null, after: next.get(file)! }))
   for (const f of changes) {
     if (
@@ -381,14 +385,33 @@ export async function preparePatch(
   if (diffs.some((part) => !part)) refuse('Unable to display the entire diff. Use a smaller change.')
   const diff = diffs.join('\n')
   if (!diff.trim() || diff.length > 200000) refuse('Use a smaller change.')
-  const a = await checks(files, signal),
-    b = await checks(next, signal)
-  const key = (f: (typeof a.findings)[number]) => JSON.stringify([f.code, f.file, f.title])
-  const previous = a.findings.map(key)
+  const a = await checks(files, signal, compareBaseline),
+    b = await checks(next, signal, compareBaseline)
+  // During YOLO integration, compare the diagnostic site as well as its type.
+  // Allow unchanged lines to move but never exchange an old failure for a new one.
+  const sites = new Map<string, number>()
+  const keys = (sources: Map<string, string>) => {
+    const lines = new Map<string, string[]>()
+    return (f: (typeof a.findings)[number]) => {
+      if (!compareBaseline) return JSON.stringify([f.code, f.file, f.title])
+      if (!lines.has(f.file)) lines.set(f.file, sources.get(f.file)?.split(/\r\n?|\n/) ?? [])
+      const line = lines.get(f.file)?.[f.line - 1] ?? ''
+      if (!sites.has(line)) sites.set(line, sites.size)
+      return JSON.stringify([f.code, f.file, f.title, f.column, sites.get(line)])
+    }
+  }
+  const beforeKey = keys(files),
+    afterKey = keys(next)
+  const previous = new Map<string, number>()
+  for (const f of a.findings) {
+    const key = beforeKey(f)
+    previous.set(key, (previous.get(key) ?? 0) + 1)
+  }
   const added = b.findings.filter((f) => {
-    const i = previous.indexOf(key(f))
-    if (i < 0) return true
-    previous.splice(i, 1)
+    const key = afterKey(f)
+    const left = previous.get(key) ?? 0
+    if (!left) return true
+    previous.set(key, left - 1)
     return false
   })
   const rows = b.checks.map((c) => ({
@@ -397,7 +420,10 @@ export async function preparePatch(
     after: c.status,
     detail: c.detail,
   }))
+  const incomplete =
+    compareBaseline && (a.scanTruncated || b.scanTruncated) && b.checks.some((c) => c.status === 'failed')
   const worse =
+    incomplete ||
     added.length > 0 ||
     rows.some((r) => r.after === 'failed' && r.before !== 'failed') ||
     a.checks.some(
@@ -406,6 +432,7 @@ export async function preparePatch(
   const notes = [
     ...new Set([
       ...(a.partial || b.partial ? ['Check coverage was partial.'] : []),
+      ...(incomplete ? ['The source scan was incomplete. Existing failures could not be compared.'] : []),
       ...added.slice(0, 6).map((f) => f.file + ' · ' + f.line + ' · ' + f.title),
     ]),
   ]

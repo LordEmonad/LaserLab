@@ -4,7 +4,7 @@ import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { basename, dirname, join, resolve } from 'node:path'
-import type { Conversation, ChatTurn } from '../chat'
+import type { AgentRun, Conversation, ChatTurn } from '../chat'
 import { testWorkspace } from './testWorkspace'
 
 test('project checkpoints survive reopening without replaying provider calls or file writes', async (suite) => {
@@ -81,6 +81,28 @@ test('project checkpoints survive reopening without replaying provider calls or 
     return store.readChat(id)!.turns.at(-1)!
   }
   const progress = (id: string) => store.db.prepare('SELECT body FROM chat_progress WHERE chat=?').get(id)
+  await suite.test('a restart leaves an unfinished YOLO review stopped, with no new provider request', () => {
+    const { chat, t } = start({
+      model: 'fortytwo/laser-blue',
+      allowAgentEdits: true,
+      allowAgentShell: true,
+      job: {
+        yolo: true,
+        persistent: true,
+        round: 2,
+        wakeAt: Date.now() + 12000,
+        state: 'resting',
+      },
+    })
+    assert(store.checkpointChat(chat, 'draft'))
+    const saved = reopen(chat.id)
+    assert.equal(saved.status, 'Interrupted')
+    assert.equal(saved.job?.state, 'stopped')
+    assert.equal(saved.job.round, 2)
+    assert.equal(saved.job.wakeAt, undefined)
+    assert.equal(saved.usage.calls, t.usage.calls)
+    assert.equal(network.mock.callCount(), 0)
+  })
   await suite.test('manual approval after an interrupted summary uses the last complete draft only', () => {
     const { chat, t } = start()
     t.usage.hold = 0.3
@@ -287,6 +309,73 @@ test('project checkpoints survive reopening without replaying provider calls or 
     } finally {
       rmSync(dir, { recursive: true, force: true, maxRetries: 4 })
     }
+  })
+  await suite.test('restart stops nested work and open tools without replaying or rebilling them', () => {
+    const { chat, t } = start()
+    const at = t.start
+    const terminal = ['done', 'failed', 'stopped'] as const
+    const unfinished = ['waiting', 'running', 'queued', 'pausing', 'paused'] as const
+    t.agents = [...unfinished, ...terminal].map((status, i): AgentRun => {
+      const ended = i >= unfinished.length
+      return {
+        id: String(i),
+        ...(i ? { parent: '0' } : {}),
+        depth: i ? 2 : 1,
+        description: 'Inspect ' + i,
+        prompt: 'Read the fixture',
+        agent: 'research',
+        model: t.model,
+        status,
+        start: at,
+        ...(ended ? { end: at } : {}),
+        ...(status === 'failed' ? { error: 'Provider unavailable' } : {}),
+        answer: status === 'running' ? 'Partial response' : '',
+        activity: ended
+          ? [{ at, label: 'Read', tool: 'read_file', end: at, result: 'Complete' }]
+          : status === 'running'
+            ? [{ at, label: 'Read', tool: 'read_file', detail: filename }]
+            : [],
+        usage: { calls: i, cost: i / 1000, input: i * 10, output: i, cached: 0, searches: 0 },
+      }
+    })
+    t.activity = [
+      { at, label: 'Prepared message' },
+      { at, label: 'Delegate', tool: 'task' },
+      { at, label: 'Read', tool: 'read_file', end: at, result: 'Complete' },
+    ]
+    t.usage.cost = 0.05
+    t.usage.hold = 0.1
+    assert(store.checkpointChat(chat))
+    const spending = store.spending()
+    assert(store.checkpointChat(chat, 'progress'))
+    assert.doesNotMatch(String(progress(chat.id)?.body), /agents|activity|Partial response/)
+    const saved = reopen(chat.id)
+    assert.equal(saved.status, 'Interrupted')
+    assert.deepEqual(saved.usage, t.usage)
+    assert.deepEqual(
+      saved.agents?.map((a) => a.usage),
+      t.agents.map((a) => a.usage),
+    )
+    assert.deepEqual(saved.agents?.slice(unfinished.length), t.agents.slice(unfinished.length))
+    for (const agent of saved.agents!.slice(0, unfinished.length)) {
+      assert.equal(agent.status, 'stopped')
+      assert.equal(agent.end, saved.end)
+      assert.match(agent.error!, /server stopped/)
+    }
+    const child = saved.agents![1]
+    assert.equal(child.parent, '0')
+    assert.equal(child.answer, 'Partial response')
+    assert.match(child.activity[0].detail!, /index\.html/)
+    for (const event of [saved.activity![1], child.activity[0]]) {
+      assert.equal(event.end, saved.end)
+      assert.equal(event.problem, true)
+      assert.match(event.detail!, /Interrupted/)
+      assert.equal(event.result, undefined)
+    }
+    assert.deepEqual(saved.activity![0], t.activity[0])
+    assert.deepEqual(saved.activity![2], t.activity[2])
+    assert.deepEqual(reopen(chat.id), saved)
+    assert.deepEqual(store.spending(), spending)
   })
   assert.equal(network.mock.callCount(), 0)
 })

@@ -3,8 +3,10 @@ import assert from 'node:assert/strict'
 import {
   commandWords,
   comparisonQuestion,
+  delegationIntent,
   navigationIntent,
   suggestedTool,
+  teamRequest,
   workspaceChoices,
   modelActions,
 } from '../workspaceTools'
@@ -47,6 +49,50 @@ test('conversation navigation accepts casual commands while excluding advice, co
     assert.equal(navigationIntent(s), undefined, s)
   assert.equal(commandWords('hey, can u open settings please?'), 'open settings')
   assert.equal(commandWords('do NOT open that folder'), '')
+})
+test('ordinary requests for subagents stay in chat, while deliberate Team commands open review', () => {
+  for (const request of [
+    'spin up subagents',
+    'use three agents to check this project',
+    'use 2 agents to review this',
+    'use 2/3 agents to inspect the project',
+    'run 3 agents',
+    'launch parallel agents',
+    'please ask a sub-agent to check the new file',
+    'hey, can you spawn two nested subagents?',
+    'swarm it',
+  ]) {
+    assert.equal(delegationIntent(request), true, request)
+    assert.equal(navigationIntent(request), undefined, request)
+  }
+  for (const [request, size, goal] of [
+    ['/team', 2, ''],
+    ['/team 3 Review UI.tsx', 3, 'Review UI.tsx'],
+    ['/team 2: compare A to B', 2, 'compare A to B'],
+    ['/team 2 Do not edit {a}.', 2, 'Do not edit {a}.'],
+    ['/team 3 To check:\n- ' + 'a'.repeat(2200), 3, 'To check:\n- ' + 'a'.repeat(2200)],
+    ['please open an agent team to Study A?\nThen B.', 2, 'Study A?\nThen B.'],
+    ['use a team of agents to review', 2, 'review'],
+    ['agent team: Plan', 2, 'Plan'],
+    ['team of agents', 2, ''],
+  ] as const) {
+    assert.equal(delegationIntent(request), false, request)
+    assert.equal(navigationIntent(request), 'team', request)
+    assert.deepEqual(teamRequest(request), { size, goal }, request)
+  }
+  for (const request of [
+    'Do not launch agents',
+    'Explain how to spawn subagents',
+    'How do I use three agents?',
+    'I asked you to spin up subagents before',
+    '"use three agents"',
+    'use agentic coding',
+    'use AGENTS.md as a guide',
+    'use agent mode',
+    'parallelize this function',
+  ])
+    assert.equal(delegationIntent(request), false, request)
+  assert.deepEqual(teamRequest('Review the login'), { size: 2, goal: 'Review the login' })
 })
 test('comparison keeps original formatting and user punctuation', () => {
   assert.equal(comparisonQuestion('Ask all three models: What is 2   plus 2?'), 'What is 2   plus 2?')

@@ -89,6 +89,44 @@ export function comparisonQuestion(raw: string) {
     : ''
 }
 
+// Named Team commands still open the separate, fixed-size review workflow.
+// Ordinary requests to delegate are sent to the selected chat model.
+const teamPrefix =
+  /^(?:(?:(?:open|start|use|ask|run|launch|have) (?:an? |the |your )?)?(?:agent team|team of agents)|\/team)(?=$|\s|:)/i
+// Reused Team prompts can contain code, negations or more than 2,000 characters.
+// Parse an explicit command before applying the conversational heuristics.
+const explicitTeam = /^\s*\/team(?=$|\s|:)(?:\s+([23])(?=$|\s|:))?:?\s*/i
+
+export function delegationIntent(raw: string) {
+  const s = commandWords(raw)
+  if (!s || teamPrefix.test(s)) return false
+  return /^(?:(?:spin up|start|spawn|launch|use|run|ask|have|create|dispatch|call|send|deploy|assign|delegate to) (?:an? |your |the |some |several |a few |a couple of |multiple |one |two |three |four |five |six |seven |eight |nine |ten |eleven |twelve |\d+(?:\/\d+)? )?(?:(?:independent|parallel|nested|separate|research) ){0,3}(?:sub[ -]?agents?|agents?)(?!\.\w| (?:mode|settings|permissions|config|tools?)\b)|swarm (?:this|it))\b/i.test(
+    s,
+  )
+}
+
+export function teamRequest(raw: string) {
+  const typed = explicitTeam.exec(raw)
+  if (typed)
+    return {
+      size: typed[1] === '3' ? (3 as const) : (2 as const),
+      goal: raw.slice(typed[0].length).trim(),
+    }
+  const s = commandWords(raw)
+  const prefix = teamPrefix.exec(s)?.[0]
+  if (!prefix) return { size: 2 as const, goal: raw }
+  const head = new RegExp(prefix.split(' ').join('\\s+') + '(?=$|\\s|:)', 'i').exec(raw)
+  const rest = head ? raw.slice(head.index + head[0].length).trimStart() : ''
+  const count = prefix.toLowerCase() === '/team' ? /^([23])(?=\s|:|$)/.exec(rest)?.[1] : undefined
+  return {
+    size: count === '3' ? (3 as const) : (2 as const),
+    goal: rest
+      .slice(count ? 1 : 0)
+      .replace(/^\s*(?:to\b)?[ ,:–-]*/i, '')
+      .trim(),
+  }
+}
+
 const pages: [WorkspaceTool, RegExp][] = [
   ['tools', /^(?:(?:available|all) )?(?:workspace )?(?:tools|capabilities|shortcuts)$/i],
   [
@@ -126,6 +164,7 @@ const pages: [WorkspaceTool, RegExp][] = [
   ['compare', /^(?:compare models|model comparison)$/i],
 ]
 export function navigationIntent(raw: string): WorkspaceTool | undefined {
+  if (explicitTeam.test(raw)) return 'team'
   const s = commandWords(raw)
   if (!s) return
   if (
@@ -134,12 +173,7 @@ export function navigationIntent(raw: string): WorkspaceTool | undefined {
     )
   )
     return 'permissions'
-  if (
-    /^(?:(?:open|start|use|ask|run|launch|have) (?:an? |the |your )?(?:agent team|team of agents|parallel agents)|(?:use|run) (?:two|three|[23]) agents|agent team|\/team)(?:$|\s|:)/i.test(
-      s,
-    )
-  )
-    return 'team'
+  if (teamPrefix.test(s)) return 'team'
   if (/^(?:what tools (?:can you use|are available|do you have)|help me (?:use|navigate) laserlab)$/i.test(s))
     return 'tools'
   if (

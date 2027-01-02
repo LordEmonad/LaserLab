@@ -144,8 +144,10 @@ test(
       ])
         assert(subNames.includes(name), 'subagent should get ' + name)
       assert(!subNames.includes('propose_edits'))
+      assert(!subNames.includes('submit_draft'))
+      assert(!subNames.includes('combine_drafts'))
       assert(!subNames.includes('run_shell'))
-      assert(!subNames.includes('task'))
+      assert(subNames.includes('task'), 'the first level may delegate narrower research')
       sub1.finish({ path: 'src/app.ts' }, 'read_file')
 
       const sub2 = await next()
@@ -172,8 +174,19 @@ test(
       assert.equal(live.error, undefined)
       assert.equal(live.answer, 'It exports a ready constant.')
       assert.equal(live.usage.calls, 4)
-      assert.match(JSON.stringify(live.activity), /Subagent · Inspect app/)
-      assert.match(JSON.stringify(live.activity), /Subagent tool · read_file/)
+      assert.equal(live.activity?.filter((e) => e.label === 'Subagent · Inspect app').length, 1)
+      assert(!live.activity?.some((e) => e.tool === 'read_file'))
+      assert.equal(live.agents?.length, 1)
+      const run = live.agents![0]
+      assert.equal(run.agent, 'researcher')
+      assert.equal(run.status, 'done')
+      assert.equal(run.usage.calls, 2)
+      assert.match(run.answer, /exports ready = true/)
+      const read = run.activity.find((e) => e.tool === 'read_file')
+      assert(read?.end && read.end >= read.at)
+      assert.match(read.args!, /src\/app\.ts/)
+      assert.match(read.result!, /ready = true/)
+      assert(!read.problem)
     } finally {
       global.fetch = real
       server.close()

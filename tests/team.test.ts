@@ -247,6 +247,81 @@ test('team review is parallel, read-only, bounded and accounted as a single chat
     },
   )
   await suite.test(
+    'Edge · natural subagent requests use chat with workspace limits, including Off',
+    { skip: !existsSync('dist/index.html'), timeout: 45000 },
+    async () => {
+      const browser = await chromium.launch({ channel: process.platform === 'win32' ? 'msedge' : undefined })
+      budget(3)
+      const prior = calls.length
+      try {
+        const page = await browser.newPage({ viewport: { width: 1320, height: 910 } })
+        page.setDefaultTimeout(8000)
+        const response = await page.request.post(origin + '/session', { headers, data: { key: pass() } })
+        assert.equal(response.status(), 200)
+        await page.route('**/api/chat/send', (route) =>
+          route.fulfill({ status: 400, json: { error: 'Intercepted test chat' } }),
+        )
+        await page.goto(origin + '/lab')
+        const message = page.getByRole('textbox', { name: 'Message', exact: true })
+        const hint = page.locator('.agentRequestHint')
+        const settings = page.locator('.agentLimits')
+        const depth = settings.getByLabel('Delegation depth')
+        const total = settings.getByLabel('Subagents per turn')
+        const parallel = settings.getByLabel('Concurrent calls')
+        const back = page.getByRole('button', { name: 'Back to chat' })
+        const send = async (prompt: string) => {
+          await message.fill(prompt)
+          const [request] = await Promise.all([
+            page.waitForRequest((r) => r.url().endsWith('/api/chat/send')),
+            message.press('Enter'),
+          ])
+          const body = request.postDataJSON()
+          assert.equal(body.prompt, prompt)
+          assert.equal(body.auto, undefined)
+          assert.equal(body.allowWorkspace, false)
+          assert.equal(body.allowBrief, false)
+          assert.equal(await page.locator('.teamSetup').count(), 0)
+          return body.agentLimits
+        }
+        await page.evaluate(
+          (key) => localStorage.setItem(key, '{'),
+          'laserlab.agentLimits.' + store.workspaceId(),
+        )
+        assert.deepEqual(await send('use three agents to compare two plans'), {
+          depth: 2,
+          total: 8,
+          parallel: 3,
+        })
+        await message.fill('spin up subagents')
+        await hint.getByRole('button', { name: 'Limits' }).click()
+        await depth.selectOption('3')
+        await total.selectOption('2')
+        assert.equal(await parallel.inputValue(), '2')
+        await back.click()
+        await page.reload()
+        assert.deepEqual(await send('launch parallel agents to check offline sync'), {
+          depth: 3,
+          total: 2,
+          parallel: 2,
+        })
+        await hint.getByRole('button', { name: 'Limits' }).click()
+        await depth.selectOption('0')
+        assert.equal(await total.isDisabled(), true)
+        assert.equal(await parallel.isDisabled(), true)
+        await back.click()
+        assert.deepEqual(await send('spin up subagents'), { depth: 0, total: 2, parallel: 2 })
+        await hint.getByRole('button', { name: 'Limits' }).click()
+        await settings.getByRole('button', { name: 'Reset defaults' }).click()
+        assert.equal(await depth.inputValue(), '2')
+        assert.equal(await total.inputValue(), '8')
+        assert.equal(await parallel.inputValue(), '3')
+        assert.equal(calls.length, prior)
+      } finally {
+        await browser.close()
+      }
+    },
+  )
+  await suite.test(
     'Edge · confirm once, reload, stop a team, reopen the results',
     { skip: !existsSync('dist/index.html'), timeout: 45000 },
     async () => {
@@ -262,7 +337,7 @@ test('team review is parallel, read-only, bounded and accounted as a single chat
         await page.goto(origin + '/lab')
         const goal = 'propose two plans for an outdoor market'
         const message = page.getByRole('textbox', { name: 'Message', exact: true })
-        await message.fill('use three agents to ' + goal)
+        await message.fill('/team 3 ' + goal)
         await message.press('Enter')
         const panel = page.locator('.teamSetup')
         assert.equal(await panel.locator('textarea').inputValue(), goal)
@@ -292,6 +367,14 @@ test('team review is parallel, read-only, bounded and accounted as a single chat
         await team.getByText(/Unsettled charges/).waitFor()
         if (process.env.TEAM_SHOTS === '1')
           await page.screenshot({ path: 'team-stopped-mock.png', animations: 'disabled' })
+        await page.getByRole('button', { name: 'Reuse prompt', exact: true }).click()
+        assert.equal(await message.inputValue(), '/team 2 ' + goal)
+        await message.press('Enter')
+        assert.equal(await panel.locator('textarea').inputValue(), goal)
+        assert.equal(
+          await panel.getByRole('button', { name: /2 specialists/ }).getAttribute('aria-pressed'),
+          'true',
+        )
         assert.equal(calls.length, prior + 2)
       } finally {
         gate.resolve()

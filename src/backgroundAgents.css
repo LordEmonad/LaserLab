@@ -1,0 +1,152 @@
+.bgAgents {
+  container: background-agents / inline-size;
+  margin: 10px 0 12px;
+  font-size: 13px;
+  color: #d8e5f4;
+  line-height: 1.45;
+}
+.bgAgents section + section {
+  margin-top: 10px;
+}
+.bgAgents svg.lucide {
+  width: 15px;
+  height: 15px;
+}
+.bgHeading,
+.bgChild,
+.bgAgents li,
+.bgAgents .bgStats {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.bgHeading {
+  margin: 0 0 6px 2px;
+  font-weight: 550;
+}
+.bgHeading svg,
+.bgChild > svg {
+  color: #8bc7ff;
+}
+.bgAgents ul,
+.bgChild {
+  background: #0e151f;
+  border: 1px solid #263446;
+  border-radius: 14px;
+  padding: 5px;
+  margin: 0;
+}
+.bgChild,
+.bgAgents li {
+  --signal: #b6c3d7;
+  flex-wrap: wrap;
+  font-variant-numeric: tabular-nums;
+}
+.bgChild {
+  padding: 9px 12px;
+}
+.bgChild > div {
+  flex: 1 1 150px;
+  min-width: 0;
+  color: #b6c3d7;
+}
+.bgChild strong {
+  color: #eaf2ff;
+  margin-right: 8px;
+}
+.bgAgents [data-phase='running'] {
+  --signal: #7ac6ff;
+}
+.bgAgents [data-phase='done'] {
+  --signal: var(--good);
+}
+.bgAgents [data-phase='paused'] {
+  --signal: var(--warn);
+}
+.bgAgents [data-phase='failed'] {
+  --signal: #ff989b;
+}
+.bgAgents .bgStatus,
+.bgOpen > svg:first-child {
+  color: var(--signal);
+}
+.bgAgents button {
+  padding: 6px 9px;
+  font-size: 12px;
+  color: #b6c3d7;
+  border: 1px solid transparent;
+  background: transparent;
+}
+.bgAgents button:focus-visible {
+  outline: 2px solid var(--blue);
+  outline-offset: 1px;
+}
+.bgAgents .bgOpen {
+  flex: 1;
+  min-width: 0;
+  text-align: left;
+  white-space: normal;
+}
+.bgAgents .bgOpen:disabled {
+  opacity: 1;
+  cursor: default;
+}
+.bgAgents .bgInfo {
+  flex: 1;
+  min-width: 0;
+}
+.bgAgents .bgTitle,
+.bgAgents .bgProgress {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.bgAgents .bgTitle {
+  font-size: 13px;
+  color: #eaf2ff;
+}
+.bgAgents .bgStats {
+  font-weight: 400;
+  gap: 1px 9px;
+  flex-wrap: wrap;
+}
+.bgAgents .bgProgress {
+  flex: 1 1 100px;
+  min-width: 0;
+}
+.bgAgents li + li {
+  border-top: 1px solid #263446;
+}
+.bgAgents .bgStop {
+  width: 36px;
+}
+.bgAgents .bgStop:not(:disabled):hover {
+  color: #ff989b;
+}
+.bgAgents [role='alert'] {
+  width: 100%;
+  padding: 0 10px 6px;
+  color: #ff989b;
+}
+@container background-agents (max-width: 460px) {
+  .bgAgents li {
+    gap: 2px;
+  }
+  .bgAgents .bgProgress {
+    flex-basis: 100%;
+  }
+  .bgAgents .bgTitle {
+    white-space: normal;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .bgAgents [data-phase='running'] .bgOpen > svg:first-child {
+    animation: bgRotate 1.5s linear infinite;
+  }
+}
+@keyframes bgRotate {
+  to {
+    transform: rotate(360deg);
+  }
+}

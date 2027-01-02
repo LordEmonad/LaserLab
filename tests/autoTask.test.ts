@@ -5,7 +5,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join, resolve, dirname, basename } from 'node:path'
 import type { ChatTurn, Conversation } from '../chat'
 import type { LocalJob } from '../localMedia'
-import { wantsEdit, reviewOnly, requestedPreview } from '../pilot'
+import { wantsEdit, reviewOnly, agentReviewOnly, requestedPreview } from '../pilot'
 import { testWorkspace } from './testWorkspace'
 
 process.env.LASERLAB_TEST = '1'
@@ -54,6 +54,21 @@ test('automatic work requires an actionable request and respects review-only lan
     assert.equal(wantsEdit(request), false, request)
   assert(wantsEdit('Can you fix the clock and show me a preview?'))
   assert(requestedPreview('fix it then open a preview'))
+  assert(!agentReviewOnly('Fix the file without delegation.'))
+  assert(agentReviewOnly('Work without delegation. Do not edit until I approve.'))
+  assert(agentReviewOnly('Inspect without changing anything.'))
+  assert(agentReviewOnly('Proceed without further changes.'))
+  const mixed = 'Implement the view. Delegate a nested read-only review. Do not edit other files.'
+  assert(!agentReviewOnly(mixed))
+  assert(reviewOnly(mixed))
+  assert(agentReviewOnly(mixed + ' Ask me first.'))
+  assert(agentReviewOnly('Fix the header. Do not edit any files.'))
+  assert(agentReviewOnly('Fix this. Read-only review only.'))
+  assert(agentReviewOnly('Delegate a read-only review. Do not edit other files.'))
+  assert(!agentReviewOnly('Monitor the project until I say stop.'))
+  assert(agentReviewOnly('Wait until I say go.'))
+  assert(agentReviewOnly('Do not edit. Monitor until I say stop.'))
+  assert(reviewOnly('Fix the file without delegation.'))
   assert(reviewOnly('create an image but wait for approval'))
   assert(reviewOnly('make a poster but ask first'))
   assert(reviewOnly('make an image but show me the brief before generating'))

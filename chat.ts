@@ -2,6 +2,7 @@ export type Attachment = { name: string; text?: string; image?: string }
 export type CodeCheck = { name: string; before: string; after: string; detail: string }
 export type CodePatch = {
   diff: string
+  appliedOrder?: number
   paths: string[]
   checks: CodeCheck[]
   baseline: number
@@ -24,7 +25,51 @@ export type CodePatch = {
     omitted: string[]
   }
 }
+export type TurnEvent = {
+  at: number
+  label: string
+  detail?: string
+  problem?: boolean
+  tool?: string
+  args?: string
+  result?: string
+  end?: number
+}
+export type AgentLimits = { depth: number; total: number; parallel: number }
+export type BackgroundRef = { chat: string; turn: string; description: string }
+export type AgentRun = {
+  changes?: CodePatch[]
+  id: string
+  parent?: string
+  depth: number
+  description: string
+  prompt: string
+  agent: string
+  model: string
+  start: number
+  end?: number
+  status: 'queued' | 'running' | 'waiting' | 'pausing' | 'paused' | 'done' | 'failed' | 'stopped'
+  answer: string
+  error?: string
+  activity: TurnEvent[]
+  usage: Pick<ChatTurn['usage'], 'calls' | 'cost' | 'input' | 'output' | 'cached' | 'searches'>
+}
+export type AgentJob = {
+  yolo: boolean
+  persistent: boolean
+  round: number
+  wakeAt?: number
+  state: 'working' | 'resting' | 'reviewing' | 'complete' | 'blocked' | 'limited' | 'stopped' | 'failed'
+}
 export type ChatTurn = {
+  job?: AgentJob
+  agents?: AgentRun[]
+  allowAgentEdits?: boolean
+  allowAgentShell?: boolean
+  backgrounds?: BackgroundRef[]
+  backgroundReports?: string[]
+  background?: { chat?: string; turn?: string; description: string; specialist?: string }
+  agentLimits?: AgentLimits
   auto?: import('./pilot').AutoTask
   team?: import('./server/team').TeamRun
   workspaceTool?: import('./workspaceTools').WorkspaceTool
@@ -87,7 +132,7 @@ export type ChatTurn = {
     uncertain?: boolean
   }[]
   priorDrafts?: { diff: string; paths: string[] }[]
-  activity?: { at: number; label: string; detail?: string; problem?: boolean }[]
+  activity?: TurnEvent[]
   patch?: CodePatch
   sources: { url: string; title: string }[]
   omitted: number
@@ -135,6 +180,24 @@ export function runSummary(t: ChatTurn) {
     : codex && (preparing || t.status === 'Model processing')
       ? t.activity?.findLast((e) => e.label === t.status)?.detail
       : undefined
+  const edited = new Set(
+    t.agents?.flatMap((a) => a.changes?.filter((p) => p.state === 'applied').flatMap((p) => p.paths) ?? []),
+  ).size
+  const commands = t.agents?.some((a) => a.activity.some((e) => e.tool === 'run_shell'))
+  const agentDetail =
+    t.job?.state === 'resting'
+      ? 'Waiting for the next check. No model requests while resting.'
+      : edited
+        ? edited +
+          (edited === 1 ? ' file changed' : ' files changed') +
+          ' by agents. Inspect the changes in the agent tree.'
+        : commands
+          ? 'Commands can change files directly. Check the recorded output.'
+          : t.job || t.background
+            ? t.allowAgentEdits || t.allowAgentShell
+              ? 'Agents can act directly. Follow their work in the agent tree.'
+              : 'Read-only agent work.'
+            : undefined
   const detail = t.patch
     ? t.patch.blocked
       ? 'Draft blocked by checks'
@@ -143,15 +206,17 @@ export function runSummary(t: ChatTurn) {
         : t.patch.paths.length +
           (t.patch.paths.length === 1 ? ' file in draft' : ' files in draft') +
           ' · Awaiting review'
-    : t.status.includes('Checking')
-      ? 'Running local checks on the proposed edits.'
-      : preparing && t.project
-        ? 'Waiting for the full response before checking proposed changes.'
-        : t.project && !t.team
-          ? 'No draft yet. Your project is unchanged.'
-          : t.mediaTarget
-            ? 'Preparing a brief for review.'
-            : undefined
+    : agentDetail
+      ? agentDetail
+      : t.status.includes('Checking')
+        ? 'Running local checks on the proposed edits.'
+        : preparing && t.project
+          ? 'Waiting for the full response before checking proposed changes.'
+          : t.project && !t.team
+            ? 'No draft yet. Your project is unchanged.'
+            : t.mediaTarget
+              ? 'Preparing a brief for review.'
+              : undefined
   return { stage, metric, detail, queued }
 }
 
@@ -194,4 +259,26 @@ export function latestProjectChange(c?: Conversation) {
 }
 export function chatScope(c?: Conversation) {
   return latestProjectChange(c)?.project ?? c?.turns.find((t) => t.project)?.project
+}
+
+export const agentFinished = (run: AgentRun) => ['done', 'failed', 'stopped'].includes(run.status)
+
+// Shell commands reported by every agent in the turn, including nested ones.
+// An open command is still running unless its agent or the whole turn ended,
+// in which case the result never arrived and the command was interrupted.
+export function agentCommandCounts(turn: ChatTurn) {
+  const counts = { total: 0, running: 0, failed: 0, interrupted: 0 }
+  const turnEnded = turn.end != null
+  for (const agent of turn.agents ?? []) {
+    const ended = turnEnded || agent.end != null || agentFinished(agent)
+    for (const event of agent.activity ?? []) {
+      if (event.tool !== 'run_shell') continue
+      counts.total += 1
+      if (event.end == null) {
+        if (ended) counts.interrupted += 1
+        else counts.running += 1
+      } else if (event.problem) counts.failed += 1
+    }
+  }
+  return counts
 }

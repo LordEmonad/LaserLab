@@ -1,8 +1,8 @@
 # LaserLab changes
 
-## Unreleased
+## [0.3.0 preview 4](https://github.com/LordEmonad/LaserLab/releases/tag/v0.3.0-preview.4)
 
-The [main branch](https://github.com/LordEmonad/LaserLab) includes the following changes since 0.2.0. [Update an existing installation](docs/Setup.md#update-an-existing-installation) before opening an old workspace.
+This desktop preview adds background agents, nested work and Persistent goals. The changes below cover the previews since 0.2.0. [Update an existing installation](docs/Setup.md#update-an-existing-installation) before opening an old workspace.
 
 ### Fortytwo setup
 
@@ -10,10 +10,16 @@ The [main branch](https://github.com/LordEmonad/LaserLab) includes the following
 
 ### Projects and chat
 
-- Stream replies and progress. A model can request several tools in one step. LaserLab runs them in order and returns each result to the matching request.
+- Ask Fortytwo to [run parallel or nested subagents](docs/Chat.md#use-subagents-in-chat) with or without a project. Inspect the saved tree, expand tool calls, steer an agent or stop a branch. Adjust limits in **Settings → Subagents**.
+- Let subagents draft changes to separate files in an editable project. The main assistant can combine those proposals into one diff for review.
+- Use **Agent access** to grant immediate checked edits or commands for one message and its nested agents. Inspect file diffs and undo eligible edits after the turn. Commands run as you and have no automatic undo.
+- Set a [Persistent goal](docs/Chat.md#use-yolo-and-persistent) with `/goal`, `/persistent` or **Agent access**. The lead can keep working, accept updated instructions and wait between requested checks without making model calls during the wait. Spending limits apply. Enable YOLO separately to grant checked writes and arbitrary commands for that job.
+- [Run a background agent](docs/Chat.md#run-agents-in-the-background) in a new chat or ask the main assistant to launch a linked worker. Each can continue after you switch chats while the local server runs. The parent gets a report on your next eligible message and can send follow-ups to the same worker.
+- Requests like “use three agents” now stay in chat and can start paid work immediately. Use `/team` to preview and confirm a separate text-only review.
+- Stream replies and progress. LaserLab can run adjacent subagent requests together and keeps other tools in order.
 - Open or create a folder from chat, switch projects mid-conversation, inspect files and review a highlighted diff. Projects with a Prettier configuration can format proposed edits before checks.
 - **Back up projects before use.** Direct folder creation, moves and deletions take effect immediately. Deleting files has no undo. [Read the permission guide](SECURITY.md#review-what-can-run).
-- Use **Plan** for read-only investigation, choose a custom agent, delegate research to a subagent or track a task list. Configure project instructions, skills, slash commands, MCP servers and plugins in the [agent guide](docs/Agent-tools.md).
+- Use **Plan** for read-only investigation, choose a custom agent or track a task list. Configure project instructions, skills, slash commands, MCP servers and plugins in the [agent guide](docs/Agent-tools.md).
 - Search chats with **Ctrl+K**, rewind a turn, branch or compact a conversation. Choose **Queue** for a follow-up and **Steer** to redirect ongoing work.
 - Hosted web search starts enabled for eligible text chats. Check **Web** in the composer or change the default in Settings.
 

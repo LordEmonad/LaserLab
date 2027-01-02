@@ -65,6 +65,10 @@ jobs:
           node --import tsx --test --test-concurrency=1
           tests/release.test.ts tests/agentLoop.test.ts tests/workspaceOps.test.ts tests/steer.test.ts
           tests/pair.test.ts tests/parallelTools.test.ts tests/streamTools.test.ts
+          tests/subagent.test.ts tests/agentRuns.test.ts tests/taskTool.test.ts tests/chatRecovery.test.ts
+          tests/agentWorkspace.test.ts tests/agentExecution.test.ts tests/backgroundAgents.test.ts
+          tests/jobExecution.test.ts tests/jobLimits.test.ts tests/jobMonitoring.test.ts tests/jobContext.test.ts
+          tests/agentTree.test.ts tests/agentAccess.test.ts tests/backgroundUi.test.ts
           tests/pluginsChat.test.ts tests/formatter.test.ts tests/queue.test.ts
           tests/chatButtons.test.ts tests/phoneLayout.test.ts tests/studio.test.ts tests/fortytwo-ui.test.ts
 
@@ -88,7 +92,9 @@ jobs:
           tests/mcp.test.ts tests/mcpChat.test.ts tests/mcpRemote.test.ts
           tests/webSearch.test.ts tests/webSearchChat.test.ts
           tests/webFetch.test.ts tests/webfetchChat.test.ts tests/fork.test.ts tests/todos.test.ts
-          tests/subagent.test.ts tests/taskTool.test.ts
+          tests/subagent.test.ts tests/taskTool.test.ts tests/agentRuns.test.ts tests/chatRecovery.test.ts
+          tests/agentWorkspace.test.ts tests/agentExecution.test.ts tests/backgroundAgents.test.ts
+          tests/jobExecution.test.ts tests/jobLimits.test.ts tests/jobMonitoring.test.ts tests/jobContext.test.ts
           tests/mediaTools.test.ts tests/prepareMediaProject.test.ts tests/mediaChatTool.test.ts
           tests/routineTools.test.ts tests/routineToolsChat.test.ts
           tests/workspaceToolChat.test.ts tests/localRig.test.ts tests/pair.test.ts
@@ -103,6 +109,7 @@ jobs:
           LASERLAB_TEST: '1'
         run: >-
           node --import tsx --test --test-concurrency=1
-          tests/providers-ui.test.ts tests/chatAliasUi.test.ts tests/team.test.ts
+          tests/providers-ui.test.ts tests/chatAliasUi.test.ts tests/team.test.ts tests/agentTree.test.ts
+          tests/agentAccess.test.ts tests/backgroundUi.test.ts
           tests/mediaChat.test.ts tests/preview.test.ts tests/phoneLayout.test.ts
           tests/queue.test.ts tests/chatButtons.test.ts tests/studio.test.ts tests/fortytwo-ui.test.ts

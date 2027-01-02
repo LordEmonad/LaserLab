@@ -984,12 +984,25 @@
   .app .studio .chatHeadActions {
     gap: 4px;
   }
+  /* Keep the 44px Agent access row and its margins above the fold.
+     Give up decorative space before shrinking touch targets or the draft. */
+  .app .studio.emptyStudio .composeArea:has(.agentAccessButton) {
+    --agent-row: 50px;
+  }
   .app
     .studio.emptyStudio
     .composeArea:has(.composer textarea:not(:placeholder-shown), .chatNotice)
     .glassArt {
-    max-height: clamp(72px, calc(var(--ll-height, 100dvh) - 620px), 240px);
+    max-height: clamp(72px, calc(var(--ll-height, 100dvh) - 620px - var(--agent-row, 0px)), 240px);
     object-fit: contain;
+  }
+  @media (height < 742px) {
+    .app
+      .studio.emptyStudio
+      .composeArea:has(.agentAccessButton):has(textarea:not(:placeholder-shown), .chatNotice)
+      .glassArt {
+      display: none;
+    }
   }
   .app .studio.emptyStudio .composeArea:has(.composer textarea:not(:placeholder-shown), .chatNotice) {
     padding-bottom: max(16px, env(safe-area-inset-bottom));

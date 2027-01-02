@@ -101,7 +101,15 @@ export function chatIssues(chat: Conversation | undefined, now: number): Diagnos
     })
   if (last.imgn || last.localDraft || last.team) return notices
   if (!last.end) {
-    const since = Math.max(last.start, last.lastOutput ?? 0, last.activity?.at(-1)?.at ?? 0)
+    const active = last.agents?.filter((a) => !a.end) ?? []
+    if (active.length && active.every((a) => ['paused', 'pausing', 'waiting'].includes(a.status)))
+      return notices
+    const since = Math.max(
+      last.start,
+      last.lastOutput ?? 0,
+      last.activity?.at(-1)?.at ?? 0,
+      ...active.map((a) => a.activity.at(-1)?.at ?? a.start),
+    )
     const seconds = Math.floor((now - since) / 1000)
     const packet = last.lastPacket && now - last.lastPacket < 30_000
     if (seconds >= 45)

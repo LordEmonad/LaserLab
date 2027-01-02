@@ -3,7 +3,11 @@ import { isUtf8 } from 'node:buffer'
 import type { Dirent } from 'node:fs'
 import { lstat, readFile, readdir, realpath } from 'node:fs/promises'
 import { isAbsolute, join, relative, resolve, sep } from 'node:path'
+import { stripVTControlCharacters } from 'node:util'
 import { z } from 'zod'
+import { redact } from './modelPrivacy'
+import { activeSecrets } from './providerPrivacy'
+import { sensitiveText } from './repoSource'
 
 export const AGENT_TOOL_NAMES = ['run_shell', 'read_file', 'glob_files', 'grep_files'] as const
 
@@ -18,7 +22,9 @@ export const agentToolDefs: Array<{
     function: {
       name: 'run_shell',
       description:
-        'Run a shell command in the project folder. Prefer read_file, glob_files or grep_files for inspecting files instead of shell commands. Commands time out after 60 seconds by default (clamped to 1-180) and each output stream is capped at 16000 characters.',
+        'Run an authorized project command ' +
+        (process.platform === 'win32' ? 'in Windows cmd.exe (not PowerShell or Bash). ' : 'in /bin/sh. ') +
+        'Use read_file, glob_files or grep_files for source inspection. Commands time out after 60 seconds by default (clamped to 1-180) and each output stream is capped at 16000 characters.',
       parameters: {
         type: 'object',
         properties: {
@@ -141,6 +147,7 @@ const GREP_TIMEOUT_MS = 30_000
 const GREP_MAX_FILES = 5000
 const GREP_TEXT_LIMIT = 400
 const STREAM_LIMIT = 16000
+const TRUNCATED = '\n…[truncated]'
 const SHELL_TIMEOUT_MAX = 180
 const SHELL_TIMEOUT_DEFAULT = 60
 const SECRET_ENV =
@@ -537,29 +544,113 @@ function shellEnv(): NodeJS.ProcessEnv {
   return env
 }
 
-function streamCollector() {
+function streamCollector(onLine?: () => void) {
   let text = ''
   let truncated = false
   return {
     add(chunk: string) {
       if (truncated) return
-      if (text.length + chunk.length > STREAM_LIMIT) {
-        text += chunk.slice(0, STREAM_LIMIT - text.length)
-        truncated = true
-      } else {
-        text += chunk
-      }
+      const part = chunk.slice(0, STREAM_LIMIT - text.length)
+      text += part
+      truncated = part.length < chunk.length
+      if (onLine && part.includes('\n')) onLine()
     },
-    value() {
-      return truncated ? text + '\n…[truncated]' : text
+    completeLines() {
+      // Keep incomplete lines private, including a credential split across
+      // packets or cut at STREAM_LIMIT. Keep the two pipes independent.
+      return text.slice(0, text.lastIndexOf('\n') + 1)
     },
+    value(secrets?: ReadonlySet<string>) {
+      // A key can be replaced during the command. Mask the original values
+      // before handing the result back to the live chat, including at EOF.
+      const value = secrets ? maskShellCredentials(text, secrets) : text
+      return truncated ? value + TRUNCATED : value
+    },
+  }
+}
+
+function shellSecrets() {
+  // Keep the original credential set masked even if a key changes mid-command.
+  // redact() also checks the current credentials at each flush.
+  const secrets = new Set(activeSecrets())
+  for (const [name, value] of Object.entries(process.env)) {
+    if (value && value.length >= 6 && SECRET_ENV.test(name)) secrets.add(value)
+  }
+  return secrets
+}
+
+function maskShellCredentials(lines: string, secrets: ReadonlySet<string>) {
+  let text = stripVTControlCharacters(lines).replace(/(?![\n\t])[\p{Cc}\p{Cf}]/gu, '')
+  for (const secret of secrets) text = text.replaceAll(secret, '[redacted]')
+  return text
+}
+
+function shellPreview(source: string, lines: string, secrets: ReadonlySet<string>) {
+  if (!lines) return ''
+  let text = redact(maskShellCredentials(lines, secrets), '').trimEnd()
+  if (!text) return ''
+  if (sensitiveText(text)) {
+    text = text
+      .split('\n')
+      .map((line) => (sensitiveText(line) ? '[redacted]' : line))
+      .join('\n')
+  }
+  // Mask before taking a tail so clipping never exposes a partial secret.
+  return source + '\n' + (text.length > 4000 ? '…\n' + text.slice(-4000) : text)
+}
+
+const shellResult = z.strictObject({
+  exitCode: z.int().nullable(),
+  timedOut: z.boolean(),
+  aborted: z.boolean().optional(),
+  stdout: z.string(),
+  stderr: z.string(),
+})
+
+export function shellResultPreview(raw: string): { text: string; problem: boolean } {
+  const unavailable = { text: 'Command result unavailable.', problem: true }
+  // Leave room for JSON escaping without parsing arbitrary-sized messages.
+  if (raw.length > STREAM_LIMIT * 13) return unavailable
+  let value: unknown
+  try {
+    value = JSON.parse(raw)
+  } catch {
+    return unavailable
+  }
+  if (value && typeof value === 'object' && 'error' in value && typeof value.error === 'string') {
+    // Spawn errors can include local paths, arguments or OS diagnostics.
+    const text = value.error.startsWith('Shell access was not granted')
+      ? 'Shell access was not granted.'
+      : value.error === 'Invalid arguments.'
+        ? 'Invalid command arguments.'
+        : 'Command could not run.'
+    return { text, problem: true }
+  }
+  const result = shellResult.safeParse(value)
+  if (!result.success) return unavailable
+  const { exitCode, timedOut, aborted, stdout, stderr } = result.data
+  const interrupted = timedOut || aborted || exitCode === null
+  const status = timedOut ? 'Command timed out' : aborted ? 'Command stopped' : ''
+  const exit = exitCode === null ? (status ? '' : 'No exit code') : 'Exit code ' + exitCode
+  const secrets = shellSecrets()
+  function stream(name: string, text: string) {
+    const truncated = text.endsWith(TRUNCATED)
+    if (truncated) text = text.slice(0, -TRUNCATED.length)
+    if (truncated || interrupted) text = text.slice(0, text.lastIndexOf('\n') + 1)
+    return shellPreview(name, truncated ? text + '…[truncated]' : text, secrets)
+  }
+  return {
+    text: [[status, exit].filter(Boolean).join(' · '), stream('stdout', stdout), stream('stderr', stderr)]
+      .filter(Boolean)
+      .join('\n\n'),
+    problem: interrupted || exitCode !== 0,
   }
 }
 
 export async function runShellTool(
   root: string,
   args: { command: string; timeoutSeconds?: number },
-  opts: { allowed: boolean; signal?: AbortSignal },
+  opts: { allowed: boolean; signal?: AbortSignal; onOutput?: (snapshot: string) => void },
 ): Promise<string> {
   if (!opts.allowed)
     return fail('Shell access was not granted for this turn. Ask the user to enable command permission.')
@@ -578,6 +669,9 @@ export async function runShellTool(
   try {
     child = spawn(WIN ? 'cmd.exe' : '/bin/sh', WIN ? ['/d', '/s', '/c', command] : ['-c', command], {
       cwd: root,
+      // POSIX creates a private process group for this command and its children.
+      // Keep the pipes and process referenced until all output has closed.
+      detached: !WIN,
       windowsHide: true,
       env: shellEnv(),
       stdio: ['ignore', 'pipe', 'pipe'],
@@ -587,17 +681,46 @@ export async function runShellTool(
   }
 
   return await new Promise<string>((resolvePromise) => {
-    const stdout = streamCollector()
-    const stderr = streamCollector()
     let timedOut = false
     let aborted = false
     let finished = false
     let timer: NodeJS.Timeout | undefined
+    let update: NodeJS.Timeout | undefined
+    let previous = ''
+    const secrets = opts.onOutput && shellSecrets()
+    const flush = () => {
+      update = undefined
+      if (!secrets || !opts.onOutput || aborted || timedOut) return
+      const snapshot = [
+        shellPreview('stdout', stdout.completeLines(), secrets),
+        shellPreview('stderr', stderr.completeLines(), secrets),
+      ]
+        .filter(Boolean)
+        .join('\n\n')
+      if (!snapshot || snapshot === previous) return
+      previous = snapshot
+      try {
+        opts.onOutput(snapshot)
+      } catch {
+        // A disconnected observer must not interrupt the command or its cleanup.
+      }
+    }
+    const schedule =
+      secrets &&
+      (() => {
+        if (!finished && !update) update = setTimeout(flush, 200)
+      })
+    const stdout = streamCollector(schedule)
+    const stderr = streamCollector(schedule)
 
     const finish = (result: unknown) => {
       if (finished) return
       finished = true
       if (timer) clearTimeout(timer)
+      if (update) {
+        clearTimeout(update)
+        flush()
+      }
       opts.signal?.removeEventListener('abort', onAbort)
       resolvePromise(json(result))
     }
@@ -628,16 +751,21 @@ export async function runShellTool(
         }
       } else {
         try {
-          child.kill('SIGKILL')
+          process.kill(-pid, 'SIGKILL')
         } catch {
-          /* already exited */
+          try {
+            child.kill('SIGKILL')
+          } catch {
+            /* already exited */
+          }
         }
       }
     }
 
     const onAbort = () => {
-      if (finished) return
+      if (finished || timedOut || aborted) return
       aborted = true
+      if (timer) clearTimeout(timer)
       killTree()
     }
 
@@ -654,8 +782,8 @@ export async function runShellTool(
     child.once('close', (code) => {
       finish({
         exitCode: code,
-        stdout: stdout.value(),
-        stderr: stderr.value(),
+        stdout: stdout.value(secrets),
+        stderr: stderr.value(secrets),
         timedOut,
         ...(aborted ? { aborted: true } : {}),
       })

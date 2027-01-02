@@ -1,0 +1,439 @@
+.agentTree {
+  container: agentTree / inline-size;
+  min-width: 0;
+  margin: 10px 0 12px;
+  color: #d8e5f4;
+  font-size: 13px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+  font-variant-numeric: tabular-nums;
+}
+.agentTree [hidden] {
+  display: none;
+}
+.agentTree svg.lucide {
+  width: 15px;
+  height: 15px;
+}
+.agentTreeTop,
+.agentFacts,
+.agentActions,
+.agentEditor > div {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 7px;
+}
+.agentTreeTop {
+  gap: 6px 12px;
+}
+.agentTree button.agentTreeToggle {
+  padding: 6px 10px;
+  border: 1px solid #2d394a;
+  background: #141d2a;
+  color: #eaf2ff;
+  font-weight: 550;
+  gap: 8px;
+}
+.agentTreeToggle svg:first-child {
+  color: #8bc7ff;
+  transform: rotate(90deg);
+}
+.agentTree .agentChevron {
+  color: #94a7bf;
+  transform: rotate(-90deg);
+}
+.agentTree button[aria-expanded='true'] > .agentChevron {
+  transform: none;
+}
+.agentTree .agentSummary {
+  font-size: 12px;
+}
+.agentCommandCounts {
+  color: #b6c3d7;
+}
+.agentCommandCounts[data-warning='true'] {
+  color: var(--warn);
+}
+.agentSummary[data-state='done'],
+.agentBranch[data-status='done'] {
+  --signal: var(--good);
+}
+.agentSummary[data-state='running'],
+.agentBranch[data-status='running'] {
+  --signal: #7ac6ff;
+}
+.agentSummary[data-state='failed'],
+.agentBranch:is([data-status='failed'], [data-status='interrupted']) {
+  --signal: #ff989b;
+}
+.agentSummary[data-state='paused'],
+.agentBranch:is([data-status='paused'], [data-status='pausing']) {
+  --signal: var(--warn);
+}
+.agentTree .agentSummary,
+.agentTree .agentState,
+.agentTree .agentMark {
+  color: var(--signal, #b6c3d7);
+}
+.agentPanel {
+  --indent: 24px;
+  --elbow: 16px;
+  --row: 42px;
+  --rail-line: 1px solid #39495c;
+  background: #0e151f;
+  border: 1px solid #263446;
+  border-radius: 14px;
+  padding: 5px;
+  margin-top: 7px;
+  max-height: min(60dvh, 620px);
+  overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: #394d69 transparent;
+}
+.agentPanel :is(ul, ol) {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  min-width: 0;
+}
+.agentBranch {
+  position: relative;
+  display: flow-root;
+  --signal: #b6c3d7;
+}
+.agentBranch > ul {
+  margin-left: var(--indent);
+}
+/* Connect siblings even when a parent's details are open. */
+.agentBranch .agentBranch::before,
+.agentBranch .agentBranch:not(:last-child)::after {
+  content: '';
+  position: absolute;
+  left: calc(16px - var(--indent));
+  border-left: var(--rail-line);
+  pointer-events: none;
+}
+.agentBranch .agentBranch::before {
+  top: 0;
+  height: calc(var(--row) / 2);
+  width: var(--elbow);
+  border-bottom: var(--rail-line);
+  border-bottom-left-radius: 8px;
+}
+.agentBranch .agentBranch:not(:last-child)::after {
+  top: calc(var(--row) / 2 - 8px);
+  bottom: 0;
+}
+.agentTree button.agentRow {
+  width: 100%;
+  display: grid;
+  grid-template-columns: 16px minmax(0, 1fr) auto auto 16px;
+  text-align: left;
+  align-items: center;
+  min-height: var(--row);
+  background: transparent;
+  color: #d9e5f3;
+  border: 0;
+  border-radius: 9px;
+  padding: 6px 8px;
+  gap: 9px;
+}
+.agentTree button.agentRow[aria-expanded='true'],
+.agentTree button.agentRow:hover,
+.agentTree .agentEvents summary:hover {
+  background: #192639;
+  color: #fff;
+}
+.agentTree .agentTitle,
+.agentTitle small {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.agentTitle small {
+  color: var(--good);
+  font-weight: 500;
+  flex-shrink: 0;
+}
+.agentTree .agentName {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.agentRow[aria-expanded='true'] .agentName {
+  white-space: normal;
+}
+.agentTree .agentState,
+.agentTree small {
+  font-size: 12px;
+}
+.agentTree time {
+  font: 12px var(--mono);
+  color: #a6b8d0;
+  white-space: nowrap;
+}
+.agentRow time {
+  min-width: 48px;
+  text-align: right;
+}
+.agentDetail {
+  display: grid;
+  gap: 10px;
+  grid-template-columns: minmax(0, 1fr);
+  padding: 11px 13px;
+  background: #0a111b;
+  color: #c5d4e9;
+  border: 1px solid #253347;
+  border-radius: 9px;
+  margin: 4px 0 5px 16px;
+}
+.agentDetail small,
+.agentFacts {
+  color: #a5b7ce;
+}
+.agentFacts {
+  font-size: 12px;
+  gap: 4px 14px;
+}
+.agentFacts strong {
+  color: #acdaff;
+  font-weight: 600;
+}
+.agentFacts span {
+  min-width: 0;
+}
+.agentTree .agentActions button,
+.agentTree .agentEditor button,
+.agentTree .agentChange button {
+  padding: 6px 10px;
+  min-height: 34px;
+  gap: 6px;
+  border-radius: 8px;
+  font-size: 12px;
+  color: #e0ecfc;
+}
+.agentTree .agentActions .agentStop {
+  color: #ffb8b9;
+}
+.agentTree .agentActions button[aria-expanded='true'] {
+  border-color: #4276b4;
+  background: #183557;
+}
+.agentDetail .agentError,
+.agentEvents [data-problem] {
+  color: #ffabae;
+}
+.agentDetail small[role='status'] {
+  color: var(--good);
+}
+.agentEditor textarea {
+  resize: vertical;
+  min-height: 62px;
+  max-height: 24vh;
+  min-width: 0;
+  width: 100%;
+  border: 1px solid #344660;
+  background: #101b2b;
+  border-radius: 8px;
+  padding: 8px 10px;
+  color: white;
+}
+.agentEditor > div {
+  justify-content: space-between;
+  margin-top: 5px;
+}
+.agentBlock > b {
+  font-size: 12px;
+  font-weight: 600;
+  color: #a2bddc;
+}
+.agentBlock > p {
+  white-space: pre-wrap;
+  margin-top: 3px;
+  color: #dce5f2;
+}
+.agentCommand {
+  font-size: 12px;
+  line-height: 1.55;
+  border-radius: 8px;
+  padding: 8px 10px;
+  background: #080c11;
+  border: 1px solid #263d59;
+}
+.agentCommand strong {
+  color: #8ecfff;
+  font-weight: 550;
+}
+.agentCommand code,
+.agentCommand pre {
+  display: block;
+  font: 12px/1.55 var(--mono);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  margin: 4px 0 0;
+  user-select: text;
+}
+.agentCommand pre {
+  max-height: min(26vh, 220px);
+  overflow: auto;
+  color: #e4f0ff;
+}
+.agentChange {
+  border: 1px solid #27374b;
+  border-radius: 9px;
+  margin: 5px 0;
+  padding: 6px;
+  background: #101a28;
+}
+.agentChange > div {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.agentChange > div + div {
+  margin-top: 5px;
+}
+.agentTree .agentChange .agentDiffToggle {
+  flex: 1 1 180px;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto auto;
+  min-width: 0;
+  text-align: left;
+  background: transparent;
+  border: 0;
+  padding: 6px 4px;
+  font: 12px/1.5 var(--mono);
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.agentTree .agentChange .agentDiffToggle:hover {
+  background: #192639;
+}
+.agentChange[data-state='applied'] .agentDiffToggle small {
+  color: var(--good);
+}
+.agentChange .agentCheckWarning {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  margin: 0;
+  padding: 5px 10px;
+  color: var(--warn);
+  font-size: 12px;
+}
+.agentCheckWarning svg {
+  flex-shrink: 0;
+  margin-top: 1px;
+}
+.agentChange .patchScroll {
+  width: 100%;
+  max-height: min(36vh, 300px);
+  font-size: 12px;
+}
+.agentChange > div > span {
+  flex: 1 1 140px;
+  font-size: 12px;
+}
+.agentEvents > li + li {
+  border-top: 1px solid #1e2b3b;
+}
+.agentEvents summary,
+.agentEvent {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto auto;
+  align-items: baseline;
+  gap: 6px;
+  padding: 6px 2px;
+  font-size: 12px;
+}
+.agentEvents summary {
+  min-height: 34px;
+  border-radius: 6px;
+}
+.agentEvents time {
+  min-width: 33px;
+  font-size: 11px;
+}
+.agentEvents .agentHint {
+  display: block;
+  color: #a7bad1;
+  white-space: pre-wrap;
+}
+.agentEvents [data-problem] :is(small, .agentHint) {
+  color: inherit;
+}
+.agentEvents summary > svg {
+  align-self: center;
+  grid-column: 4;
+  color: #9ec2e9;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .agentBranch[data-status='running'] > .agentRow .agentMark {
+    animation: spinChat 1.5s linear infinite;
+  }
+  .agentTree .agentChevron {
+    transition: transform 0.15s;
+  }
+}
+@media (pointer: coarse) {
+  .agentTree
+    :is(
+      button.agentTreeToggle,
+      .agentActions button,
+      .agentEditor button,
+      .agentEvents summary,
+      .agentChange button
+    ) {
+    min-height: 44px;
+  }
+  .agentEditor textarea {
+    font-size: 16px;
+  }
+}
+@container agentTree (width <= 480px) {
+  .agentPanel {
+    --indent: 17px;
+    --elbow: 8px;
+    --row: 54px;
+    padding: 4px;
+  }
+  .agentTree button.agentRow {
+    grid-template-columns: 16px minmax(0, 1fr) auto 14px;
+    gap: 0 7px;
+  }
+  .agentRow :is(.agentMark, .agentChevron) {
+    grid-row: 1 / 3;
+  }
+  .agentRow .agentChevron {
+    grid-column: 4;
+  }
+  .agentRow .agentTitle {
+    grid-column: 2 / 4;
+  }
+  .agentTitle small svg.lucide {
+    display: none;
+  }
+  .agentRow .agentState {
+    grid-column: 2;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .agentDetail {
+    padding: 10px;
+    margin-left: 0;
+  }
+  .agentChange > div > span {
+    flex-basis: 100%;
+  }
+  .agentFacts {
+    column-gap: 9px;
+  }
+  .agentTree .agentActions button {
+    flex: auto;
+    min-height: 42px;
+    padding: 6px 8px;
+  }
+}

@@ -1,0 +1,102 @@
+.jobStatus,
+.jobStatus .jobModes,
+.jobStatus .jobUsage,
+.jobUsage > div,
+.jobStatus .jobRest,
+.jobStatus strong,
+.jobStatus [role='status'] {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px;
+}
+.jobStatus {
+  --job-color: #9cd0ff;
+  justify-content: space-between;
+  margin: 10px 0 12px;
+  padding: 7px 9px;
+  gap: 6px 12px;
+  border: 1px solid #29384c;
+  border-radius: 12px;
+  background: #101824;
+  font-size: 12px;
+  line-height: 1.5;
+  font-variant-numeric: tabular-nums;
+}
+.jobStatus svg.lucide {
+  width: 14px;
+  height: 14px;
+}
+.jobStatus strong {
+  flex-wrap: nowrap;
+  padding: 2px 7px;
+  border-radius: 6px;
+  font-weight: 650;
+}
+.jobStatus .jobYolo {
+  color: #ffd098;
+  background: #422d1c;
+  letter-spacing: 0.025em;
+}
+.jobStatus .jobPersistent {
+  color: #acdbff;
+  background: #193355;
+}
+.jobStatus [role='status'] {
+  flex-wrap: nowrap;
+  color: var(--job-color);
+  padding: 2px 3px;
+  font-weight: 550;
+}
+.jobStatus[data-state='complete'] {
+  --job-color: var(--good);
+}
+.jobStatus[data-state='blocked'] {
+  --job-color: var(--warn);
+}
+.jobStatus:is([data-state='failed'], [data-state='interrupted']) {
+  --job-color: #ff989b;
+}
+.jobStatus:is([data-state='limited'], [data-state='stopped']) {
+  --job-color: #b7c5d8;
+}
+.jobStatus .jobUsage,
+.jobStatus .jobRest {
+  color: #b6c8df;
+  gap: 3px 12px;
+  padding: 0 3px;
+}
+.jobUsage > div {
+  gap: inherit;
+}
+.jobUsage span,
+.jobUsage time {
+  white-space: nowrap;
+}
+.jobUsage time {
+  color: #dceaff;
+  font: inherit;
+}
+.jobStatus[data-state='resting'] {
+  --job-color: #9bdfd2;
+}
+.jobStatus .jobRest {
+  width: 100%;
+  border-top: 1px solid #29384c;
+  padding-top: 6px;
+  text-wrap: balance;
+}
+.jobRest [role='timer'] {
+  color: var(--job-color);
+  font-weight: 550;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .jobStatus[data-state='working'] [role='status'] svg {
+    animation: jobRotate 1.5s linear infinite;
+  }
+}
+@keyframes jobRotate {
+  to {
+    transform: rotate(360deg);
+  }
+}

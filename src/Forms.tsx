@@ -1,5 +1,6 @@
 import { Providers } from './Providers'
 import { FortytwoKey } from './FortytwoKey'
+import { AgentLimitsSettings } from './AgentLimits'
 import { useState, useRef, useEffect, type FormEvent } from 'react'
 import { ArrowUpRight, Check, ChevronRight, Plus, X, Pencil } from 'lucide-react'
 import type { Project, Settings as Config } from '../shared'
@@ -89,6 +90,7 @@ export function Settings() {
           {providers && <Providers refresh={refresh} close={() => manageProviders(false)} />}
         </div>
       </Panel>
+      {state.workspaceId && <AgentLimitsSettings key={state.workspaceId} workspace={state.workspaceId} />}
       <StudioSettings />
       <TabDraftSettings workspace={state.workspaceId} />
       <ImgnEntry settings />

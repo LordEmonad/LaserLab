@@ -1,8 +1,12 @@
 import './activity.css'
 import './finish.css'
-import { chatProvider, exemptChat, isLocalChat } from '../chatRouting'
+import { exemptChat, isLocalChat } from '../chatRouting'
+import { TurnActivity } from './TurnActivity'
+import { AgentTree } from './AgentTree'
+import { BackgroundAgents } from './BackgroundAgents'
+import { JobStatus } from './JobStatus'
 import { ImgnTurn } from './ImgnTurn'
-import { Fragment, useEffect, useMemo, useState, useRef, type ReactNode } from 'react'
+import { Fragment, useMemo, useState, useRef, type ReactNode } from 'react'
 import {
   Check,
   CircleAlert,
@@ -30,7 +34,7 @@ import {
 import Markdown from 'react-markdown'
 import gfm from 'remark-gfm'
 import { PlayResults } from './Playtest'
-import { claimsSaved, runSummary, type ChatTurn, type Conversation, type CodePatch } from '../chat'
+import { claimsSaved, type ChatTurn, type Conversation, type CodePatch } from '../chat'
 import { api, useLab } from './context'
 import { detectLang, highlight, type Token } from './highlight'
 import './todos.css'
@@ -721,175 +725,15 @@ export function Answer({ text }: { text: string }) {
     </div>
   )
 }
-function Timeline({ t }: { t: ChatTurn }) {
-  const [now, tick] = useState(Date.now)
-  const scroll = useRef<HTMLDivElement>(null),
-    follow = useRef(true)
-  useEffect(() => {
-    const el = scroll.current
-    if (el && follow.current && !t.end) el.scrollTop = el.scrollHeight
-  }, [t])
-  useEffect(() => {
-    if (t.end) return
-    const timer = window.setInterval(() => tick(Date.now()), 500)
-    return () => clearInterval(timer)
-  }, [t.end])
-  const events = t.activity ?? []
-  const span = (at: number) => {
-    const elapsed = Math.max(0, at - t.start) / 1000
-    return elapsed < 60
-      ? elapsed.toFixed(1) + 's'
-      : Math.floor(elapsed / 60) + 'm ' + Math.floor(elapsed % 60) + 's'
-  }
-  const latest = events.at(-1)
-  const status = t.patch && t.patch.state !== 'pending' ? outcomeLabel(t.patch) : t.status
-  const provider = chatProvider(t.model)
-  // Keepalives can arrive for minutes before the first model update. Measure
-  // silence from this request, even after a tool call earlier in the turn.
-  const streaming =
-    !t.end &&
-    !t.imgn &&
-    [
-      'Waiting for output',
-      'Model processing',
-      'Preparing response',
-      'Receiving tool call',
-      'Writing reply',
-    ].includes(t.status)
-  const since = streaming
-    ? (t.lastOutput ??
-      (t.status === 'Waiting for output'
-        ? events.findLast((row) => row.label === 'Stream connected')?.at
-        : undefined))
-    : undefined
-  const seconds = since === undefined ? 0 : Math.max(0, Math.floor((now - since) / 1000))
-  const quiet = seconds >= 45
-  const lastUpdate = Math.max(
-    latest?.at ?? t.start,
-    streaming ? (t.lastOutput ?? (t.status === 'Waiting for output' ? 0 : (t.lastPacket ?? 0))) : 0,
-  )
-  const recentPacket = !!t.lastPacket && now - t.lastPacket < 30000
-  const duration = (seconds >= 60 ? Math.floor(seconds / 60) + 'm ' : '') + (seconds % 60) + 's'
-  const progress = runSummary(t)
-  const age = t.lastOutput ? Math.max(0, Math.floor((now - t.lastOutput) / 1000)) : undefined
-  const live = !t.end && !t.imgn && !t.team
-  return (
-    <>
-      {live && (
-        <section aria-label="Live progress" className={'liveRun' + (quiet ? ' stillRun' : '')}>
-          <div className="liveRunTitle">
-            <span className="liveDot" />
-            <b>{quiet ? 'Waiting for output' : progress.stage}</b>
-            <time>{span(now)}</time>
-          </div>
-          <div className="liveRunFacts">
-            <span>Request {Math.max(1, t.usage.calls)}</span>
-            {t.liveSteer && <span>Live steering available</span>}
-            {progress.metric && <span>{progress.metric}</span>}
-            {age !== undefined && streaming && (
-              <span>{age < 2 ? 'Updated just now' : 'Last update ' + age + 's ago'}</span>
-            )}
-          </div>
-          {quiet ? (
-            <p>
-              {recentPacket
-                ? 'Connected, but the model has paused sending output.'
-                : 'No recent connection activity. You can wait or stop this run.'}
-            </p>
-          ) : (
-            progress.detail && <p>{progress.detail}</p>
-          )}
-          {!!progress.queued && (
-            <p className="runQueue">
-              {progress.queued} {progress.queued === 1 ? 'change' : 'changes'} queued for the next request.
-              The current response will finish first.
-            </p>
-          )}
-        </section>
-      )}
-      <details className={quiet ? 'trace traceQuiet' : 'trace'}>
-        <summary>
-          <span className={t.end || quiet ? '' : 'liveDot'} />
-          <b>
-            {live && !quiet
-              ? 'Activity'
-              : quiet
-                ? 'No new output for ' + duration
-                : t.end
-                  ? t.status === 'Complete'
-                    ? 'Activity'
-                    : 'Activity · ' + status
-                  : t.status}
-          </b>
-          <span>
-            {quiet
-              ? recentPacket
-                ? 'Packets only'
-                : 'Stream quiet'
-              : events.length + ' events' + (live ? '' : ' · ' + span(t.end ?? now))}
-          </span>
-          <ChevronDown />
-        </summary>
-        <div
-          className="traceBody"
-          ref={scroll}
-          onScroll={(e) => {
-            const el = e.currentTarget
-            follow.current = el.scrollHeight - el.clientHeight - el.scrollTop < 36
-          }}
-        >
-          <div className="traceIntro">
-            {t.imgn
-              ? 'Local activity and imgnAI status updates.'
-              : 'Local activity and ' + provider + ' updates. Private model reasoning is unavailable.'}
-          </div>
-          {events.map((row, i) => (
-            <div key={i} className={'traceRow' + (row.problem ? ' problem' : '')}>
-              <time title={new Date(row.at).toLocaleString()}>{span(row.at)}</time>
-              <div>
-                <b>{row.label}</b>
-                {row.detail && <small>{row.detail}</small>}
-              </div>
-            </div>
-          ))}
-          {quiet && (
-            <div className="traceWait">
-              {recentPacket
-                ? 'Connection data is arriving from ' + provider + ', but there are no new model updates.'
-                : 'No recent data from ' + provider + '. The connection may have stalled.'}
-              {' You can keep waiting or stop the reply.'}
-              {t.usage.hold > 0 && ' If you stop, check provider usage before retrying.'}
-            </div>
-          )}
-          {!quiet && !t.end && latest && now - lastUpdate > 3000 && (
-            <small>
-              {t.imgn
-                ? 'Waiting for imgnAI to report the next update…'
-                : t.status === 'Waiting for output'
-                  ? provider +
-                    ' has not returned text or a tool call yet. ' +
-                    (t.lastPacket
-                      ? 'Last stream packet ' +
-                        Math.max(0, Math.floor((now - t.lastPacket) / 1000)) +
-                        's ago.'
-                      : '')
-                  : t.status === 'Connecting'
-                    ? 'Contacting ' + provider + '…'
-                    : t.status.includes('Checking')
-                      ? 'Running local checks…'
-                      : 'Waiting for another update…'}
-            </small>
-          )}
-          {t.end && t.status === 'Interrupted' && <small>Interrupted · Check usage before retrying.</small>}
-        </div>
-      </details>
-    </>
-  )
+function renderAgentDiff(diff: string) {
+  return <DiffView lines={patchLines(diff)} label="Agent diff" />
 }
+
 export function Turn({
   t,
   id,
   onChange,
+  onOpenChat,
   onReuse,
   onRewind,
   onFork,
@@ -901,6 +745,7 @@ export function Turn({
   t: ChatTurn
   id: string
   onChange: (chat: Conversation) => void
+  onOpenChat?: (id: string) => void
   onReuse: (t: ChatTurn, light?: boolean) => void
   onRewind?: (t: ChatTurn) => void
   onFork?: (t: ChatTurn) => void
@@ -1029,8 +874,18 @@ export function Turn({
             {t.omitted} earlier or unfinished {t.omitted === 1 ? 'turn' : 'turns'} excluded from context
           </small>
         )}
+        {t.job && <JobStatus turn={t} job={t.job} />}
+        {(t.background || !!t.backgrounds?.length) && (
+          <BackgroundAgents turn={t} chatId={id} onOpenChat={onOpenChat} />
+        )}
+        {!!t.agents?.length && (
+          <AgentTree turn={t} chatId={id} busy={busy} onChange={onChange} renderDiff={renderAgentDiff} />
+        )}
         {t.activity ? (
-          <Timeline t={t} />
+          <TurnActivity
+            t={t}
+            status={t.patch && t.patch.state !== 'pending' ? outcomeLabel(t.patch) : t.status}
+          />
         ) : (
           t.actions.length > 0 && (
             <details className="actions" open={!t.end}>

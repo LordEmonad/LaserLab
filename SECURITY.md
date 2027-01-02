@@ -1,6 +1,6 @@
 # Reporting security problems
 
-**Desktop downloads** · The preview has no Apple notarization or Windows publisher signature. Download only from the [official release](https://github.com/LordEmonad/LaserLab/releases/tag/v0.3.0-preview.3). Check the SHA-256 values there before approving a download. Stop if your system detects malware or damage. Keep launcher logs private. The app signs in to the local workspace with a one-use ticket. Keep WebView2 profile data and Mac website data private too.
+**Desktop downloads** · The preview has no Apple notarization or Windows publisher signature. Download only from the [official release](https://github.com/LordEmonad/LaserLab/releases/tag/v0.3.0-preview.4). Check the SHA-256 values there before approving a download. Stop if your system detects malware or damage. Keep launcher logs private. The app signs in to the local workspace with a one-use ticket. Keep WebView2 profile data and Mac website data private too.
 
 **Mac launcher** · The disk image contains the app and reviewed project files. Its local signature covers the project archive. The source ZIP launcher runs files from the selected folder, including the package install and build scripts. Only choose a trusted checkout. Both verify the Node.js download against a pinned checksum for the selected CPU. The [Mac guide](docs/Setup.md#macos) links to the Privacy & Security pane. It cannot change any security preferences.
 
@@ -27,6 +27,9 @@ The [private phone gateway](docs/Phone.md) grants workspace access to permitted 
 If an API key may have leaked, revoke it at the provider and check usage. Remove or replace the key in LaserLab and any server environment that supplies it. Restart the worker after changing environment credentials. Disabling a provider in LaserLab leaves credentials intact and keeps the Codex CLI signed in.
 
 ## Review what can run
+
+- **YOLO** lets the lead and nested work agents edit files and run commands under your account for the current message. Commands can affect other folders. Undo only covers recorded file edits. Use a trusted project and keep a backup.
+- **Persistent** can keep spending credits while working toward a goal. Set a spending limit before starting. Stop ends the job and leaves completed work in place.
 
 - **Plan** with a trusted project before asking for edits. Direct folder creation, moves and deletions can run immediately even in **Review first**. Deletion can clear a whole project and has no undo. Keep separate backups and test on a disposable project. [Agent tools and permissions](docs/Agent-tools.md)
 - Review project rules, scripts and formatter configuration. Prettier can load executable project configuration. Local MCP servers launch programs and remote MCP servers can receive tool inputs. Inspect each server, plugin and permission before enabling it.

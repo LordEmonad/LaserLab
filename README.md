@@ -33,7 +33,7 @@ Open a project in **Plan** mode to investigate. Switch back to editing to reques
 
 ## Quick start
 
-Choose your computer on the [download page](https://foundation.emonad.lol/laserlab/). The setup guide opens while the file downloads. The preview has no Apple notarization or Windows publisher signature. Check that you trust the original [release](https://github.com/LordEmonad/LaserLab/releases/tag/v0.3.0-preview.3) before opening it.
+Choose your computer on the [download page](https://foundation.emonad.lol/laserlab/). The setup guide opens while the file downloads. The preview has no Apple notarization or Windows publisher signature. Check that you trust the original [release](https://github.com/LordEmonad/LaserLab/releases/tag/v0.3.0-preview.4) before opening it.
 
 | Where you want to work | How to start |
 | --- | --- |
@@ -71,7 +71,10 @@ The workspace lives on your computer. Hosted models and online tools receive the
 
 ## Work on a project
 
-- **Investigate.** Choose **Open folder**, inspect **Project map & notes**, then turn on **Plan**. Mention an eligible file with `@file` or ask a read-only subagent to trace a behavior.
+- **Investigate.** Choose **Open folder**, inspect **Project map & notes**, then turn on **Plan**. Mention an eligible file with `@file` to focus the investigation.
+- **Delegate in chat.** Ask Fortytwo to “use two subagents in parallel” with or without a project. Open the [subagent tree](docs/Chat.md#use-subagents-in-chat) to inspect their work. Calls can start immediately. Use `/team` for a text review with a cost preview.
+- **Run a background agent.** [Ask for a linked worker](docs/Chat.md#run-agents-in-the-background) or use **Agent access → Run in background** for an independent chat. Keep LaserLab running. Optional **Edit files** and **Run commands** apply to one message and its nested agents. Edits are immediate. Commands run as you, can affect files outside the project and have no LaserLab undo.
+- **Set a [Persistent goal](docs/Chat.md#use-yolo-and-persistent).** Type `/goal` followed by your request. Check progress and command outcomes in the agent tree. Spending limits apply. For trusted projects, **Agent access → YOLO** grants immediate edits and commands for that job.
 - **Change direction.** Choose **Steer** to adjust active work or **Queue** to send the next message after the current reply. Use **Ctrl+K** to find a conversation. Branch, rewind or compact a long chat.
 - **Test a draft.** Ask for a specific interaction and expected result. Use [Test draft](docs/Chat.md#test-a-draft-before-writing-files) to collect browser findings. In **Play draft**, choose **Point out an issue** to mark a frame. Review the diff, skipped checks and any sharing options.
 - **Extend the agent.** Add project rules, skills, slash commands, MCP servers and plugin tools. Check what each can access in the [agent guide](docs/Agent-tools.md). Use [routines](docs/Workflows.md#routines) for recurring checks.

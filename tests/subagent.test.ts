@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { resolve } from 'node:path'
 import { setTimeout as wait } from 'node:timers/promises'
 import type { ProjectAgent } from '../server/agents'
@@ -10,12 +10,14 @@ process.env.FORTYTWO_API_KEY = 'test-only-never-send'
 
 const { runSubagent } = await import('../server/subagent')
 const { ModelError } = await import('../server/modelStream')
+const { codeTools, editPlan } = await import('../server/chatCode')
+const { agentToolDefs } = await import('../server/agentTools')
 
 type ToolCallInput = { id: string; name: string; arguments: string }
 type UsageInput = { prompt_tokens: number; completion_tokens: number; cached?: number; searches?: number }
 type UsageDelta = { input: number; cached: number; output: number; searches: number; cost: number }
 type MessageView = { role?: string; content?: unknown; tool_call_id?: string; tool_calls?: unknown }
-type ToolView = { type?: unknown; function?: { name?: unknown } }
+type ToolView = { type?: unknown; function?: { name?: unknown; parameters?: unknown } }
 type RequestBody = {
   model?: unknown
   messages?: MessageView[]
@@ -401,4 +403,588 @@ test('subagent stops at maxSteps without sending another request', { timeout: 30
     global.fetch = real
     await rm(root, { recursive: true, force: true })
   }
+})
+
+const chatOnly = { model: 'fortytwo/laser-blue', effort: 'medium', prompt: 'Compare two ideas.' }
+const taskTool = { type: 'function', function: { name: 'task', parameters: { type: 'object' } } }
+
+test(
+  'rootless subagents release the parent slot, run sibling tasks concurrently and retain tool order',
+  { timeout: 20000 },
+  async (t) => {
+    const queue: StreamCall[] = []
+    t.after(mockFetch(queue, []))
+    const events: string[] = []
+    const blocked: string[] = []
+    const pending = runSubagent({
+      ...chatOnly,
+      taskTool,
+      beforeCall: async () => ({
+        maxTokens: 512,
+        finish: (status) => events.push(status),
+      }),
+      delegate: async (args) => {
+        const prompt = (args as { prompt: string }).prompt
+        events.push(prompt)
+        const child = await runSubagent({ ...chatOnly, prompt })
+        return JSON.stringify({ answer: child.answer })
+      },
+      onTool: (name) => (result, problem) => {
+        if (problem) blocked.push(name)
+        assert.doesNotMatch(result, /test-only-never-send/)
+      },
+    })
+    const first = await nextCall(queue)
+    assert.deepEqual(
+      first.body.tools?.map((tool) => tool.function?.name),
+      ['task'],
+    )
+    assert.equal(first.body.max_tokens, 512)
+    first.finishTools([
+      { id: 'a', name: 'task', arguments: '{"prompt":"first"}' },
+      { id: 'b', name: 'read_file', arguments: '{"path":"package.json"}' },
+      { id: 'c', name: 'task', arguments: '{"prompt":"second"}' },
+      { id: 'd', name: 'webfetch', arguments: '{"url":"https://example.com"}' },
+    ])
+    const left = await nextCall(queue)
+    const right = await nextCall(queue)
+    assert.deepEqual(events, ['billed', 'first', 'second'])
+    assert.equal(left.body.tools, undefined)
+    assert.equal(right.body.tools, undefined)
+    right.finishText('right result')
+    left.finishText('left result')
+    const next = await nextCall(queue)
+    const tools = next.body.messages!.filter((m) => m.role === 'tool')
+    assert.deepEqual(
+      tools.map((m) => m.tool_call_id),
+      ['a', 'b', 'c', 'd'],
+    )
+    assert.match(String(tools[0].content), /left result/)
+    assert.match(String(tools[2].content), /right result/)
+    assert.deepEqual(blocked, ['read_file', 'webfetch'])
+    next.finishText('Combined answer')
+    const result = await pending
+    assert.equal(result.answer, 'Combined answer')
+    assert.deepEqual(events, ['billed', 'first', 'second', 'billed'])
+    assert.equal(result.usage.calls, 2)
+  },
+)
+
+test('subagent restrictions are applied both when advertising and after a pause before dispatch', async (t) => {
+  const root = await fixture()
+  t.after(() => rm(root, { recursive: true, force: true }))
+  const queue: StreamCall[] = []
+  t.after(mockFetch(queue, []))
+  let paused = false
+  let calls = 0
+  const pending = runSubagent({
+    ...chatOnly,
+    root,
+    taskTool,
+    delegate: async () => {
+      calls++
+      return '{}'
+    },
+    allowTool: (name) => !paused && name === 'read_file',
+    beforeTools: async () => {
+      paused = true
+    },
+  })
+  const first = await nextCall(queue)
+  assert.deepEqual(
+    first.body.tools?.map((tool) => tool.function?.name),
+    ['read_file'],
+  )
+  first.finishTools([
+    { id: 'a', name: 'task', arguments: '{}' },
+    { id: 'b', name: 'read_file', arguments: '{"path":"src/app.ts"}' },
+  ])
+  const second = await nextCall(queue)
+  const tools = second.body.messages!.filter((m) => m.role === 'tool')
+  assert.equal(tools.length, 2)
+  for (const m of tools) assert.match(String(m.content), /not available/)
+  assert.equal(calls, 0)
+  second.finishText('No access')
+  assert.equal((await pending).answer, 'No access')
+})
+
+test('steering during a final answer appends context, pause alone never spends another request', async (t) => {
+  const queue: StreamCall[] = []
+  const requests: RequestBody[] = []
+  t.after(mockFetch(queue, requests))
+  const updates: string[] = []
+  let resume: (() => void) | undefined
+  let pause = false
+  const pending = runSubagent({
+    ...chatOnly,
+    checkpoint: async () => {
+      if (pause)
+        await new Promise<void>((resolve) => {
+          resume = resolve
+        })
+      return updates.splice(0)
+    },
+  })
+  const first = await nextCall(queue)
+  updates.push('Please include a reason.')
+  first.finishText('Choose A.')
+  const second = await nextCall(queue)
+  assert.deepEqual(second.body.messages?.slice(-2), [
+    { role: 'assistant', content: 'Choose A.' },
+    { role: 'user', content: 'Please include a reason.' },
+  ])
+  pause = true
+  second.finishText('Choose A for simplicity.')
+  for (let i = 0; i < 100 && !resume; i++) await wait(10)
+  assert(resume)
+  resume()
+  assert.equal((await pending).answer, 'Choose A for simplicity.')
+  assert.equal(requests.length, 2)
+})
+
+test('subagent rejects secrets before reservation, blocks split echoes, and accounts for uncertain streams', async (t) => {
+  const real = global.fetch
+  t.after(() => {
+    global.fetch = real
+  })
+  const finished: string[] = []
+  let holds = 0
+  let charged = 0
+  const config = {
+    ...chatOnly,
+    beforeCall: async () => {
+      holds++
+      return {
+        maxTokens: 512,
+        finish: (status: string) => {
+          finished.push(status)
+        },
+      }
+    },
+    onUsage: () => {
+      charged++
+    },
+  }
+  global.fetch = async () => {
+    throw Error('No request expected')
+  }
+  const blocked = await runSubagent({ ...config, prompt: 'test-only-never-send' })
+  assert.match(blocked.error ?? '', /credentials/)
+  assert.equal(holds, 0)
+  global.fetch = async () => new Response(null, { status: 429 })
+  assert.match((await runSubagent(config)).error ?? '', /429/)
+  global.fetch = async () => new Response(null, { status: 504 })
+  assert.match((await runSubagent(config)).error ?? '', /504/)
+  global.fetch = async () => sseResponse(['[DONE]'])
+  assert.match((await runSubagent(config)).error ?? '', /usage/)
+  global.fetch = async () =>
+    sseResponse([
+      { choices: [{ delta: { reasoning_content: 'private trace', content: 'Hello test-only-' } }] },
+      { choices: [{ delta: { content: 'never-send' }, finish_reason: 'stop' }] },
+      { choices: [], usage: usagePayload(defaultUsage) },
+      '[DONE]',
+    ])
+  let live = ''
+  const result = await runSubagent({
+    ...config,
+    onText: (delta) => {
+      live += delta
+    },
+  })
+  assert.match(result.error ?? '', /credential/)
+  assert.equal(result.answer, '')
+  assert.equal(live, 'Hello ')
+  assert.equal(charged, 1)
+  const controller = new AbortController()
+  await assert.rejects(
+    runSubagent({ ...config, signal: controller.signal, onUsage: () => controller.abort() }),
+    { name: 'AbortError' },
+  )
+  assert.equal(holds, 5)
+  assert.deepEqual(finished, ['rejected', 'unknown', 'unknown', 'billed', 'billed'])
+})
+
+test('a hidden credential in a later tool call blocks the entire batch before delegation or logging', async (t) => {
+  const queue: StreamCall[] = []
+  t.after(mockFetch(queue, []))
+  let starts = 0
+  const pending = runSubagent({
+    ...chatOnly,
+    taskTool,
+    delegate: async () => {
+      starts++
+      return '{}'
+    },
+    onTool: () => {
+      starts++
+      return () => {}
+    },
+  })
+  const first = await nextCall(queue)
+  first.finishTools([
+    { id: 'a', name: 'task', arguments: '{"prompt":"first"}' },
+    { id: 'b', name: 'task', arguments: '{"prompt":"test-only-\\u006eever-send"}' },
+  ])
+  const result = await pending
+  assert.match(result.error ?? '', /credential/)
+  assert.equal(starts, 0)
+  assert.equal(result.usage.calls, 1)
+})
+
+test('a failed child is visible alongside its partial answer without stopping its sibling', async (t) => {
+  const queue: StreamCall[] = []
+  t.after(mockFetch(queue, []))
+  const events: string[] = []
+  const pending = runSubagent({
+    ...chatOnly,
+    taskTool,
+    delegate: async (args) =>
+      JSON.stringify(args === 'first' ? { answer: 'partial', error: 'stopped' } : { answer: 'complete' }),
+    onTool: (_name, args) => (_result, problem) => {
+      events.push(args + ' ' + problem)
+    },
+  })
+  const first = await nextCall(queue)
+  first.finishTools([
+    { id: 'a', name: 'task', arguments: '"first"' },
+    { id: 'b', name: 'task', arguments: '"second"' },
+  ])
+  const second = await nextCall(queue)
+  const results = second.body.messages!.filter((m) => m.role === 'tool')
+  assert.match(String(results[0].content), /partial/)
+  assert.match(String(results[1].content), /complete/)
+  assert.deepEqual(events, ['"first" true', '"second" false'])
+  second.finishText('One check remained inconclusive.')
+  assert.equal((await pending).error, undefined)
+})
+
+test('coding workers submit complete drafts for review, recover from invalid edits and leave files intact', async (t) => {
+  const root = await fixture()
+  t.after(() => rm(root, { recursive: true, force: true }))
+  const queue: StreamCall[] = []
+  t.after(mockFetch(queue, []))
+  const file = 'src/app.ts'
+  const original = await readFile(resolve(root, file), 'utf8')
+  const edits = [{ file, before: 'ready = true', after: 'ready = false' }]
+  const drafts: unknown[] = []
+  const events: [string, boolean | undefined][] = []
+  const pending = runSubagent({
+    ...chatOnly,
+    root,
+    prompt: 'Start with ready set to false.',
+    submitDraft: async (input) => {
+      const draft = editPlan('propose_edits', input)
+      drafts.push(draft)
+      if (drafts.length === 1)
+        throw new ModelError(
+          'Edit 1 failed. Draft retained for this turn. Use repair_edit with index 1 and an exact unique before. Omit after to reuse it, or replace both fields. Read around line 1. test-only-never-send',
+        )
+      return JSON.stringify({ draft: 'draft-123' })
+    },
+    onTool: () => (result, problem) => {
+      events.push([result, problem])
+    },
+  })
+  const first = await nextCall(queue)
+  const tools = first.body.tools!
+  const proposal = codeTools.find((def) => def.function.name === 'propose_edits')!
+  const submit = tools.find((def) => def.function?.name === 'submit_draft')
+  assert.deepEqual(submit?.function?.parameters, proposal.function.parameters)
+  assert.ok(!tools.some((def) => def.function?.name === 'propose_edits'))
+  assert.match(
+    String(first.body.messages![0].content),
+    /submit_draft.*original files.*resubmit all edits.*review/,
+  )
+  const name = 'submit_draft'
+  first.finishTools([{ id: 'a', name, arguments: '{"edits":[]}' }])
+  const second = await nextCall(queue)
+  assert.match(String(second.body.messages!.at(-1)?.content), /Invalid arguments/)
+  const wrong = { edits: [{ ...edits[0], before: 'ready = missing' }] }
+  second.finishTools([{ id: 'b', name, arguments: JSON.stringify(wrong) }])
+  const third = await nextCall(queue)
+  assert.match(
+    String(third.body.messages!.at(-1)?.content),
+    /Edit 1 failed.*resubmit all edits.*Read around line 1.*redacted/,
+  )
+  assert.doesNotMatch(String(third.body.messages!.at(-1)?.content), /repair_edit|retained|Omit after/)
+  assert.doesNotMatch(JSON.stringify(third.body), /test-only-never-send/)
+  third.finishTools([{ id: 'c', name, arguments: JSON.stringify({ edits }) }])
+  const fourth = await nextCall(queue)
+  assert.equal(fourth.body.messages!.at(-1)?.content, '{"draft":"draft-123"}')
+  fourth.finishText('Review draft-123.')
+  assert.equal((await pending).answer, 'Review draft-123.')
+  assert.deepEqual(drafts, [wrong, { edits }])
+  assert.deepEqual(
+    events.map(([, problem]) => problem),
+    [true, true, false],
+  )
+  assert.doesNotMatch(JSON.stringify(events), /test-only-never-send/)
+  assert.equal(await readFile(resolve(root, file), 'utf8'), original)
+})
+
+test('submit_draft requires a project, an explicit callback and permission at dispatch', async (t) => {
+  const root = await fixture()
+  t.after(() => rm(root, { recursive: true, force: true }))
+  const queue: StreamCall[] = []
+  t.after(mockFetch(queue, []))
+  let attempts = 0
+  const submitDraft = async () => {
+    attempts++
+    return '{}'
+  }
+  for (const mode of ['rootless', 'read-only', 'denied', 'revoked']) {
+    let allowed = mode !== 'denied'
+    const pending = runSubagent({
+      ...chatOnly,
+      root: mode === 'rootless' ? undefined : root,
+      submitDraft: mode === 'read-only' ? undefined : submitDraft,
+      allowTool: (name) => name === 'submit_draft' && allowed,
+      beforeTools: async () => {
+        if (mode === 'revoked') allowed = false
+      },
+    })
+    const first = await nextCall(queue)
+    assert.equal(!!first.body.tools?.some((def) => def.function?.name === 'submit_draft'), mode === 'revoked')
+    if (mode !== 'revoked') assert.match(String(first.body.messages![0].content), /read-only/)
+    first.finishTools([{ id: 'a', name: 'submit_draft', arguments: '{"edits":[]}' }])
+    const second = await nextCall(queue)
+    assert.match(String(second.body.messages!.at(-1)?.content), /not available/)
+    second.finishText('Unable to submit.')
+    assert.equal((await pending).error, undefined)
+  }
+  assert.equal(attempts, 0)
+})
+
+test('instructions arriving while a slot is queued are included and checked for credentials', async (t) => {
+  const requests: RequestBody[] = []
+  const queue: StreamCall[] = []
+  t.after(mockFetch(queue, requests))
+  const finished: string[] = []
+  const run = (update: string) =>
+    runSubagent({
+      ...chatOnly,
+      beforeCall: async () => ({
+        maxTokens: 1000,
+        updates: [update],
+        finish: (status) => finished.push(status),
+      }),
+    })
+  const pending = run('New instruction')
+  const first = await nextCall(queue)
+  assert.deepEqual(first.body.messages!.at(-1), { role: 'user', content: 'New instruction' })
+  first.finishText('Done.')
+  assert.equal((await pending).error, undefined)
+  assert.match((await run('test-only-never-send')).error ?? '', /credentials/)
+  assert.equal(requests.length, 1)
+  assert.deepEqual(finished, ['billed', 'rejected'])
+})
+
+test('authorized edits and commands refresh source reads, mask live output and report actual exit status', async (t) => {
+  const root = await fixture()
+  t.after(() => rm(root, { recursive: true, force: true }))
+  const queue: StreamCall[] = []
+  t.after(mockFetch(queue, []))
+  const file = 'src/app.ts'
+  const edit = { edits: [{ file, before: 'ready = true', after: 'ready = false' }] }
+  const steps: unknown[] = []
+  const live: string[] = []
+  const finished: [string, string, boolean | undefined][] = []
+  let late: ((snapshot: string) => void) | undefined
+  const pending = runSubagent({
+    ...chatOnly,
+    root,
+    allowTool: () => true,
+    applyEdits: async (input) => {
+      steps.push(input)
+      await writeFile(resolve(root, file), 'export const ready = false\n')
+      return '{"status":"applied"}'
+    },
+    runShell: async (input, output) => {
+      steps.push(input)
+      late = output
+      output('stdout\nworking\u001b[0m test-only-never-send')
+      await writeFile(resolve(root, file), 'export const completed = false\n')
+      return JSON.stringify({
+        exitCode: 7,
+        timedOut: false,
+        stdout: 'output test-only-never-send',
+        stderr: 'check failed\npassword=abc123456\n',
+      })
+    },
+    onToolOutput: (value) => live.push(value),
+    onTool: (name) => (result, problem) => {
+      finished.push([name, result, problem])
+    },
+  })
+  const first = await nextCall(queue)
+  const offered = first.body.tools!
+  const tool = (name: string) => offered.find((def) => def.function?.name === name)
+  assert.deepEqual(
+    tool('run_shell'),
+    agentToolDefs.find((def) => def.function.name === 'run_shell'),
+  )
+  assert.deepEqual(
+    tool('apply_edits')?.function?.parameters,
+    codeTools.find((def) => def.function.name === 'propose_edits')!.function.parameters,
+  )
+  assert.equal(tool('submit_draft'), undefined)
+  assert.equal(tool('propose_edits'), undefined)
+  const system = String(first.body.messages![0].content)
+  assert.match(system, /apply_edits.*immediately.*run_shell/)
+  assert.doesNotMatch(system, /submit_draft|read-only/)
+  first.finishTools([
+    { id: 'a', name: 'apply_edits', arguments: JSON.stringify(edit) },
+    { id: 'b', name: 'read_source', arguments: JSON.stringify({ file, line: 1 }) },
+    { id: 'c', name: 'run_shell', arguments: '{"command":"simulated-check"}' },
+    { id: 'd', name: 'search_source', arguments: '{"query":"completed"}' },
+  ])
+  const next = await nextCall(queue)
+  late?.('stale output')
+  assert.deepEqual(steps, [edit, { command: 'simulated-check' }])
+  assert.deepEqual(live, ['stdout\nworking [redacted]'])
+  assert.deepEqual(
+    finished.map(([name, , problem]) => [name, problem]),
+    [
+      ['apply_edits', false],
+      ['read_source', false],
+      ['run_shell', true],
+      ['search_source', false],
+    ],
+  )
+  assert.match(finished[2][1], /Exit code 7.*stdout.*output.*stderr.*check failed/s)
+  const replies = next.body.messages!.filter((m) => m.role === 'tool').map((m) => String(m.content))
+  assert.match(replies[1], /ready = false/)
+  assert.equal(JSON.parse(replies[2]).exitCode, 7)
+  assert.match(replies[3], /completed = false/)
+  assert.doesNotMatch(JSON.stringify([next.body, finished, live]), /test-only-never-send|abc123456/)
+  next.finishText('Check failed.')
+  assert.equal((await pending).error, undefined)
+})
+
+test('worker commands and edits require explicit authorization before listing and dispatch', async (t) => {
+  const root = await fixture()
+  t.after(() => rm(root, { recursive: true, force: true }))
+  const queue: StreamCall[] = []
+  t.after(mockFetch(queue, []))
+  let attempts = 0
+  const action = async () => {
+    attempts++
+    return '{}'
+  }
+  for (const mode of ['rootless', 'no callbacks', 'no permissions', 'denied', 'revoked']) {
+    let allowed = mode !== 'denied'
+    const pending = runSubagent({
+      ...chatOnly,
+      root: mode === 'rootless' ? undefined : root,
+      applyEdits: mode === 'no callbacks' ? undefined : action,
+      runShell: mode === 'no callbacks' ? undefined : action,
+      allowTool:
+        mode === 'no permissions'
+          ? undefined
+          : (name) => allowed && ['apply_edits', 'run_shell'].includes(name),
+      beforeTools: async () => {
+        if (mode === 'revoked') allowed = false
+      },
+    })
+    const first = await nextCall(queue)
+    for (const name of ['apply_edits', 'run_shell'])
+      assert.equal(!!first.body.tools?.some((def) => def.function?.name === name), mode === 'revoked')
+    if (mode !== 'revoked') assert.match(String(first.body.messages![0].content), /read-only/)
+    first.finishTools([
+      { id: 'a', name: 'run_shell', arguments: '{"command":"simulated-check"}' },
+      { id: 'b', name: 'apply_edits', arguments: '{"edits":[]}' },
+    ])
+    const next = await nextCall(queue)
+    const messages = next.body.messages!.filter((m) => m.role === 'tool')
+    assert.equal(messages.length, 2)
+    for (const message of messages) assert.match(String(message.content), /not available/)
+    next.finishText('Unavailable.')
+    assert.equal((await pending).error, undefined)
+  }
+  assert.equal(attempts, 0)
+})
+
+test('command-only workers distinguish success, timeout and malformed results and hide incomplete lines', async (t) => {
+  const root = await fixture()
+  t.after(() => rm(root, { recursive: true, force: true }))
+  const queue: StreamCall[] = []
+  t.after(mockFetch(queue, []))
+  const results = [
+    JSON.stringify({ exitCode: 0, timedOut: false, stdout: 'ok', stderr: 'warning' }),
+    JSON.stringify({ exitCode: null, timedOut: true, stdout: 'started\nincomplete', stderr: '' }),
+    'malformed private result',
+  ]
+  const events: [string, boolean | undefined][] = []
+  const pending = runSubagent({
+    ...chatOnly,
+    root,
+    allowTool: (name) => name === 'run_shell',
+    runShell: async () => results.shift()!,
+    onTool: () => (result, problem) => {
+      events.push([result, problem])
+    },
+  })
+  const first = await nextCall(queue)
+  assert.match(String(first.body.messages![0].content), /Do not write files.*run_shell/)
+  assert.doesNotMatch(String(first.body.messages![0].content), /apply_edits|submit_draft/)
+  first.finishTools(
+    ['a', 'b', 'c'].map((id) => ({ id, name: 'run_shell', arguments: '{"command":"simulated-check"}' })),
+  )
+  const next = await nextCall(queue)
+  assert.deepEqual(
+    events.map(([, problem]) => problem),
+    [false, true, true],
+  )
+  assert.match(events[0][0], /Exit code 0/)
+  assert.match(events[1][0], /Command timed out.*started/s)
+  assert.match(events[2][0], /unavailable/)
+  assert.doesNotMatch(JSON.stringify([next.body, events]), /incomplete|malformed private result/)
+  next.finishText('One passed.')
+  assert.equal((await pending).error, undefined)
+})
+
+test('edits-only workers retry a rejected change using apply_edits without a draft or shell', async (t) => {
+  const root = await fixture()
+  t.after(() => rm(root, { recursive: true, force: true }))
+  const queue: StreamCall[] = []
+  t.after(mockFetch(queue, []))
+  const statuses: boolean[] = []
+  const pending = runSubagent({
+    ...chatOnly,
+    root,
+    allowTool: (name) => name === 'apply_edits',
+    applyEdits: async (input) => {
+      const plan = editPlan('propose_edits', input)
+      if (plan.edits[0].before === 'stale')
+        throw new ModelError('Edit rejected. Use repair_edit with index 1 and an exact unique before.')
+      return '{"status":"applied"}'
+    },
+    onTool: () => (_result, problem) => {
+      statuses.push(!!problem)
+    },
+  })
+  const first = await nextCall(queue)
+  assert.deepEqual(
+    first.body.tools?.map((tool) => tool.function?.name),
+    ['apply_edits'],
+  )
+  assert.match(String(first.body.messages![0].content), /apply_edits.*Do not run commands/)
+  const call = (before: string) => ({
+    id: before,
+    name: 'apply_edits',
+    arguments: JSON.stringify({
+      edits: [{ file: 'src/app.ts', before, after: 'ready = false' }],
+    }),
+  })
+  first.finishTools([call('stale')])
+  const retry = await nextCall(queue)
+  const reason = String(retry.body.messages!.at(-1)?.content)
+  assert.match(reason, /resubmit all edits via apply_edits/)
+  assert.doesNotMatch(reason, /repair_edit|submit_draft/)
+  retry.finishTools([call('ready = true')])
+  const summary = await nextCall(queue)
+  assert.match(String(summary.body.messages!.at(-1)?.content), /applied/)
+  assert.deepEqual(statuses, [true, false])
+  summary.finishText('Applied.')
+  assert.equal((await pending).error, undefined)
 })

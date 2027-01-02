@@ -287,6 +287,7 @@ test('steer a live reply at request boundaries', { timeout: 120000 }, async (sui
             'move_path',
             'open_project',
             'propose_edits',
+            'task',
           ])
           const system = String(first.body.messages[0].content)
           assert.doesNotMatch(system, /read relevant source first/i)
