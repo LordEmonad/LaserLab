@@ -19,7 +19,7 @@ The two local IDs refer to the models you select during detection. Choose a mode
 
 ### Fortytwo
 
-Create a dedicated [Fortytwo API key](https://platform.fortytwo.network). Use **Set LaserLab Key.cmd** on Windows or supply `FORTYTWO_API_KEY` to the server. Restart LaserLab and choose a spending limit. [Step-by-step setup](Setup.md#connect-a-model)
+Create a dedicated [Fortytwo API key](https://platform.fortytwo.network). In **Settings → Fortytwo API key**, paste the key and click **Save key**. Choose **Test connection** and set your spending limit. The desktop app can remember the key using Mac Keychain or Windows account protection. The server variable `FORTYTWO_API_KEY` takes priority if set. [Step-by-step setup](Setup.md#connect-a-model)
 
 Fortytwo provides hosted web search, model-guided browser and computer actions, AI audit reviews and **Compare models**. The bundled [flight replay](Workflows.md#replay) runs without a provider account.
 

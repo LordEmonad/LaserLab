@@ -532,10 +532,10 @@
     "docs/signal.mp4": "1cfdf45c4bbe475aa70a57be793c95410722d46ed71f597f75155febe8f47735",
     "docs/replay.png": "60ab7b9804067b327078c311578cb4c7830a978d8301a1fbe31fdf04060e0071",
     "docs/download.svg": "5fd2314c6cd575c414b1f949d2a37433b30f085f7c0485366c41918673c00899",
-    "LaserLab.app/Contents/Info.plist": "0df3d47d18c7625414d600da8a48c2731a661ce984c707a12b70b3e371326295",
+    "LaserLab.app/Contents/Info.plist": "055117d4e5f887b5880c27d41a23db190371b758d8754d5144d9c193db7775e8",
     "LaserLab.app/Contents/Resources/setup.sh": "694c5cb67f39f68c4be413cb80d345cd6cbe37ae0c17d4f4a3dfeca24cfed10f",
     "LaserLab.app/Contents/Resources/LaserLab.icns": "8bea320d27ef5bc07e9eb5197f943494489d9fb887211a3500cda50b0bcaf822",
     "LaserLab.app/Contents/_CodeSignature/CodeResources": "0109678217abeaeb9bce41efa6257db68de990d76ef9ee4406f50beefdfe6cf8",
-    "LaserLab.app/Contents/MacOS/LaserLab": "73d7e972c7a9c3d9318472a625d17600062aac080e54cf322adedec7857e3f68"
+    "LaserLab.app/Contents/MacOS/LaserLab": "280e6730f22098f5ac0640adbffcb97d45a5a913c4c986b8c90b89ee0383b815"
   }
 }

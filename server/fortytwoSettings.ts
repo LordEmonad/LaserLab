@@ -39,14 +39,12 @@ export function mountFortytwo(app: Express) {
         })
         if (!r.ok) {
           await r.body?.cancel()
-          return res
-            .status(502)
-            .json({
-              error:
-                r.status === 401 || r.status === 403
-                  ? 'Fortytwo rejected this key. Replace it and try again.'
-                  : 'Fortytwo could not complete the check. Try again later.',
-            })
+          return res.status(502).json({
+            error:
+              r.status === 401 || r.status === 403
+                ? 'Fortytwo rejected this key. Replace it and try again.'
+                : 'Fortytwo could not complete the check. Try again later.',
+          })
         }
         const body = await r.json()
         if (
@@ -62,14 +60,12 @@ export function mountFortytwo(app: Express) {
       }
       return res.json(status())
     } catch {
-      return res
-        .status(502)
-        .json({
-          error:
-            data.action === 'test'
-              ? 'Could not reach the Fortytwo model list. Check your connection and try again.'
-              : 'Could not update the protected key. Check access to your account and try again.',
-        })
+      return res.status(502).json({
+        error:
+          data.action === 'test'
+            ? 'Could not reach the Fortytwo model list. Check your connection and try again.'
+            : 'Could not update the protected key. Check access to your account and try again.',
+      })
     } finally {
       busy = false
     }

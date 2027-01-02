@@ -4,6 +4,10 @@
 
 The [main branch](https://github.com/LordEmonad/LaserLab) includes the following changes since 0.2.0. [Update an existing installation](docs/Setup.md#update-an-existing-installation) before opening an old workspace.
 
+### Fortytwo setup
+
+- Add, test, replace or remove a Fortytwo key from Settings without restarting. The Mac app can remember it in Keychain. Windows uses the current account’s protected storage. Saving leaves spending limits unchanged.
+
 ### Projects and chat
 
 - Stream replies and progress. A model can request several tools in one step. LaserLab runs them in order and returns each result to the matching request.

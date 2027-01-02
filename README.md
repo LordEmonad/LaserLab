@@ -33,7 +33,7 @@ Open a project in **Plan** mode to investigate. Switch back to editing to reques
 
 ## Quick start
 
-Choose your computer on the [download page](https://foundation.emonad.lol/laserlab/). The setup guide opens while the file downloads. The preview has no Apple notarization or Windows publisher signature. Check that you trust the original [release](https://github.com/LordEmonad/LaserLab/releases/tag/v0.3.0-preview.2) before opening it.
+Choose your computer on the [download page](https://foundation.emonad.lol/laserlab/). The setup guide opens while the file downloads. The preview has no Apple notarization or Windows publisher signature. Check that you trust the original [release](https://github.com/LordEmonad/LaserLab/releases/tag/v0.3.0-preview.3) before opening it.
 
 | Where you want to work | How to start |
 | --- | --- |
@@ -41,7 +41,7 @@ Choose your computer on the [download page](https://foundation.emonad.lol/laserl
 | **Windows 10 or 11 · x64** | Run **LaserLab-Setup.exe** and choose **Install**, then **Finish**. Use the desktop shortcut next time. |
 | **Mac or phone using your PC** | Leave LaserLab running on Windows. Start **LaserLab Pair.cmd** and open the one-time link on a trusted network. [Pairing guide](docs/Pair.md) |
 
-Both installers open the workspace in a dedicated LaserLab window. **Updating from the first desktop preview?** Quit LaserLab. On Mac choose **Replace** when you drag the app into Applications. On Windows rerun Setup. Both keep your desktop workspace. The [source ZIP](1%20-%20Start%20Here.txt) uses separate storage. [Update and data locations](docs/Setup.md#update-an-existing-installation)
+Both installers open the workspace in a dedicated LaserLab window. **Updating an existing desktop install?** Quit LaserLab. On Mac choose **Replace** when you drag the app into Applications. On Windows rerun Setup. Both keep your desktop workspace. The [source ZIP](1%20-%20Start%20Here.txt) uses separate storage. [Update and data locations](docs/Setup.md#update-an-existing-installation)
 
 > [!IMPORTANT]
 > **Development build.** Start with a copy of a trusted project. Code proposals use a reviewable draft by default. Direct folder creation, moves and deletions take effect immediately, even in **Review first**. Deletions have no undo. [Permissions and backups](SECURITY.md#review-what-can-run)
@@ -58,7 +58,7 @@ The demo compares two bundled versions of Relay. [The original](tests/fixtures/o
 
 ## Choose a model
 
-Open **Settings → Model providers**. Choose an enabled model in chat, then check **Model diagnostics** for its tools. New workspaces have a **$0 spending limit**. Review provider pricing and set a limit before sending paid requests.
+For Fortytwo, open **Settings**, paste your key into **Fortytwo API key** and choose **Save key**. Keep **Remember** checked to store it in Mac Keychain or under your Windows account. Choose **Test connection** to check the model list. For other providers, open **Manage providers**. Choose an enabled model in chat, then check **Model diagnostics** for its tools. New workspaces have a **$0 spending limit**. Review provider pricing and set a limit before sending paid requests.
 
 | Connection | What to use it for |
 | --- | --- |

@@ -6,7 +6,7 @@ If you’re using the [source ZIP](https://github.com/LordEmonad/LaserLab/archiv
 
 ## Windows
 
-**Desktop installer · Windows 10 or 11 x64**. Open **LaserLab-Setup.exe**, choose **Install** and leave **Launch LaserLab** checked when you click **Finish**. Use the Start menu or desktop shortcut next time. This preview has no publisher signature. Only open the original installer from the [official release](https://github.com/LordEmonad/LaserLab/releases/tag/v0.3.0-preview.2) if you trust it. Stop if your security software reports malware. The installer includes Node.js and the built interface. LaserLab opens its own window using Microsoft WebView2. The first launch installs that runtime if needed. Browser checks use Edge or download Chromium if Edge is missing.
+**Desktop installer · Windows 10 or 11 x64**. Open **LaserLab-Setup.exe**, choose **Install** and leave **Launch LaserLab** checked when you click **Finish**. Use the Start menu or desktop shortcut next time. This preview has no publisher signature. Only open the original installer from the [official release](https://github.com/LordEmonad/LaserLab/releases/tag/v0.3.0-preview.3) if you trust it. Stop if your security software reports malware. The installer includes Node.js and the built interface. LaserLab opens its own window using Microsoft WebView2. The first launch installs that runtime if needed. Browser checks use Edge or download Chromium if Edge is missing.
 
 ### Windows source ZIP
 
@@ -90,6 +90,13 @@ Use **Settings → Model providers** to choose where chat runs. [Compare provide
 ### Fortytwo, the default
 
 Get a dedicated [Fortytwo key](https://platform.fortytwo.network). Set an account or key limit there first. Keep it out of chat, history, screenshots, configuration files and Git.
+
+1. Open **Settings** in the desktop app. Paste your key into **Fortytwo API key** and click **Save key**. It works immediately.
+2. **Remember on this Mac** uses Keychain. **Remember on this PC** uses Windows account protection. Clear the checkbox to keep a new key in memory until LaserLab quits. If you replace a remembered key with a session key, LaserLab removes the saved copy.
+3. Select **Test connection** to request the Fortytwo model list without sending a prompt. Local-only mode pauses hosted checks. Use **Replace key** or **Remove key** to manage the saved credential. Manage keys on the host computer, outside phone and LAN sessions.
+4. Choose a [spending limit](#spending-limits) before sending a paid message. Saving the key never changes your budget.
+
+#### Optional command-line setup
 
 - Windows users can run **Set LaserLab Key.cmd** from the folder. It prompts without echoing, stores the key encrypted for the current Windows account and checks the model list if dependencies are installed. Stop the running server with Ctrl+C, then reopen LaserLab.
 - On macOS or Linux, use a secret manager to supply `FORTYTWO_API_KEY` to the server. For an interactive Bash session, stop the existing worker and run this from the project folder. The subshell keeps the temporary key out of the parent shell.
