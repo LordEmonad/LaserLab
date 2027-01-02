@@ -166,8 +166,10 @@ final class Launcher: NSObject, NSApplicationDelegate, NSWindowDelegate {
             env.removeValue(forKey: key)
         }
         env["LASERLAB_DESKTOP_WINDOW"] = "1"
+        env["LASERLAB_KEYCHAIN_PIPE"] = "1"
         task.environment = env
-        task.standardInput = FileHandle.nullDevice
+        let input = Pipe()
+        task.standardInput = input
         let output = Pipe()
         task.standardOutput = output
         task.standardError = output
@@ -197,13 +199,17 @@ final class Launcher: NSObject, NSApplicationDelegate, NSWindowDelegate {
                 while let n = buffer.firstIndex(of: 10) {
                     let line = String(decoding: buffer[..<n], as: UTF8.self)
                     buffer.removeSubrange(...n)
-                    DispatchQueue.main.async { self.receive(line) }
+                    if line.contains("LL_VAULT ") {
+                        Fortytwo.handle(line, reply: input.fileHandleForWriting)
+                    } else {
+                        DispatchQueue.main.async { self.receive(line) }
+                    }
                 }
             }
             task.waitUntilExit()
             let lastLine = String(decoding: buffer, as: UTF8.self)
             DispatchQueue.main.async {
-                if !lastLine.isEmpty { self.receive(lastLine) }
+                if !lastLine.isEmpty && !lastLine.contains("LL_VAULT ") { self.receive(lastLine) }
                 self.worker = nil
                 try? self.log?.close()
                 self.log = nil

@@ -21,7 +21,7 @@ iconutil -c icns -o "$out/Contents/Resources/LaserLab.icns" "$temp/LaserLab.icon
 cp tools/macos/Launcher.swift "$temp/main.swift"
 for arch in arm64 x86_64; do
   xcrun swiftc -swift-version 5 -O -whole-module-optimization -target "$arch-apple-macos14.0" \
-    -framework AppKit -framework WebKit "$temp/main.swift" tools/macos/Workspace.swift -o "$temp/$arch"
+    -framework AppKit -framework WebKit -framework Security "$temp/main.swift" tools/macos/Workspace.swift tools/macos/Fortytwo.swift -o "$temp/$arch"
 done
 lipo -create "$temp/arm64" "$temp/x86_64" -output "$out/Contents/MacOS/LaserLab"
 chmod 755 "$out/Contents/MacOS/LaserLab"
