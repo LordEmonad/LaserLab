@@ -134,7 +134,7 @@ The **Plan** button in the composer is available when a project folder is connec
 
 Ordinary subagents get up to eight model requests each. A YOLO job lead can use additional requests to finish a task. Persistent also allows descendants to continue working while they make progress. The parent turn includes foreground agent usage. Linked background chats record their own usage while sharing the original task’s agent count, concurrency and spending limits. An independent background chat starts its own turn. All count toward workspace spending. Missing usage reports can leave reservations in place.
 
-**Output per request in Preview 5.** The agent’s role and reasoning effort determine the starting allowance. Reasoning counts toward the output total. The model’s output limit, estimated space left in its context and available budget can lower the allowance. LaserLab reserves the maximum possible input cost plus the selected output allowance before each request. Reported usage determines the final estimate.
+**Output per request in Preview 6.** The agent’s role and reasoning effort determine the starting allowance. Reasoning counts toward the output total. The model’s output limit, estimated space left in its context and available budget can lower the allowance. LaserLab reserves the maximum possible input cost plus the selected output allowance before each request. Reported usage determines the final estimate.
 
 | Reasoning effort                            | Worker without draft or edit tools | Job lead or worker with draft or edit tools |
 | ------------------------------------------- | ---------------------------------: | ------------------------------------------: |

@@ -206,7 +206,9 @@ function projectPath(value: string, dir: string, writing: boolean) {
 function checkGlob(pattern: string) {
   const withoutExtensions = pattern.replace(/\{[\w-]+(?:,[\w-]+)+\}/g, '*').replace(/^\.\//, '')
   if (/^[\/~!-]|[\\:{}\x00-\x1f]|\.\.|(?:^|\/)\./.test(withoutExtensions))
-    fail('OpenCode requested an unsupported search path. Use relative project patterns.')
+    fail(
+      'Use a simple project-relative file pattern such as src/**/*.ts. Use forward slashes, omit hidden paths and search one extension at a time.',
+    )
 }
 
 // The previous request can advertise more tools than remain authorized when
@@ -224,7 +226,9 @@ function checkedCalls(
     const name = call.name
     const local = mcp.get(name)
     if (!offered.has(name) || (!local && !Object.hasOwn(args, name)))
-      fail('OpenCode requested a tool outside this turn’s permissions.')
+      fail(
+        'That tool is outside this turn’s permissions. Use only the listed tools and respect the original restrictions.',
+      )
     if (!id.safeParse(call.id).success || seen.has(call.id))
       fail('OpenCode received an invalid tool call ID.')
     seen.add(call.id)
@@ -253,7 +257,10 @@ function checkedCalls(
     if ('agent' in data) {
       const problem = assignmentProblem(data)
       if (problem) fail(problem)
-      if (!data.sessionID && ++launches > room) fail('OpenCode reached the subagent limit for this turn.')
+      if (!data.sessionID && ++launches > room)
+        fail(
+          'The subagent limit was reached. Continue the work yourself or follow up with an existing worker.',
+        )
     } else if ('edits' in data) {
       for (const edit of data.edits) edit.file = projectPath(edit.file, dir, true)
       if ('retry_file' in data) data.retry_file = projectPath(data.retry_file, dir, true)
@@ -424,6 +431,17 @@ export async function openCodeGateway(opts: Options) {
     const tools = data.tools?.filter((tool) => allowed.has(tool.function.name)) ?? []
     for (const tool of tools) {
       if (tool.function.description) tool.function.description = clean(tool.function.description)
+      if (
+        ['glob', 'grep', 'glob_files', 'grep_files'].includes(
+          mcp.get(tool.function.name) ?? tool.function.name,
+        )
+      )
+        tool.function.description = [
+          tool.function.description,
+          'Use project-relative file filters like src/**/*.ts with forward slashes. Avoid absolute or hidden paths, parent folders, negation and complex brace groups.',
+        ]
+          .filter(Boolean)
+          .join(' ')
       const schema = JSON.stringify(
         tool.function.parameters,
         mcp.has(tool.function.name) ? publicSchema : undefined,
@@ -469,6 +487,10 @@ export async function openCodeGateway(opts: Options) {
     if (!data.messages.some((m) => m.role === 'user')) fail('OpenCode sent no user assignment.')
     const delegate = tools.find((tool) => tool.function.name === 'subagent')?.function
     const description = delegate?.description
+    // This belongs to one pending OpenCode response, never the entire swarm.
+    // Re-plan from the last accepted history. No rejected output is replayed.
+    let corrections = 0
+    let feedback = ''
     async function send(retryOf?: number): Promise<void> {
       signal.throwIfAborted()
       if (chatProviderKey(model) !== key) fail('The Fortytwo connection changed. Start a new turn.')
@@ -476,7 +498,13 @@ export async function openCodeGateway(opts: Options) {
       guardProject()
       check(t.prompt)
       if (privateDelegation(t.prompt)) fail('Private instructions cannot be sent to Fortytwo.')
-      if (access() !== initialAccess || prompt !== t.prompt || (retryOf && !stillWorking()))
+      if (
+        access() !== initialAccess ||
+        prompt !== t.prompt ||
+        t.job !== job ||
+        (retryOf && !stillWorking()) ||
+        (corrections && job && job.state !== 'working' && job.state !== 'reviewing')
+      )
         fail('The OpenCode task or its permissions changed. Start a fresh turn.')
       if (delegate)
         delegate.description = [
@@ -491,7 +519,7 @@ export async function openCodeGateway(opts: Options) {
       const { max, hold, price } = opts.reserve()
       const body = JSON.stringify({
         model,
-        messages: data.messages,
+        messages: feedback ? [...data.messages, { role: 'system', content: feedback }] : data.messages,
         stream: true,
         stream_options: { include_usage: true },
         store: false,
@@ -602,9 +630,32 @@ export async function openCodeGateway(opts: Options) {
       )
         return fail('Fortytwo did not return a complete OpenCode reply. Try a smaller assignment.')
       check(reply.content)
-      for (const call of reply.calls) check(call.args)
-      const { calls, launches } = checkedCalls(reply.calls, offered, mcp, dir, remaining)
-      check(JSON.stringify(calls))
+      let batch: ReturnType<typeof checkedCalls>
+      try {
+        for (const call of reply.calls) check(call.args)
+        batch = checkedCalls(reply.calls, offered, mcp, dir, remaining)
+        check(JSON.stringify(batch.calls))
+      } catch (error) {
+        if (!(error instanceof ModelError)) throw error
+        // Only new proposals are correctable. The entire batch is still
+        // unissued. No command, edit, MCP handle or worker slot was used.
+        if (corrections >= 2) {
+          opts.onStep('Tool request could not be corrected', error.message, true)
+          // Let OpenCode report this worker's failure to its parent without
+          // tearing down the gateway and cancelling unrelated requests.
+          res.writeHead(400).end()
+          return
+        }
+        corrections++
+        feedback = [
+          'No actions from the proposed batch ran.',
+          error.message,
+          'Submit a corrected batch within your original permissions. Do not repeat completed actions or bypass restrictions. If blocked, report the remaining work.',
+        ].join(' ')
+        opts.onStep('Correcting tool request', 'Request ' + number + ' · ' + error.message)
+        return send()
+      }
+      const { calls, launches } = batch
       remaining -= launches
       if (calls.length)
         opts.onBatch?.(calls.map((call) => ({ name: call.function.name, args: call.function.arguments })))

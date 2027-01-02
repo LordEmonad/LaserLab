@@ -28,7 +28,7 @@ On a phone, swipe right from a little inside the left edge to show navigation. S
 
 ## Choose a coding engine
 
-**OpenCode** is the default for eligible project messages in Preview 5. The installers include OpenCode 2.4.3. Source checkouts use it when installed. Choose Laser Blue and the default agent, enable subagents and turn off **Web**, **Plan** and **Background**. Enter a project task without attachments or included notes. Check the engine beside the message box. **Agent access → Coding engine** saves your choice for this project chat immediately. Other messages follow LaserLab’s usual routing.
+**OpenCode** is the default for eligible project messages in Preview 6. The installers include OpenCode 2.4.3. Source checkouts use it when installed. Choose Laser Blue and the default agent, enable subagents and turn off **Web**, **Plan** and **Background**. Enter a project task without attachments or included notes. Check the engine beside the message box. **Agent access → Coding engine** saves your choice for this project chat immediately. Other messages follow LaserLab’s usual routing.
 
 A new OpenCode session can see up to six recent OpenCode exchanges in the same project chat. Previous grants and tool logs stay out of that context. With no direct grants it works in a temporary copy for review. **Edit files**, **Run commands** and **YOLO** act on the real project. Both **Swarm** and **Persistent** work with either setup. During an OpenCode job you can steer the lead or stop the whole job. Choose **LaserLab** before starting for individual worker controls, interrupt, follow-up, monitoring timers or job recovery. See [OpenCode inside LaserLab](OpenCode-engine.md) for permission details and limits.
 
@@ -76,11 +76,11 @@ For a reviewable change, open an editable project and try “Use two subagents t
 
 If the tree never appears, check **Activity** for a declined request, confirm the model and check [delegation limits and permissions](Agent-tools.md#subagent-limits-and-permissions).
 
-**Why does privacy affect delegation?** Fortytwo subagents process their assignments online. A request to keep the conversation on your device blocks delegation. Choose a local model for sensitive work. In Preview 5, a requirement like “The application must work offline after setup” describes the finished app. You can still use Fortytwo to build it. Check that the prompt and project excerpts are safe to share.
+**Why does privacy affect delegation?** Fortytwo subagents process their assignments online. A request to keep the conversation on your device blocks delegation. Choose a local model for sensitive work. In Preview 6, a requirement like “The application must work offline after setup” describes the finished app. You can still use Fortytwo to build it. Check that the prompt and project excerpts are safe to share.
 
 ### Choose chat defaults
 
-In Preview 5, open **Settings → Chat defaults** to reuse choices across chats and restarts. All three options start off. LaserLab saves them for this workspace in the current browser or desktop profile.
+In Preview 6, open **Settings → Chat defaults** to reuse choices across chats and restarts. All three options start off. LaserLab saves them for this workspace in the current browser or desktop profile.
 
 - **Persistent by default** lets the lead work toward a goal across multiple rounds. This can use substantial credits.
 - **Background by default** sends each eligible request to a fresh, independent chat. Include all the context it needs in the message.
@@ -152,7 +152,7 @@ For example, select the worker that tested the keyboard controls and ask “Chec
 
 For OpenCode, check the project files, command results and usage, then send a fresh request describing what remains. The retry and resume options below apply to the LaserLab engine.
 
-Each model request has its own output limit. In Preview 5, if an agent hits that limit, LaserLab discards the clipped reply and its tool calls. Earlier changes remain on disk. When usage is confirmed and budget allows, the agent can [retry a smaller step](Agent-tools.md#subagent-limits-and-permissions). Each retry is a separate paid request.
+Each model request has its own output limit. In Preview 6, if an agent hits that limit, LaserLab discards the clipped reply and its tool calls. Earlier changes remain on disk. When usage is confirmed and budget allows, the agent can [retry a smaller step](Agent-tools.md#subagent-limits-and-permissions). Each retry is a separate paid request.
 
 Use **Resume job** after a failure, stop, interruption, limit or blocker. It prepares a new request in the original chat. Earlier changes remain on disk. Inspect **Activity**, command results, changed files and estimated cost first.
 

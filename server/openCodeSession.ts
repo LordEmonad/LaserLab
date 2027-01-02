@@ -224,7 +224,7 @@ export async function runOpenCodeSession({
       row.status = 'failed'
       row.end = now
       row.error = 'OpenCode execution did not finish.'
-      if (key === root)
+      if (key === root && type === 'session.execution.interrupted')
         fail('OpenCode could not finish this session. Check the activity and usage before trying again.')
     } else return
     if (row.activity.length > 300) {
@@ -238,6 +238,12 @@ export async function runOpenCodeSession({
   }
   async function idle() {
     const before = revision
+    // A failed lead request does not revoke already authorized workers.
+    // Let them finish and record usage, but never report a failed lead as done.
+    if (sessions.get(root)?.status === 'failed') {
+      if (Array.from(sessions.values()).some((a) => !a.end)) return false
+      fail('OpenCode could not finish this session. Check the activity and usage before trying again.')
+    }
     if (
       sending ||
       !admitted.size ||

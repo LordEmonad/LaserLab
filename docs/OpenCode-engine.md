@@ -1,6 +1,6 @@
 # OpenCode inside LaserLab
 
-The Preview 5 installers include **OpenCode 2.4.3** on Windows x64 and on both Intel and Apple silicon Macs. LaserLab selects it automatically for eligible Laser Blue project requests. Both engines use your Fortytwo connection and credits. No OpenCode login is required.
+The Preview 6 installers include **OpenCode 2.4.3** on Windows x64 and on both Intel and Apple silicon Macs. LaserLab selects it automatically for eligible Laser Blue project requests. Both engines use your Fortytwo connection and credits. No OpenCode login is required.
 
 ## Choose the engine
 
@@ -28,6 +28,12 @@ Desktop builds use their own copy. In a source checkout, LaserLab checks absolut
 Expand the agent tree for assignments and tool activity. Usage covers the whole turn. While an OpenCode job runs, **Steer** sends an update to the lead. For a plain draft, wait for completion or choose **Stop**. To change grants, stop and send a fresh request. Check completed edits, command results and usage before repeating work.
 
 Choose **LaserLab** before starting if you need **Interrupt & steer**, individual worker controls, [worker follow-up](Chat.md#follow-up-with-a-worker) or [Resume job](Chat.md#recover-a-failed-job). A finished or interrupted OpenCode session cannot be reopened.
+
+## Recovery during a run
+
+When a model proposes an invalid search filter, an unavailable tool or an invalid set of arguments, LaserLab withholds the entire proposed batch before any command, edit or delegation can run. The agent gets a short explanation and up to two chances to submit a corrected request. You can follow these in **Activity**. No rejected arguments are copied into the feedback.
+
+Each correction counts toward usage. The same access and spending limits apply. If a worker cannot correct the request, its parent can continue and the other workers can finish. A lead that cannot recover reports a failure. Stop, loss of access and provider errors can still end a run. A reservation for missing provider usage is an estimate. Check the provider log to confirm charges.
 
 ## How LaserLab connects
 

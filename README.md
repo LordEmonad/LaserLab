@@ -33,11 +33,13 @@ Open a project in **Plan** mode to investigate. Switch back to editing to reques
 
 ## Quick start
 
-**Desktop preview 5 includes [OpenCode](docs/OpenCode-engine.md).** Add your Fortytwo key in **Settings** and check your spending limits. Connect a folder, select **Laser Blue** and turn **Web** off. Type a coding request and check the engine label next to the composer. No separate OpenCode account or installation is required.
+**Desktop preview 6 includes [OpenCode](docs/OpenCode-engine.md).** A worker can now correct a rejected search or tool request while the others keep working.
+
+Add your Fortytwo key in **Settings** and check your spending limits. Connect a folder, select **Laser Blue** and turn **Web** off. Type a coding request and check the engine label next to the composer. No separate OpenCode account or installation is required.
 
 Start with a draft and review the diff. For trusted projects, **Agent access** lets you authorize edits or commands, enable **Swarm** for parallel work and turn on **Persistent** for follow-through. **YOLO** grants edits and arbitrary commands as your user. Commands can affect files outside the project. [Review permissions and costs](docs/Chat.md#choose-chat-defaults) before using it.
 
-Choose your computer on the [download page](https://foundation.emonad.lol/laserlab/). The setup guide opens while the file downloads. The preview has no Apple notarization or Windows publisher signature. Check that you trust the original [release](https://github.com/LordEmonad/LaserLab/releases/tag/v0.3.0-preview.5) before opening it.
+Choose your computer on the [download page](https://foundation.emonad.lol/laserlab/). The setup guide opens while the file downloads. The preview has no Apple notarization or Windows publisher signature. Check that you trust the original [release](https://github.com/LordEmonad/LaserLab/releases/tag/v0.3.0-preview.6) before opening it.
 
 | Where you want to work | How to start |
 | --- | --- |

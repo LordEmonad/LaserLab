@@ -1,5 +1,11 @@
 # LaserLab changes
 
+## [0.3.0 preview 6](https://github.com/LordEmonad/LaserLab/releases/tag/v0.3.0-preview.6)
+
+- An invalid search or tool proposal in an OpenCode worker can be corrected while other workers continue. Both direct and draft requests support this recovery.
+- Activity shows correction attempts. Rejected batches never run. The agent can try up to two corrections under the existing permissions and spending limits. See [recovery during a run](docs/OpenCode-engine.md#recovery-during-a-run).
+- Both installers still include OpenCode 2.4.3. Quit LaserLab and [update in place](docs/Setup.md#update-an-existing-installation) to keep the desktop workspace.
+
 ## [0.3.0 preview 5](https://github.com/LordEmonad/LaserLab/releases/tag/v0.3.0-preview.5)
 
 - Both desktop installers now include [OpenCode 2.4.3](docs/OpenCode-engine.md) for Laser Blue coding. Connect a project with Web off and check the selected engine before sending. The source ZIP uses a compatible local CLI when available.

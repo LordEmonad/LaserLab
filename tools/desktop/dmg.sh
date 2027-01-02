@@ -25,7 +25,7 @@ package_engine arm64 arm64 81a7abcf4587e2d48ff814206a41ae9ff3937efec155eb4e74d4b
 package_engine x64-baseline x86_64 ca22a1deb848ed90fd2bed5536f9ad0257c7273313132f7e3a40bb4461fec098
 cp tools/desktop/OpenCode-LICENSE.txt "$resources/"
 # The distributed app has its own build number. Keep the signed source launcher intact.
-plutil -replace CFBundleVersion -string 5 "$app/Contents/Info.plist"
+plutil -replace CFBundleVersion -string 6 "$app/Contents/Info.plist"
 codesign --force --sign - --timestamp=none "$app"
 codesign --verify --deep --strict "$app"
 cp tools/desktop/download.html "$root/Setup Help.html"

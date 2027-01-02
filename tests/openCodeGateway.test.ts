@@ -274,12 +274,13 @@ test('disposable paths are removed and OpenCode child reports can reach the next
 
 test('gateway respects the read-only and depth grants and rejects a mixed unauthorized batch', async (t) => {
   const g = await fixture(t, { depth: 1, allowEdits: false })
-  g.replies.push(() =>
-    stream('hidden reply', [
-      call('read', { path: '.' }),
-      call('write', { path: 'new.ts', content: 'blocked' }, 1),
-    ]),
-  )
+  for (let i = 0; i < 3; i++)
+    g.replies.push(() =>
+      stream('hidden reply', [
+        call('read', { path: '.' }),
+        call('write', { path: 'new.ts', content: 'blocked' }, 1),
+      ]),
+    )
   const result = await g.post()
   assert.equal(result.status, 400)
   assert.equal(await result.text(), '')
@@ -287,11 +288,14 @@ test('gateway respects the read-only and depth grants and rejects a mixed unauth
     JSON.parse(String(g.upstream[0].body)).tools.map((v: (typeof tools)[number]) => v.function.name),
     ['read', 'glob', 'grep'],
   )
-  assert.match(g.errors[0].message, /permissions/)
-  assert.equal(g.usage.cost, 0.000409)
+  assert.match(g.steps.at(-1)!, /permissions/)
+  assert.equal(g.usage.cost, 0.001227)
   assert.equal(g.usage.hold, 0)
-  assert.equal((await g.post()).status, 403)
-  assert.equal(g.errors.length, 1)
+  assert.equal(g.upstream.length, 3)
+  for (const req of g.upstream) assert.doesNotMatch(String(req.body), /hidden reply|new\.ts/)
+  g.replies.push(() => stream('Other worker finished.'))
+  assert.equal((await g.post()).status, 200)
+  assert.equal(g.errors.length, 0)
 })
 
 const live = { prefix: 'laserlab_', allowShell: true, allowEdits: true }
@@ -448,13 +452,16 @@ test('live MCP denies raw names, wrong servers, missing grants, forged IDs and a
           batches++
         },
       })
-      g.replies.push(() => stream('', [call('laserlab_read_file', read), call(name, args, 1)]))
+      for (let i = 0; i < 3; i++)
+        g.replies.push(() => stream('', [call('laserlab_read_file', read), call(name, args, 1)]))
       const response = await g.post(liveRequest)
       assert.equal(response.status, 400)
       assert.equal(await response.text(), '')
-      assert.equal(g.errors.length, 1)
+      assert.equal(g.errors.length, 0)
       assert.equal(batches, 0)
-      assert.equal(g.usage.cost, 0.000409)
+      assert.equal(g.usage.cost, 0.001227)
+      for (const req of g.upstream)
+        assert.doesNotMatch(String(req.body), /unsafe-example|__ll_call|escape\.ts|\.\.\/outside|npm test/)
     })
 })
 
@@ -494,26 +501,31 @@ test('no shell, external path, traversal, private assignment, model override or 
   ] as const)
     await t.test(name + ' ' + JSON.stringify(args), async (t) => {
       const g = await fixture(t)
-      g.replies.push(() => stream('hidden reply', [call(name, args)]))
+      for (let i = 0; i < 3; i++) g.replies.push(() => stream('hidden reply', [call(name, args)]))
       const result = await g.post()
       assert.equal(result.status, 400)
       assert.equal(await result.text(), '')
-      assert.equal(g.errors.length, 1)
-      assert.equal(g.usage.cost, 0.000409)
-      assert.doesNotMatch(g.errors[0].message, /hidden\.txt|someone|provider\/|Keep this private|ignored/)
+      assert.equal(g.errors.length, 0)
+      assert.equal(g.usage.cost, 0.001227)
+      for (const req of g.upstream)
+        assert.doesNotMatch(
+          String(req.body),
+          /hidden\.txt|someone|provider\/|Keep this private|ignored|hidden reply/,
+        )
     })
 })
 
 test('gateway caps total workers including the lead, but allows follow-ups', async (t) => {
   const g = await fixture(t, { total: 2 })
-  for (const args of [children, { ...children, sessionID: 'ses_abc' }, children])
+  for (const args of [children, { ...children, sessionID: 'ses_abc' }, children, children, children])
     g.replies.push(() => stream('', [call('subagent', args)]))
   assert.equal((await g.post()).status, 200)
   assert.equal((await g.post()).status, 200)
   assert.equal((await g.post()).status, 400)
-  assert.match(g.errors[0].message, /subagent limit/)
+  assert.match(g.steps.at(-1)!, /subagent limit/)
+  assert.equal(g.errors.length, 0)
   assert.match(String(g.upstream[1].body), /Only follow-ups/)
-  assert.equal(g.usage.calls, 3)
+  assert.equal(g.usage.calls, 5)
   assert.equal(g.usage.hold, 0)
 })
 
@@ -534,6 +546,90 @@ test('a private assignment in prior tool calls is refused before replay', async 
   assert.equal(g.upstream.length, 0)
   assert.match(g.errors[0].message, /private|sensitive/i)
   assert.doesNotMatch(g.errors[0].message, /Do not send this to a model/)
+})
+
+test('a rejected search corrects just its own request while two other workers finish', async (t) => {
+  const delivered: string[][] = []
+  const g = await fixture(t, {
+    live,
+    persistent: true,
+    parallel: 3,
+    total: 2,
+    reserve: () => ({ price, max: 49152, hold: 0.280167 }),
+    onBatch: (batch) => delivered.push(batch.map((c) => c.name)),
+  })
+  const release: ((r: Response) => void)[] = []
+  for (let i = 0; i < 3; i++) g.replies.push(() => new Promise((resolve) => release.push(resolve)))
+  const jobs = [g.post(liveRequest), g.post(liveRequest), g.post(liveRequest)]
+  await until(() => release.length === 3)
+  const bad = 'private-ignored/{*.ts,*.tsx}'
+  g.replies.push(() => stream('', [call('laserlab_glob_files', { pattern: 'src/**/*.ts' })]))
+  release[0](
+    stream('discard me', [
+      call('subagent', children),
+      call('laserlab_run_shell', { command: 'echo do-not-run' }, 1),
+      call('laserlab_glob_files', { pattern: bad }, 2),
+    ]),
+  )
+  await until(() => (g.upstream.length === 4 && g.usage.hold === 0.560334) || g.errors.length > 0)
+  const pending = g.usage.hold
+  release[1](stream('Worker A finished'))
+  release[2](stream('Worker B finished'))
+  const replies = await Promise.allSettled(jobs)
+  assert.equal(g.errors.length, 0, g.errors[0]?.message)
+  assert.equal(g.upstream.length, 4)
+  assert.equal(pending, 0.560334)
+  assert(replies.every((r) => r.status === 'fulfilled' && r.value.status === 200))
+  assert.deepEqual(delivered, [['laserlab_glob_files']])
+  const retried = String(g.upstream[3].body)
+  assert.doesNotMatch(retried, /private-ignored|do-not-run|discard me/)
+  assert.match(retried, /project-relative/)
+  assert(g.steps.some((s) => s.includes('Correcting')))
+  assert.equal(g.usage.hold, 0)
+  assert.equal(g.usage.cost, 0.001636)
+  // An unissued subagent call did not take the last slot.
+  g.replies.push(() => stream('', [call('subagent', children)]))
+  assert.equal((await g.post(liveRequest)).status, 200)
+  assert.equal(g.usage.calls, 5)
+  assert.deepEqual(store.readChat(g.chat.id)?.turns[0].usage, g.usage)
+})
+
+test('a draft grep can correct its filter without resending a rejected batch', async (t) => {
+  const g = await fixture(t)
+  g.replies.push(
+    () => stream('', [call('grep', { pattern: 'entry', include: '/not-here/*.ts' })]),
+    () => stream('', [call('grep', { pattern: 'entry', include: '**/*.ts' })]),
+  )
+  const result = await emitted(await g.post())
+  assert.equal(result.length, 1)
+  assert.deepEqual(JSON.parse(result[0].function.arguments), { pattern: 'entry', include: '**/*.ts' })
+  assert.doesNotMatch(String(g.upstream[1].body), /not-here/)
+  assert.match(JSON.parse(String(g.upstream[1].body)).messages.at(-1).content, /project-relative/)
+  assert.equal(g.usage.hold, 0)
+})
+
+test('correction respects Stop, project permissions and the remaining budget', async (t) => {
+  for (const scenario of ['stop', 'grants', 'budget'])
+    await t.test(scenario, async (t) => {
+      const g = await fixture(t, {
+        reserve: () => {
+          if (scenario === 'budget' && g.usage.calls) throw new ModelError('Insufficient budget.')
+          return { price, max: 24576, hold: 0.3 }
+        },
+        onStep(label) {
+          if (label !== 'Correcting tool request') return
+          if (scenario === 'stop') g.controller.abort()
+          if (scenario === 'grants') g.chat.turns[0].planMode = true
+        },
+      })
+      g.replies.push(() => stream('', [call('glob', { pattern: '../*' })]))
+      await Promise.allSettled([g.post()])
+      assert.equal(g.upstream.length, 1)
+      assert.equal(g.usage.hold, 0)
+      assert.equal(g.usage.cost, 0.000409)
+      if (scenario === 'stop') assert.equal(g.errors.length, 0)
+      else assert.match(g.errors[0].message, scenario === 'grants' ? /permissions/ : /budget/)
+    })
 })
 
 test('parallel requests queue and settle their own holds in completion order', async (t) => {

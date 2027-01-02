@@ -578,6 +578,72 @@ test('OpenCode engine through authenticated chat', { timeout: 210000 }, async (t
     },
   )
 
+  for (const repeated of [false, true])
+    await t.test(
+      'a ' + (repeated ? 'repeatedly rejected' : 'corrected') + ' search leaves a parallel writer running',
+      real,
+      async () => {
+        let searches = 0
+        let edits = 0
+        const chat = await send(
+          {
+            yolo: true,
+            persistent: true,
+            swarm: true,
+            prompt: 'Start two workers for the flag. Have one find the tests and the other set the flag.',
+          },
+          async (call, n) => {
+            const first = String(call.messages.find((m) => m.role === 'user')?.content)
+            assert.doesNotMatch(JSON.stringify(call), /discarded-pattern/)
+            if (!call.messages.some((m) => m.role === 'tool')) {
+              if (first.includes('Start two workers'))
+                return completion(n, [
+                  [
+                    'subagent',
+                    { agent: 'general', description: 'Search', prompt: 'Locate the test source.' },
+                  ],
+                  [
+                    'subagent',
+                    { agent: 'general', description: 'Implement', prompt: 'Write the flag to app.ts.' },
+                  ],
+                ])
+              if (first.includes('Locate the test source')) {
+                searches++
+                if (searches > 1) assert.match(String(call.messages.at(-1)?.content), /project-relative/)
+                return completion(n, [
+                  [
+                    'laserlab_glob_files',
+                    {
+                      pattern: repeated || searches === 1 ? 'discarded-pattern/{*.ts,*.tsx}' : '**/*.ts',
+                    },
+                  ],
+                ])
+              }
+              if (first.includes('Write the flag')) {
+                await wait(600)
+                edits++
+                return completion(n, [setFlag])
+              }
+            }
+            return completion(n, 'Finished the requested work.\nGOAL_DONE')
+          },
+        )
+        const turn = await finished(chat.id)
+        assert.equal(turn.error, undefined, turn.error)
+        assert(turn.job?.persistent && turn.job.yolo && turn.job.swarm)
+        assert.equal(searches, repeated ? 3 : 2)
+        assert.equal(edits, 1)
+        assert.equal(turn.usage.hold, 0)
+        assert.equal(turn.usage.calls, calls.length)
+        assert.equal(turn.agents?.length, 3)
+        assert(turn.agents?.some((a) => a.changes?.length === 1 && a.status === 'done'))
+        if (!repeated)
+          assert(turn.agents?.some((a) => a.activity.some((e) => e.tool === 'glob_files' && e.end)))
+        assert.doesNotMatch(JSON.stringify(turn), /discarded-pattern/)
+        await undo(chat, turn)
+      },
+    )
+
   for (const stale of ['project', 'privacy'])
     await t.test('rechecks ' + stale + ' while an authorized edit is in flight', real, async () => {
       const saved = store.projects().find((p) => p.id === project)!
