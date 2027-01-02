@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { redact } from '../server/modelPrivacy'
 import { after, before, test } from 'node:test'
 import { writeFileSync } from 'node:fs'
+import { setTimeout as delay } from 'node:timers/promises'
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
 import {
@@ -11,6 +12,8 @@ import {
   grepFilesTool,
   readFileTool,
   runShellTool,
+  shellReceipt,
+  shellTimeoutSeconds,
   shellResultPreview,
 } from '../server/agentTools'
 
@@ -363,6 +366,18 @@ test('run_shell runs commands, reports exit codes and hides secret environment v
   assert.equal(echo.timedOut, false)
   assert.equal(echo.aborted, undefined)
 
+  const quoted = parseJson<ShellOk>(
+    await runShellTool(
+      root,
+      {
+        command: 'node -e "console.log(process.argv[1] + \' works\')" "two words"',
+      },
+      { allowed: true },
+    ),
+  )
+  assert.equal(quoted.exitCode, 0, quoted.stderr)
+  assert.equal(quoted.stdout.trim(), 'two words works')
+
   const failed = parseJson<ShellOk>(await runShellTool(root, { command: 'exit 3' }, { allowed: true }))
   assert.equal(failed.exitCode, 3)
   assert.equal(failed.timedOut, false)
@@ -467,7 +482,7 @@ test('run_shell coalesces bursts, bounds previews, and never publishes a line cu
   await writeFile(
     join(root, 'burst.cjs'),
     [
-      "process.stdout.write('item\\n'.repeat(3000) + 'partial-marker' + 'x'.repeat(1500) + '\\n')",
+      "process.stdout.write('item\\n'.repeat(3000) + 'partial-marker' + 'x'.repeat(70000) + '\\n')",
       "process.stderr.write('warning\\n'.repeat(1500))",
     ].join('\n'),
   )
@@ -499,6 +514,103 @@ test('run_shell coalesces bursts, bounds previews, and never publishes a line cu
   assert.ok(final.text.length <= 8192)
   assert.match(final.text, /\[truncated\]/)
   assert.doesNotMatch(final.text, /partial-marker/)
+})
+
+test('run_shell retains late diagnostics on both pipes, including in a worker receipt', async () => {
+  await writeFile(
+    join(root, 'diagnostics.cjs'),
+    [
+      "process.stdout.write('old stdout\\n' + 'passing check\\n'.repeat(4000) + 'last test failed\\n')",
+      "process.stderr.write('old stderr\\n' + 'ordinary warning\\n'.repeat(4000) + 'late diagnostic\\n')",
+      "process.stderr.write('failure at EOF')",
+      'process.exitCode = 7',
+    ].join('\n'),
+  )
+  const snapshots: string[] = []
+  const raw = await runShellTool(
+    root,
+    { command: 'node diagnostics.cjs' },
+    { allowed: true, onOutput: (snapshot) => snapshots.push(snapshot) },
+  )
+  const result = parseJson<ShellOk>(raw)
+  for (const stream of [result.stdout, result.stderr]) {
+    assert.ok(stream.length <= 16000 + 16)
+    assert.match(stream, /…\[truncated\]$/)
+    assert.doesNotMatch(stream, /old std/)
+  }
+  assert.match(snapshots.at(-1)!, /last test failed/)
+  assert.match(snapshots.at(-1)!, /late diagnostic/)
+  assert.doesNotMatch(snapshots.at(-1)!, /failure at EOF/)
+  const preview = shellResultPreview(raw)
+  assert.equal(preview.problem, true)
+  const receipt = shellReceipt(preview.text)
+  assert.ok(preview.text.length <= 8192)
+  assert.ok(receipt.length <= 800)
+  for (const value of [receipt, preview.text]) {
+    assert.match(value, /^Exit code 7/)
+    assert.match(value, /stdout[\s\S]*last test failed/)
+    assert.match(value, /stderr[\s\S]*late diagnostic\nfailure at EOF/)
+  }
+  assert.equal(shellReceipt('Exit code 0'), 'Exit code 0')
+  assert.match(
+    shellReceipt('Command timed out\n\nstdout\n' + 'line\n'.repeat(300) + 'last line'),
+    /^Command timed out[\s\S]*last line$/,
+  )
+})
+
+test('rolling shell output masks packet splits, key blocks and overlong lines before eviction', async () => {
+  const original = process.env.FORTYTWO_API_KEY
+  const previousSecret = process.env.LL_TEST_MULTILINE_SECRET
+  process.env.FORTYTWO_API_KEY = 'synthetic-key-for-local-test'
+  process.env.LL_TEST_MULTILINE_SECRET = 'first-half\nsecond-half'
+  try {
+    await writeFile(
+      join(root, 'overflow.cjs'),
+      [
+        "const fs = require('node:fs')",
+        "const dashes = '-'.repeat(5)",
+        "process.stdout.write('initial\\n'.repeat(2500) + 'checkpoint\\nsynthetic-key-for-')",
+        "process.stderr.write(dashes + 'BEGIN PRIVATE KEY' + dashes + '\\n' + 'private-fragment\\n'.repeat(3000))",
+        'const check = setInterval(() => {',
+        "  if (!fs.existsSync('read-overflow')) return",
+        '  clearInterval(check)',
+        "  process.stdout.write('local-test\\n' + 'x'.repeat(90000) + 'forbidden tail\\nfinished\\n')",
+        "  process.stderr.write(dashes + 'END PRIVATE KEY' + dashes + '\\nlast warning\\n')",
+        "  process.stderr.write('first-half\\nsecond-half\\n' + 'row\\n'.repeat(3996))",
+        '}, 25)',
+      ].join('\n'),
+    )
+    const snapshots: string[] = []
+    const raw = await runShellTool(
+      root,
+      { command: 'node overflow.cjs', timeoutSeconds: 10 },
+      {
+        allowed: true,
+        onOutput(snapshot) {
+          snapshots.push(snapshot)
+          if (snapshot.includes('checkpoint')) writeFileSync(join(root, 'read-overflow'), 'seen')
+        },
+      },
+    )
+    const preview = shellResultPreview(raw)
+    assert.equal(preview.problem, false, preview.text)
+    assert.ok(snapshots.length >= 2)
+    assert.match(snapshots.at(-1)!, /finished/)
+    assert.match(parseJson<ShellOk>(raw).stderr, /^\[redacted\]\nrow/)
+    assert.match(preview.text, /stderr/)
+    assert.match(preview.text, /\[redacted\]/)
+    for (const value of [...snapshots, preview.text, raw]) {
+      assert.doesNotMatch(
+        value,
+        /synthetic-key-for-|local-test|private-fragment|forbidden tail|first-half|second-half/,
+      )
+    }
+  } finally {
+    if (original === undefined) delete process.env.FORTYTWO_API_KEY
+    else process.env.FORTYTWO_API_KEY = original
+    if (previousSecret === undefined) delete process.env.LL_TEST_MULTILINE_SECRET
+    else process.env.LL_TEST_MULTILINE_SECRET = previousSecret
+  }
 })
 
 test('shell result previews label both streams, flag failures and reject untrusted error payloads', () => {
@@ -550,6 +662,106 @@ test('shell result previews redact terminal controls and configured values befor
     if (previous === undefined) delete process.env.FORTYTWO_API_KEY
     else process.env.FORTYTWO_API_KEY = previous
   }
+})
+
+// The screenshot harness exits after launching a preview server. Its own
+// shell can be gone by the time the timeout tries to find the server.
+test(
+  'run_shell releases inherited pipes when a preview outlives its launcher',
+  { timeout: 18000 },
+  async () => {
+    const pidFile = join(root, 'preview.pid')
+    await writeFile(
+      join(root, 'preview.cjs'),
+      [
+        "require('node:fs').writeFileSync('preview.pid', String(process.pid))",
+        "console.log('preview started')",
+        "setTimeout(() => console.log('preview survived'), 9000)",
+      ].join('\n'),
+    )
+    await writeFile(
+      join(root, 'launch.cjs'),
+      [
+        "const preview = require('node:child_process').spawn('node', ['preview.cjs'], { shell: true, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true })",
+        'preview.stdout.resume()',
+        'preview.stderr.resume()',
+        "setInterval(() => { if (require('node:fs').existsSync('preview.pid')) {",
+        "  console.log('screenshots saved')",
+        '  process.exit(0)',
+        '} }, 25)',
+      ].join('\n'),
+    )
+    const started = Date.now()
+    const result = parseJson<ShellOk>(
+      await runShellTool(root, { command: 'node launch.cjs 2>&1', timeoutSeconds: 5 }, { allowed: true }),
+    )
+    assert.equal(result.exitCode, 0, result.stderr)
+    assert.equal(result.timedOut, false)
+    assert.match(result.stdout, /screenshots saved/)
+    assert.doesNotMatch(result.stdout, /preview survived/)
+    assert.ok(Date.now() - started < 5000, 'leftover preview held the worker until its timeout')
+    const pid = Number(await readFile(pidFile, 'utf8'))
+    assert.ok(Number.isInteger(pid) && pid > 0)
+    // Process teardown is asynchronous. Allow the OS to release the PID.
+    for (let attempt = 0; attempt < 30; attempt++) {
+      try {
+        process.kill(pid, 0)
+      } catch (error) {
+        assert.equal((error as NodeJS.ErrnoException).code, 'ESRCH')
+        return
+      }
+      await delay(50)
+    }
+    assert.fail('The preview outlived its command')
+  },
+)
+
+test('timing out one command leaves an active sibling running', { timeout: 20000 }, async () => {
+  await writeFile(
+    join(root, 'sibling.cjs'),
+    [
+      "const fs = require('node:fs')",
+      "console.log('sibling ready')",
+      "const poll = setInterval(() => { if (fs.existsSync('continue-sibling')) {",
+      "  console.log('sibling finished')",
+      '  clearInterval(poll)',
+      '} }, 25)',
+    ].join('\n'),
+  )
+  let signalReady!: () => void
+  const ready = new Promise<void>((resolve) => {
+    signalReady = resolve
+  })
+  const sibling = runShellTool(
+    root,
+    { command: 'node sibling.cjs', timeoutSeconds: 12 },
+    {
+      allowed: true,
+      onOutput(snapshot) {
+        if (snapshot.includes('sibling ready')) signalReady()
+      },
+    },
+  )
+  assert.equal(await Promise.race([ready, sibling]), undefined, 'sibling exited too soon')
+  try {
+    const stalled = parseJson<ShellOk>(
+      await runShellTool(
+        root,
+        {
+          command: 'node -e "setTimeout(() => console.log(123), 8000)"',
+          timeoutSeconds: 1,
+        },
+        { allowed: true },
+      ),
+    )
+    assert.equal(stalled.timedOut, true)
+    assert.equal(stalled.exitCode, null)
+  } finally {
+    await writeFile(join(root, 'continue-sibling'), '')
+  }
+  const result = parseJson<ShellOk>(await sibling)
+  assert.equal(result.exitCode, 0, result.stderr)
+  assert.match(result.stdout, /sibling finished/)
 })
 
 test('run_shell kills the process tree on timeout', { timeout: 20000 }, async () => {
@@ -621,4 +833,16 @@ test('run_shell aborts when the signal fires or is already aborted', { timeout: 
   } finally {
     clearTimeout(timer)
   }
+})
+
+test('long command timeouts require an explicit duration and keep a server-side limit', () => {
+  const shell = agentToolDefs.find((tool) => tool.function.name === 'run_shell')!
+  const fields = shell.function.parameters.properties as Record<string, { maximum: number }>
+  assert.equal(fields.timeoutSeconds.maximum, 600)
+  assert.equal(shellTimeoutSeconds(), 60)
+  assert.equal(shellTimeoutSeconds(180), 180)
+  assert.equal(shellTimeoutSeconds(420.5), 420)
+  assert.equal(shellTimeoutSeconds(900), 600)
+  assert.equal(shellTimeoutSeconds(NaN), 60)
+  assert.equal(shellTimeoutSeconds(0), 1)
 })

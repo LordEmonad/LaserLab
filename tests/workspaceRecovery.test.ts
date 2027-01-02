@@ -98,6 +98,7 @@ test(
       await page.locator('aside button').filter({ hasText: 'Settings' }).first().click()
       await button(page, 'Save limits').waitFor()
     }
+    await phone.getByText('Browser audit resources', { exact: true }).tap()
     await phone.getByLabel('Seconds per sample').fill('75')
     await desktop.getByLabel('Workspace lifetime limit').fill('1.50')
     await button(desktop, 'Save limits').click()

@@ -1,8 +1,9 @@
 import { Providers } from './Providers'
 import { FortytwoKey } from './FortytwoKey'
 import { AgentLimitsSettings } from './AgentLimits'
+import { AgentDefaultsSettings } from './AgentDefaultsSettings'
 import { useState, useRef, useEffect, type FormEvent } from 'react'
-import { ArrowUpRight, Check, ChevronRight, Plus, X, Pencil } from 'lucide-react'
+import { ArrowUpRight, Wallet, Check, ChevronRight, Plus, X, Pencil } from 'lucide-react'
 import type { Project, Settings as Config } from '../shared'
 import { api, useLab, Panel, date, Status, uid, money } from './context'
 import { AuditForm } from './AuditForm'
@@ -64,6 +65,23 @@ export function Settings() {
     [saved, done] = useState<number | false>(false),
     [pending, busy] = useState(false)
   const values = draft ?? state.settings
+  const lastLimits = useRef<Pick<typeof values, 'budget' | 'perRun' | 'revision'>>(undefined)
+  const unlimited = values.budget === null && values.perRun === null
+  function toggleLimit() {
+    if (unlimited) {
+      const previous = lastLimits.current
+      const caps = previous && previous.revision === state.settings.revision ? previous : state.settings
+      set({
+        ...values,
+        budget: caps.budget === null && caps.perRun === null ? 0 : caps.budget,
+        perRun: caps.perRun,
+      })
+    } else {
+      lastLimits.current = { budget: values.budget, perRun: values.perRun, revision: values.revision }
+      set({ ...values, budget: null, perRun: null })
+    }
+    done(false)
+  }
   const conflict = !pending && values.revision !== state.settings.revision
   const labels: [Exclude<keyof Config, 'perRun' | 'budget'>, string, number, number, number][] = [
     ['timeout', 'Seconds per sample', 10, 180, 1],
@@ -90,6 +108,168 @@ export function Settings() {
           {providers && <Providers refresh={refresh} close={() => manageProviders(false)} />}
         </div>
       </Panel>
+      {state.workspaceId && (
+        <AgentDefaultsSettings key={'defaults-' + state.workspaceId} workspace={state.workspaceId} />
+      )}
+      <section className="studioPanel spendingPanel" aria-label="Spending and resource limits">
+        <h2>
+          <Wallet aria-hidden="true" />
+          Spending and resource limits
+        </h2>
+        <form
+          className="stack"
+          inert={pending}
+          onSubmit={async (e) => {
+            e.preventDefault()
+            if (pending || conflict) return
+            busy(true)
+            try {
+              const result = await api<{ settings: { revision: number } }>('settings', values)
+              set(undefined)
+              done(result.settings.revision)
+            } catch (e) {
+              error((e as Error).message)
+            } finally {
+              refresh()
+              busy(false)
+            }
+          }}
+        >
+          <button
+            type="button"
+            className="studioSwitch"
+            role="switch"
+            aria-label="No spending limit"
+            aria-checked={unlimited}
+            aria-describedby="budget-scope"
+            onClick={toggleLimit}
+          >
+            <span>
+              No spending limit
+              <small id="budget-scope">
+                Remove both dollar limits for this workspace. Agent jobs can spend all available credits.
+                Provider limits still apply.
+              </small>
+            </span>
+            <i aria-hidden="true" />
+          </button>
+          <small className="budgetTotals">
+            {money(state.spent)} estimated usage · {money(state.reserved)} reserved for active or unconfirmed
+            calls
+          </small>
+          {!unlimited && (
+            <>
+              <small>
+                A limit of $0 pauses paid requests. A turn includes the lead and all its subagents.
+              </small>
+              <label className="toggle">
+                <input
+                  type="checkbox"
+                  checked={values.budget !== null}
+                  onChange={(e) => {
+                    set({ ...values, budget: e.target.checked ? (state.settings.budget ?? 0) : null })
+                    done(false)
+                  }}
+                />
+                Set a workspace spending limit
+              </label>
+              {values.budget !== null && (
+                <label>
+                  Workspace lifetime limit ($)
+                  <input
+                    type="number"
+                    required
+                    min={0}
+                    max={1000}
+                    step={0.01}
+                    value={values.budget}
+                    onChange={(e) => {
+                      set({ ...values, budget: Number(e.target.value) })
+                      done(false)
+                    }}
+                  />
+                </label>
+              )}
+              <label className="toggle">
+                <input
+                  type="checkbox"
+                  checked={values.perRun !== null}
+                  onChange={(e) => {
+                    set({
+                      ...values,
+                      perRun: e.target.checked
+                        ? (state.settings.perRun ?? Math.min(100, values.budget ?? 0))
+                        : null,
+                    })
+                    done(false)
+                  }}
+                />
+                Set a separate limit per audit or chat turn
+              </label>
+              {values.perRun !== null && (
+                <label>
+                  Limit per audit or chat turn ($)
+                  <input
+                    type="number"
+                    required
+                    min={0}
+                    max={100}
+                    step={0.01}
+                    value={values.perRun}
+                    onChange={(e) => {
+                      set({ ...values, perRun: Number(e.target.value) })
+                      done(false)
+                    }}
+                  />
+                </label>
+              )}
+            </>
+          )}
+          <details>
+            <summary>Browser audit resources</summary>
+            <div className="fields">
+              {labels.map(([k, label, min, max, step]) => (
+                <label key={k}>
+                  {label}
+                  <input
+                    required
+                    type="number"
+                    min={min}
+                    max={max}
+                    step={step}
+                    value={values[k]}
+                    onChange={(e) => {
+                      set({ ...values, [k]: Number(e.target.value) })
+                      done(false)
+                    }}
+                  />
+                </label>
+              ))}
+            </div>
+          </details>
+          {conflict && (
+            <p className="amber" role="alert">
+              Limits changed on another device. Reload the saved limits before editing.
+            </p>
+          )}
+          <div className="flex">
+            {conflict && (
+              <button type="button" onClick={() => set(undefined)}>
+                Reload limits
+              </button>
+            )}
+            <button className="primary" disabled={pending || conflict}>
+              Save limits
+            </button>
+            {saved === state.settings.revision && (
+              <span role="status" className="green">
+                Limits saved
+              </span>
+            )}
+            {draft && !pending && !conflict && <small role="status">Unsaved changes</small>}
+          </div>
+        </form>
+      </section>
       {state.workspaceId && <AgentLimitsSettings key={state.workspaceId} workspace={state.workspaceId} />}
       <StudioSettings />
       <TabDraftSettings workspace={state.workspaceId} />
@@ -141,124 +321,6 @@ export function Settings() {
             </a>
           </p>
         </div>
-      </Panel>
-      <Panel title="Spending and resource limits">
-        <form
-          className="pad stack"
-          inert={pending}
-          onSubmit={async (e) => {
-            e.preventDefault()
-            if (pending || conflict) return
-            busy(true)
-            try {
-              const result = await api<{ settings: { revision: number } }>('settings', values)
-              set(undefined)
-              done(result.settings.revision)
-            } catch (e) {
-              error((e as Error).message)
-            } finally {
-              refresh()
-              busy(false)
-            }
-          }}
-        >
-          <p>
-            {money(state.spent)} estimated usage · {money(state.reserved)} reserved for in-flight or uncertain
-            calls. A workspace limit of zero disables model calls. With both limits off, LaserLab continues
-            tracking usage without a local dollar ceiling.
-          </p>
-          <label className="toggle">
-            <input
-              type="checkbox"
-              checked={values.budget !== null}
-              onChange={(e) => {
-                set({ ...values, budget: e.target.checked ? (state.settings.budget ?? 0) : null })
-                done(false)
-              }}
-            />
-            Set a workspace spending limit
-          </label>
-          {values.budget !== null && (
-            <label>
-              Workspace lifetime limit ($)
-              <input
-                type="number"
-                required
-                min={0}
-                max={1000}
-                step={0.01}
-                value={values.budget}
-                onChange={(e) => {
-                  set({ ...values, budget: Number(e.target.value) })
-                  done(false)
-                }}
-              />
-            </label>
-          )}
-          <div className="fields">
-            {labels.map(([k, label, min, max, step]) => (
-              <label key={k}>
-                {label}
-                <input
-                  required
-                  type="number"
-                  min={min}
-                  max={max}
-                  step={step}
-                  value={values[k]}
-                  onChange={(e) => {
-                    set({ ...values, [k]: Number(e.target.value) })
-                    done(false)
-                  }}
-                />
-              </label>
-            ))}
-          </div>
-          <label className="toggle">
-            <input
-              type="checkbox"
-              checked={values.perRun !== null}
-              onChange={(e) => {
-                set({ ...values, perRun: e.target.checked ? Math.min(100, values.budget ?? 100) : null })
-                done(false)
-              }}
-            />
-            Set a separate limit per audit or chat turn
-          </label>
-          {values.perRun !== null && (
-            <label>
-              Limit per audit or chat turn ($)
-              <input
-                type="number"
-                required
-                min={0}
-                max={100}
-                step={0.01}
-                value={values.perRun}
-                onChange={(e) => {
-                  set({ ...values, perRun: Number(e.target.value) })
-                  done(false)
-                }}
-              />
-            </label>
-          )}
-          {conflict && (
-            <p className="amber" role="alert">
-              Limits changed on another device. Reload the saved limits before editing.
-            </p>
-          )}
-          <div className="flex">
-            {conflict && (
-              <button type="button" onClick={() => set(undefined)}>
-                Reload limits
-              </button>
-            )}
-            <button className="primary" disabled={pending || conflict}>
-              Save limits
-            </button>
-            {saved === state.settings.revision && <span className="green">Limits saved</span>}
-          </div>
-        </form>
       </Panel>
     </div>
   )

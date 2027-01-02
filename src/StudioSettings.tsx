@@ -310,6 +310,7 @@ export function StudioSettings() {
       <button
         type="button"
         role="switch"
+        id={key === 'webDefault' ? 'studio-web-search' : undefined}
         aria-checked={values[key]}
         aria-label={title}
         className="studioSwitch"
@@ -421,7 +422,7 @@ export function StudioSettings() {
               {toggle(
                 'webDefault',
                 'Always enable Web',
-                'Let Fortytwo search when useful in text and project chats. Private requests, Play draft and Compare keep Web off.',
+                'Let Fortytwo search when useful in text and project chats. Agent jobs, private requests, Play draft and Compare keep hosted Web off.',
               )}
               <label>
                 Maximum searches per reply

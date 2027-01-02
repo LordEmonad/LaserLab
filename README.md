@@ -9,7 +9,7 @@
 
 <p align="center">
   <a href="https://foundation.emonad.lol/laserlab/"><img src="docs/download.svg" width="266" alt="Download LaserLab for Mac and Windows"></a><br>
-  <strong>Mac and Windows desktop preview</strong> · No separate Node.js installation<br>
+  <strong>Mac and Windows desktop preview</strong> · OpenCode 2.4.3 included<br>
   <a href="https://foundation.emonad.lol/laserlab/#mac">Mac first-open help</a> &nbsp;·&nbsp;
   <a href="https://foundation.emonad.lol/laserlab/#windows">Windows setup</a> &nbsp;·&nbsp;
   <a href="https://github.com/LordEmonad/LaserLab/archive/refs/heads/main.zip">Source ZIP</a>
@@ -33,7 +33,11 @@ Open a project in **Plan** mode to investigate. Switch back to editing to reques
 
 ## Quick start
 
-Choose your computer on the [download page](https://foundation.emonad.lol/laserlab/). The setup guide opens while the file downloads. The preview has no Apple notarization or Windows publisher signature. Check that you trust the original [release](https://github.com/LordEmonad/LaserLab/releases/tag/v0.3.0-preview.4) before opening it.
+**Desktop preview 5 includes [OpenCode](docs/OpenCode-engine.md).** Add your Fortytwo key in **Settings** and check your spending limits. Connect a folder, select **Laser Blue** and turn **Web** off. Type a coding request and check the engine label next to the composer. No separate OpenCode account or installation is required.
+
+Start with a draft and review the diff. For trusted projects, **Agent access** lets you authorize edits or commands, enable **Swarm** for parallel work and turn on **Persistent** for follow-through. **YOLO** grants edits and arbitrary commands as your user. Commands can affect files outside the project. [Review permissions and costs](docs/Chat.md#choose-chat-defaults) before using it.
+
+Choose your computer on the [download page](https://foundation.emonad.lol/laserlab/). The setup guide opens while the file downloads. The preview has no Apple notarization or Windows publisher signature. Check that you trust the original [release](https://github.com/LordEmonad/LaserLab/releases/tag/v0.3.0-preview.5) before opening it.
 
 | Where you want to work | How to start |
 | --- | --- |

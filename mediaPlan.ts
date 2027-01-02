@@ -24,15 +24,126 @@ export const privateBrief = (s: string) =>
   /\b(?:offline|on[- ]device|(?:keep|stay|remain)(?: \w+){0,4} on (?:my|this|the) (?:device|pc|computer|laptop|machine)|on (?:my|this|the) (?:device|pc|computer|laptop|machine) only|local[- ]only|only (?:run |use )?local(?:ly)?|privat(?:e|ely)|no (?:cloud|internet|online|external|api)|without (?:using )?(?:the )?(?:cloud|internet|api)|(?:do not|don['’]?t|never) (?:upload|send|share|use (?:the )?(?:cloud|api|fortytwo|imgnai)))\b/i.test(
     s,
   )
-// Product features such as "offline sync" describe the assignment. Explicit
-// local-only instructions still gate delegation, Web and media keep their own rules.
-export const privateDelegation = (text: string) =>
-  privateBrief(
-    text.replace(
-      /\boffline(?=(?:[ -](?:sync(?:hroni[sz]ation)?|caching|cache|storage|support|queue|first)|[- ]to[- ]online)\b)/gi,
-      '',
-    ),
+// A shared "no external" can govern an entire list. Reject mixed lists such
+// as "fonts or network requests" even if the first item is a product asset.
+function productAssets(list: string) {
+  const items = list
+    .trim()
+    .replace(/\s+/g, ' ')
+    .split(/, *(?:(?:and|or) )?| (?:and|or) /i)
+  return items.every(
+    (item, index) =>
+      /^(?:(?:third[- ]party )?(?:fonts?|dependencies|libraries|assets?|packages?|stylesheets?|icons?)|CDN(?:[- ]hosted)? (?:scripts?|stylesheets?|assets?|fonts?)|CSS)$/i.test(
+        item,
+      ) ||
+      (index > 0 &&
+        /^(?:an? )?offline (?:status |mode )?(?:indicator|badge|banner|toggle|button|icon)$/i.test(item)),
   )
+}
+
+// Remove only the product requirement from local-routing checks. A separate
+// "work offline" directive in the same request must still protect the prompt.
+// Never use this classification copy as the prompt or for Web/media consent.
+export function delegationIntentText(text: string) {
+  return text
+    .replace(
+      /\b((?:app(?:lication)?|software|program|game|simulator|product|UI|user interface)\s+(?:must|should|shall|will|needs?\s+to|has\s+to|that|which)\s+(?:also\s+)?(?:run\s+locally(?:\s*,\s*(?:and\s+)?|\s+and\s+))?(?:work|run|function|operate)s?\s+(?:fully\s+)?)offline(?=[.,;!?)\]]|\s*$|\s+after\s+(?:initial\s+)?(?:setup|installation)\b|\s+on\s+(?:Windows|macOS|Linux)\b)/gi,
+      '$1',
+    )
+    .replace(/\bno\s+external\s+([^.!?;)\]]{1,300})(?=[.!?;)\]]|$)/gi, (full, list: string) =>
+      productAssets(list) ? list : full,
+    )
+    .replace(
+      /\boffline(?=[ -](?:indicator|badge|banner|toggle|status|mode (?:button|toggle|switch|indicator|icon))\b)/gi,
+      '',
+    )
+    .replace(
+      /\boffline[- ](?:capable|ready|compatible)(?=\s+(?:(?:desktop|web|mobile|browser)\s+)?(?:app(?:lication)?|game|simulator|UI)\b)/gi,
+      '',
+    )
+    .replace(/\ban\s+offline(?=\s+(?:desktop|web|mobile)\s+(?:app(?:lication)?|game|simulator)\b)/gi, 'a')
+}
+
+function delegationRestriction(text: string) {
+  // An explicit instruction to keep the assignment offline takes precedence
+  // over a following word that happens to be a product feature.
+  if (
+    /\b(?:stay|remain|keep\s+(?:this|it|that|everything|the\s+(?:work|job|prompt|assignment)))\s+(?:strictly\s+)?offline\b/i.test(
+      text,
+    )
+  )
+    return 'offline'
+  // An unscoped ban in a generated assignment is still a restriction.
+  // A disconnected product runtime does not authorize networking by a worker.
+  if (
+    /(?:^|[.!?;:,\n]|\b(?:and|then|you must)\s+)\s*(?:[-*\u2022]\s+)?(?:(?:please|strictly)\s+)?(?:no\s+network(?:ing)?|(?:do not|don['’]?t|never)\s+(?:use|access)\s+(?:the\s+)?network)\b/i.test(
+      text,
+    )
+  )
+    return 'external'
+  const request = delegationIntentText(text).replace(/\s+/g, ' ')
+  // An imperative such as "work offline first" takes priority over a
+  // feature name such as "offline-first sync".
+  if (/\b(?:work|stay|remain|operate|run) (?:strictly )?offline first\b/i.test(request)) return 'offline'
+  const checked = request.replace(
+    /\boffline(?=(?:[ -](?:sync(?:hroni[sz]ation)?|caching|cache|storage|support|queue|first)|[- ]to[- ]online)\b)/gi,
+    '',
+  )
+  if (!privateBrief(checked)) return
+  // Categorize a rejection only after making the privacy decision. An
+  // independent restriction overrides any advice about product wording.
+  if (privateBrief(checked.replace(/\boffline\b|\bno external\b/gi, ' '))) return 'private'
+  if (
+    /\b(?:(?:work|stay|remain|operate|run|keep (?:this|it|everything)) (?:strictly )?offline|offline[- ]only)\b/i.test(
+      checked,
+    )
+  )
+    return 'offline'
+  if (/\bno external\b/i.test(checked))
+    return /\b(?:network|requests?|calls?|connections?|services?|uploads?|transfers?|access|API)\b/i.test(
+      checked,
+    )
+      ? 'external'
+      : 'assets'
+  return 'feature'
+}
+
+export function delegationPrivacyReason(text: string): string | undefined {
+  const restriction = delegationRestriction(text)
+  if (!restriction) return
+  if (restriction === 'offline' || restriction === 'feature')
+    return 'This asks for offline work. Subagents use Fortytwo.'
+  if (restriction === 'external' || restriction === 'assets')
+    return 'This may limit external access. Subagents use Fortytwo.'
+  return 'This asks to keep data private. Subagents use Fortytwo.'
+}
+
+export const privateDelegation = (text: string) => !!delegationPrivacyReason(text)
+
+// The returned text can appear in the planner's next request. Never quote
+// a rejected assignment or suggest dropping a restriction to make it pass.
+export function assignmentPrivacyReason(text: string): string | undefined {
+  const restriction = delegationRestriction(text)
+  if (!restriction) return
+  const stop = 'Stop if this limits the work itself or the scope is unclear. Preserve every restriction.'
+  if (restriction === 'assets')
+    return (
+      'External access may be restricted. ' +
+      stop +
+      ' Only for a product asset requirement, name the exact component, e.g. “The UI uses no external fonts.”'
+    )
+  if (restriction === 'feature')
+    return (
+      'Offline wording may restrict the assignment. ' +
+      stop +
+      ' Only for a product feature, name the product as the subject, e.g. “The application must work offline.”'
+    )
+  if (restriction === 'offline')
+    return 'Offline work cannot use hosted delegation. Stop and report the restriction.'
+  if (restriction === 'external')
+    return 'External access appears restricted. Stop and report the restriction.'
+  return 'A privacy or local-only instruction conflicts with hosted delegation. Stop and report the restriction.'
+}
 
 export const directBrief = (s: string) =>
   privateBrief(s) ||

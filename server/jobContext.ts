@@ -43,21 +43,26 @@ function shellStatus(raw: string) {
 // output, delegated prompts or model-authored claims of success.
 function evidence(call: Call, raw: string) {
   const tool = call.function.name
-  if (!['run_shell', 'apply_edits', 'task', 'submit_draft'].includes(tool)) return
+  if (
+    !['run_shell', 'apply_edits', 'task', 'agent_message', 'wait_for_agents', 'submit_draft'].includes(tool)
+  )
+    return
   if (raw.startsWith(shortened)) return raw.slice(shortened.length)
   const args = fields(call.function.arguments)
   if (tool === 'run_shell')
     return JSON.stringify({ tool, command: short(args.command), status: shellStatus(raw) })
   const result = fields(raw)
-  const paths = tool === 'task' ? result.applied : result.paths
+  const paths = tool === 'task' || tool === 'wait_for_agents' ? result.applied : result.paths
   return JSON.stringify({
     tool,
-    id: short(result.id, 60),
+    id: short(result.id ?? args.id, 60),
     description: short(args.description),
     status: result.error
       ? 'failed'
-      : result.status === 'applied'
-        ? 'applied'
+      : ['applied', 'started', 'queued', 'resumed', 'done', 'failed', 'stopped'].includes(
+            String(result.status),
+          )
+        ? result.status
         : result.id
           ? 'returned'
           : 'outcome unknown',
@@ -140,7 +145,7 @@ function summary(rows: string[], limit: number): JobMessage {
 }
 
 /** Compact a completed exchange before a request. The caller owns the pinned
- * prefix and supplies only actual recent user updates in steering. */
+ * prefix and supplies all actual user updates in steering. */
 export function compactJobContext(
   messages: JobMessage[],
   contextTokens: number,
@@ -174,22 +179,23 @@ export function compactJobContext(
   const ledger = Math.max(512, Math.min(8192, Math.floor(target / 6)))
   let spare = target - ledger - bytes(summary([], 0))
   const required = new Set<JobMessage[]>()
+  const updates = new Set(steering)
   const lastProgress = groups.findLast(([m]) => m.role === 'assistant' && !('tool_calls' in m))
   const lastReview =
     groups.findLast(
-      ([m]) =>
-        m.role === 'user' && m.content.startsWith('Persistent review ') && !steering.includes(m.content),
-    ) ?? groups.findLast(([m]) => m.role === 'user' && !steering.includes(m.content))
+      ([m]) => m.role === 'user' && m.content.startsWith('Persistent review ') && !updates.has(m.content),
+    ) ?? groups.findLast(([m]) => m.role === 'user' && !updates.has(m.content))
   if (lastProgress) required.add(lastProgress)
   if (lastReview) required.add(lastReview)
   // Reinsert absent earlier instructions beside their original neighbors.
   // Keep a newer tool response or progress review at the end of the request.
-  let position = groups.findLastIndex(([m]) => m.role === 'user' && steering.includes(m.content)) + 1
+  let position = groups.findLastIndex(([m]) => m.role === 'user' && updates.has(m.content)) + 1
   for (let i = steering.length - 1; i >= 0; i--) {
     const content = steering[i]
-    const existing = groups.findLastIndex(
-      ([m], index) => index < position && m.role === 'user' && m.content === content,
-    )
+    // Walk backwards once in the common case, including repeated instructions.
+    let existing = position - 1
+    while (existing >= 0 && !(groups[existing][0].role === 'user' && groups[existing][0].content === content))
+      existing--
     if (existing >= 0) position = existing
     else groups.splice(position, 0, [{ role: 'user', content }])
     required.add(groups[position])

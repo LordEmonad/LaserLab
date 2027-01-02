@@ -17,7 +17,7 @@ type ToolCallInput = { id: string; name: string; arguments: string }
 type UsageInput = { prompt_tokens: number; completion_tokens: number; cached?: number; searches?: number }
 type UsageDelta = { input: number; cached: number; output: number; searches: number; cost: number }
 type MessageView = { role?: string; content?: unknown; tool_call_id?: string; tool_calls?: unknown }
-type ToolView = { type?: unknown; function?: { name?: unknown; parameters?: unknown } }
+type ToolView = { type?: unknown; function?: { name?: unknown; parameters?: unknown; description?: string } }
 type RequestBody = {
   model?: unknown
   messages?: MessageView[]
@@ -542,6 +542,45 @@ test('steering during a final answer appends context, pause alone never spends a
   assert.equal(requests.length, 2)
 })
 
+test('compaction keeps early scope restrictions after more than eight steering updates', async (t) => {
+  const queue: StreamCall[] = []
+  t.after(mockFetch(queue, []))
+  const updates = [
+    'Do not edit src/private.ts.',
+    ...Array.from({ length: 9 }, (_, i) => 'Also check case ' + i + '.'),
+  ]
+  const pending = [...updates]
+  let compacted = false
+  const worker = runSubagent({
+    ...chatOnly,
+    lead: true,
+    taskTool,
+    delegate: async () => JSON.stringify({ answer: 'evidence '.repeat(2100) }),
+    checkpoint: async () => pending.splice(0, 5),
+    onStep: (label) => {
+      if (label === 'Shortened earlier activity') compacted = true
+    },
+  })
+  for (const batch of ['a', 'b']) {
+    const call = await nextCall(queue)
+    call.finishTools(
+      Array.from({ length: 20 }, (_, i) => ({
+        id: batch + i,
+        name: 'task',
+        arguments: '{"prompt":"Summarize the fixture."}',
+      })),
+    )
+  }
+  const final = await nextCall(queue)
+  final.finishText('Done.')
+  assert.equal((await worker).answer, 'Done.')
+  assert(compacted)
+  assert.deepEqual(
+    final.body.messages?.filter((m) => m.role === 'user').map((m) => m.content),
+    [chatOnly.prompt, ...updates],
+  )
+})
+
 test('subagent rejects secrets before reservation, blocks split echoes, and accounts for uncertain streams', async (t) => {
   const real = global.fetch
   t.after(() => {
@@ -823,8 +862,23 @@ test('authorized edits and commands refresh source reads, mask live output and r
     tool('run_shell'),
     agentToolDefs.find((def) => def.function.name === 'run_shell'),
   )
+  const editSchema = structuredClone(tool('apply_edits')?.function?.parameters) as {
+    properties: Record<string, { type: string; minItems?: number }>
+  }
+  assert.equal(editSchema.properties.include_staged.type, 'boolean')
+  assert.match(tool('apply_edits')?.function?.description ?? '', /Repeat file inside every edit/)
+  const example = tool('apply_edits')?.function?.description?.match(/\{"edits":\[.*?\]\}/)?.[0]
+  assert.ok(example)
+  const sample = editPlan('propose_edits', JSON.parse(example))
+  assert.equal(sample.edits[0].before, '')
+  assert.ok(sample.edits[0].after)
+  assert.equal(editSchema.properties.retry_file.type, 'string')
+  assert.equal(editSchema.properties.edits.minItems, 0)
+  editSchema.properties.edits.minItems = 1
+  delete editSchema.properties.retry_file
+  delete editSchema.properties.include_staged
   assert.deepEqual(
-    tool('apply_edits')?.function?.parameters,
+    editSchema,
     codeTools.find((def) => def.function.name === 'propose_edits')!.function.parameters,
   )
   assert.equal(tool('submit_draft'), undefined)

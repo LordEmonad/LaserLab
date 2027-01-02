@@ -328,3 +328,383 @@ test('undo refuses unrelated directories, copies, wrong roots and changed origin
   assert.equal(patch.state, 'applied')
   assert.equal(disk('index.md'), 'manual update')
 })
+
+test('root .gitignore can be created and undone in a batch without allowing hidden paths or unseen overwrites', async (t) => {
+  const { options, saved, disk, root } = fixture(t)
+  const ignore = change('.gitignore', '', 'node_modules/\ndist/\n')
+  await applyAgentEdits({ ...options, input: input(ignore, change('index.md', 'before', 'after')) })
+  assert.equal(disk('.gitignore'), ignore.after)
+  undoAgentEdit(root, saved[0])
+  assert.equal(existsSync(join(root, '.gitignore')), false)
+  for (const file of ['.env', '.git/config', 'src/.gitignore', '.gitignore/config', '.gitignore/../file.js'])
+    await assert.rejects(applyAgentEdits({ ...options, input: input({ ...ignore, file }) }))
+  writeFileSync(join(root, '.gitignore'), 'original')
+  await assert.rejects(
+    applyAgentEdits({ ...options, files: new Map(), input: input(ignore) }),
+    /already exists/,
+  )
+  assert.equal(disk('.gitignore'), 'original')
+})
+test('missing imports can be completed atomically by the same worker and never write an invalid intermediate file', async (t) => {
+  const { options, saved, disk, root } = fixture(t)
+  const staging = {}
+  const consumer = change('read.ts', '', "import {value} from './value'; export const result=value")
+  const dep = change('value.ts', '', 'export const value = 123')
+  const first = JSON.parse(await applyAgentEdits({ ...options, staging, input: input(consumer) }))
+  assert.match(first.error, /include_staged/)
+  assert.equal(existsSync(join(root, 'read.ts')), false)
+  assert.equal(saved.length, 0)
+  const next = { ...input(dep), include_staged: true }
+  await assert.rejects(applyAgentEdits({ ...options, staging: {}, input: next }), /No staged/)
+  await applyAgentEdits({ ...options, staging, input: next })
+  assert.equal(saved.length, 1)
+  assert.equal(disk('read.ts'), consumer.after)
+  assert.equal(disk('value.ts'), dep.after)
+  await assert.rejects(applyAgentEdits({ ...options, staging, input: next }), /No staged/)
+  undoAgentEdit(root, saved[0])
+  assert.equal(existsSync(join(root, 'value.ts')), false)
+})
+
+const recheck = { edits: [], include_staged: true }
+
+test('a lead rechecks its staged batch after a sibling supplies imports without resending source', async (t) => {
+  const { options, files, saved, root, disk } = fixture(t)
+  const lead = { ...options, staging: {}, files: new Map(files), projectFiles: files, yolo: true }
+  const app = change(
+    'app.ts',
+    '',
+    "import { value } from './value'\nexport const result = value\n" + '// integration\n'.repeat(500),
+  )
+  const dep = change('value.ts', '', 'export const value = 42')
+  const staged = JSON.parse(await applyAgentEdits({ ...lead, input: input(app) }))
+  assert.match(staged.error, /Unresolved local imports/)
+  assert(staged.error.includes(JSON.stringify(recheck)))
+  assert(!staged.error.includes(app.after))
+  await assert.rejects(applyAgentEdits({ ...options, staging: {}, input: recheck }), /No staged/)
+  const waiting = JSON.parse(await applyAgentEdits({ ...lead, input: recheck }))
+  assert.match(waiting.error, /Unresolved local imports/)
+  assert.equal(saved.length, 0)
+  assert.equal(existsSync(join(root, app.file)), false)
+
+  await applyAgentEdits({ ...options, input: input(dep) })
+  assert.equal(lead.files.has(dep.file), false)
+  const result = JSON.parse(await applyAgentEdits({ ...lead, input: recheck }))
+  assert.equal(result.status, 'applied')
+  assert.deepEqual(result.paths, [app.file])
+  assert.equal(disk(app.file), app.after)
+  assert.equal(saved.length, 2)
+  await assert.rejects(applyAgentEdits({ ...lead, input: recheck }), /No staged/)
+  undoAgentEdit(root, saved[1])
+  assert.equal(existsSync(join(root, app.file)), false)
+  assert.equal(disk(dep.file), dep.after)
+})
+
+test('rechecking a mixed import and type failure still requires the outstanding correction', async (t) => {
+  const { options, files, root, saved, disk } = fixture(t)
+  const lead = { ...options, staging: {}, files: new Map(files), projectFiles: files }
+  const app = change('app.ts', '', "import './dep'\nexport const ready: boolean = 1\n")
+  const submit = async (input: unknown) => JSON.parse(await applyAgentEdits({ ...lead, input }))
+  const first = await submit(input(app))
+  assert.match(first.error, /Unresolved local imports.*TypeScript checks failed/)
+  assert(first.error.includes(JSON.stringify(recheck)))
+  await applyAgentEdits({ ...options, input: input(change('dep.ts', '', 'export const value = true')) })
+  const second = await submit(recheck)
+  assert.doesNotMatch(second.error, /Unresolved local imports/)
+  assert.match(second.details, /TS2322/)
+  assert.equal(existsSync(join(root, app.file)), false)
+  assert.equal(saved.length, 1)
+  const fixed = await submit({ ...recheck, edits: [change(app.file, '= 1', '= true')] })
+  assert.equal(fixed.status, 'applied')
+  assert.equal(disk(app.file), app.after.replace('= 1', '= true'))
+})
+
+test('empty staged retries require an exact payload and fresh permissions and targets', async (t) => {
+  const { options, files, saved, disk } = fixture(t, { 'app.ts': 'export const ok = true' })
+  const worker = { ...options, files: new Map(files), projectFiles: files }
+  const staging = {}
+  const proposal = input(change('app.ts', 'export const', "import './dep'\nexport const"))
+  const first = JSON.parse(await applyAgentEdits({ ...worker, staging, input: proposal }))
+  assert.match(first.error, /Unresolved local imports/)
+  await applyAgentEdits({ ...options, input: input(change('dep.ts', '', 'export const dep = true')) })
+  // Each rejected attempt consumes its own copy of the same staged proposal.
+  for (const input of [
+    { edits: [] },
+    { include_staged: true },
+    { ...recheck, include_staged: false },
+    { ...recheck, include_staged: 'true' },
+    { ...recheck, retry_file: 'app.ts' },
+    { ...recheck, extra: true },
+  ]) {
+    const copy = { ...staging }
+    await assert.rejects(applyAgentEdits({ ...worker, staging: copy, input }), ModelError)
+    await assert.rejects(applyAgentEdits({ ...worker, staging: copy, input: recheck }), /No staged/)
+  }
+  const attempt = { ...worker, input: recheck }
+  await assert.rejects(
+    applyAgentEdits({ ...attempt, staging: { ...staging }, masked: new Set(['app.ts']) }),
+    /masked/,
+  )
+  await assert.rejects(
+    applyAgentEdits({
+      ...attempt,
+      staging: { ...staging },
+      guard() {
+        throw new ModelError('Authorization revoked.')
+      },
+    }),
+    /Authorization revoked/,
+  )
+  assert.equal(disk('app.ts'), 'export const ok = true')
+  await applyAgentEdits({ ...options, input: input(change('app.ts', 'true', 'false')) })
+  await assert.rejects(applyAgentEdits({ ...attempt, staging }), /Another agent/)
+  assert.equal(disk('app.ts'), 'export const ok = false')
+  assert.equal(saved.length, 2)
+})
+
+test('TypeScript repairs use exact candidate positions and a short follow-up without rewriting a large file', async (t) => {
+  const { options, root, saved, disk } = fixture(t)
+  const path = 'src/audio/graph.ts'
+  const lines = Array.from({ length: 258 }, (_, i) => '// Generated fixture line ' + (i + 1))
+  lines[145] = 'const source = { level: 3 }'
+  lines[146] = 'export const gain = source.absent'
+  lines[257] = 'export const ready: boolean = "private-literal"'
+  const original = input(...update.edits, change(path, '', lines.join('\r\n')))
+  const staging = {}
+  const submit = (input: unknown) => applyAgentEdits({ ...options, staging, yolo: true, input })
+  const first = JSON.parse(await submit(original))
+  assert.match(first.error, /Nothing written.*include_staged=true/)
+  assert.match(first.details, /graph\.ts:147:28 TS2339 Unknown property at absent/)
+  assert.match(first.details, /property spelling/)
+  assert.match(first.details, /graph\.ts:258:14 TS2322 Type assignment mismatch at ready/)
+  assert.match(first.details, /declared target type/)
+  assert.doesNotMatch(JSON.stringify(first), /private-literal|Generated fixture|const source/)
+  assert.equal(existsSync(join(root, 'src')), false)
+  assert.equal(disk('index.md'), 'before')
+  assert.equal(saved.length, 0)
+
+  const repair = {
+    include_staged: true,
+    edits: [change(path, 'source.absent', 'source.level'), change(path, '"private-literal"', 'true')],
+  }
+  assert(Buffer.byteLength(JSON.stringify(repair)) < Buffer.byteLength(JSON.stringify(original)) / 10)
+  await assert.rejects(applyAgentEdits({ ...options, staging: {}, input: repair }), /No staged/)
+  // There is no file on disk to reread. A miss in the second correction
+  // must discard the first correction too, while keeping the original batch.
+  for (const [bad, hint] of [
+    [change(path, 'not-in-file', 'untrusted text'), /No exact match for before/],
+    [change(path, 'const', 'let'), /Multiple matches.*line 146, column 1.*line 147, column 8/],
+    [change('untrusted-target.ts', 'old', 'new'), /No eligible source/],
+    [change(path, 'old', 'export const gain = source.level'), /replacement is already present/],
+  ] as const) {
+    const miss = JSON.parse(await submit({ ...repair, edits: [repair.edits[0], bad] }))
+    assert.match(
+      miss.error,
+      /Correction 2 failed.*Nothing written.*original staged batch.*include_staged=true/,
+    )
+    assert.match(miss.error, hint)
+    assert.doesNotMatch(
+      JSON.stringify(miss),
+      /untrusted|private-literal|graph\.ts|not-in-file|source\.level|repair_edit/,
+    )
+    assert.equal(saved.length, 0)
+    assert.equal(existsSync(join(root, path)), false)
+    assert.equal(disk('index.md'), 'before')
+  }
+  assert.equal(JSON.parse(await submit(repair)).status, 'applied')
+  assert.equal(saved.length, 1)
+  assert.equal(disk('index.md'), 'after')
+  assert.equal(
+    disk(path),
+    lines.join('\r\n').replace('source.absent', 'source.level').replace('"private-literal"', 'true'),
+  )
+  await assert.rejects(submit(repair), /No staged/)
+  undoAgentEdit(root, saved[0])
+  assert.equal(existsSync(join(root, path)), false)
+  assert.equal(disk('index.md'), 'before')
+})
+
+test('retaining a staged batch after a miss requires current permission, a safe path and an unchanged base', async (t) => {
+  const { options, files, saved, disk } = fixture(t, { 'index.ts': 'const n: number = 0\n' })
+  const broken = input(change('index.ts', '= 0', '= false'))
+  const bad = change('index.ts', 'mistyped', '= 1')
+  const fix = { ...input(change('index.ts', '= false', '= 1')), include_staged: true }
+  for (const [edit, extra, reason] of [
+    [
+      bad,
+      {
+        guard() {
+          throw new ModelError('Permission changed.')
+        },
+      },
+      /Permission changed/,
+    ],
+    [bad, { masked: new Set(['index.ts']) }, /masked/],
+    [bad, { projectFiles: new Map([['index.ts', 'revised']]) }, /Another agent/],
+    [{ ...bad, file: '../untrusted.ts' }, {}, /relative path/],
+    [{ ...bad, after: 'const password = "untrusted"' }, {}, /credential/],
+  ] as const) {
+    const staging = {}
+    const pending = JSON.parse(await applyAgentEdits({ ...options, staging, input: broken }))
+    assert.match(pending.error, /include_staged=true/)
+    await assert.rejects(
+      applyAgentEdits({ ...options, ...extra, staging, input: { ...input(edit), include_staged: true } }),
+      (error: Error) => {
+        assert.match(error.message, reason)
+        assert.doesNotMatch(error.message, /untrusted|index\.ts|mistyped/)
+        return true
+      },
+    )
+    await assert.rejects(applyAgentEdits({ ...options, staging, input: fix }), /No staged/)
+  }
+  assert.equal(saved.length, 0)
+  assert.equal(disk('index.ts'), files.get('index.ts'))
+})
+
+test('ordinary missing and overlapping anchors give distinct bounded hints without retaining rejected work', async (t) => {
+  const { options, saved, disk } = fixture(t, { 'module.md': 'section here\r\nababa\r\n' })
+  const staging = {}
+  for (const [before, hint] of [
+    ['aba', /Multiple matches.*line 2, column 1.*line 2, column 3/],
+    ['section here\nstale text', /No exact match.*line 1, column 1/],
+  ] as const) {
+    const bad = input(change('module.md', before, 'untrusted'))
+    await assert.rejects(applyAgentEdits({ ...options, staging, input: bad }), (error: Error) => {
+      assert.match(error.message, hint)
+      assert.doesNotMatch(error.message, /module\.md|untrusted|section here|ababa|stale text/)
+      return true
+    })
+    await assert.rejects(
+      applyAgentEdits({ ...options, staging, input: { ...bad, include_staged: true } }),
+      /No staged/,
+    )
+  }
+  assert.equal(saved.length, 0)
+  assert.equal(disk('module.md'), 'section here\r\nababa\r\n')
+})
+
+test('TypeScript repair hints are bounded and exclude dependent source, private identifiers and literal values', async (t) => {
+  const { options, files, saved, disk } = fixture(t, {
+    'types.ts': 'export const shape = { hiddenField: 1 }\n',
+    'dependent.ts': "import {shape} from './types'\nexport const hiddenDetail = shape.hiddenField\n",
+  })
+  const staging = {}
+  const worker = {
+    ...options,
+    staging,
+    files: new Map(files),
+    projectFiles: files,
+    masked: new Set(['dependent.ts']),
+  }
+  const broken = [
+    'export const shape = { level: 1 }',
+    ...Array.from({ length: 12 }, (_, i) => 'export const userToken' + i + ': number = "do-not-echo"'),
+  ].join('\n')
+  const info = JSON.parse(
+    await applyAgentEdits({ ...worker, input: input(change('types.ts', files.get('types.ts')!, broken)) }),
+  )
+  assert.match(info.details, /TS2339/)
+  assert.match(info.details, /TS2322/)
+  assert(info.details.length <= 650)
+  assert.doesNotMatch(JSON.stringify(info), /dependent\.ts|hiddenField|hiddenDetail|userToken|do-not-echo/)
+  files.set('types.ts', 'export const revised = 2\n')
+  const retry = { ...input(change('types.ts', 'level', 'hiddenField')), include_staged: true }
+  await assert.rejects(applyAgentEdits({ ...worker, input: retry }), /Another agent/)
+  await assert.rejects(applyAgentEdits({ ...worker, input: retry }), /No staged/)
+  assert.equal(saved.length, 0)
+  assert.equal(disk('types.ts'), 'export const shape = { hiddenField: 1 }\n')
+})
+
+test('invalid worker edits report their position without exposing file names or unknown keys', async (t) => {
+  const { options, saved, disk } = fixture(t)
+  const submit = (edits: unknown[]) => applyAgentEdits({ ...options, input: { edits } })
+  for (const malformed of [
+    { path: 'private-marker.md', content: 'untrusted' },
+    { file: 'private-marker.md', after: 'untrusted' },
+  ]) {
+    await assert.rejects(submit([malformed]), (e: Error) => {
+      assert.match(e.message, /Nothing was written/)
+      assert.match(e.message, /"edits":\[{"file":"[^"]+","before":"","after":"/)
+      assert.doesNotMatch(e.message, /private-marker|untrusted/)
+      return true
+    })
+  }
+  await assert.rejects(
+    submit([change('index.md', 'before', 'ok'), { file: 'private-marker.md', before: '', after: null }]),
+    /Edit 2 needs after as a string/,
+  )
+  await assert.rejects(
+    submit([{ ...change('index.md', 'before', 'after'), 'private-marker': 'untrusted' }]),
+    (e: Error) => {
+      assert.match(e.message, /Edit 1 is invalid/)
+      assert.doesNotMatch(e.message, /private-marker|untrusted/)
+      return true
+    },
+  )
+  await assert.rejects(submit(Array(33).fill(change('index.md', 'before', 'ok'))), /at most 32/)
+  assert.equal(saved.length, 0)
+  assert.equal(disk('index.md'), 'before')
+})
+
+test('a worker can supply an omitted path once without repeating a large single edit', async (t) => {
+  const { options, saved, disk, root } = fixture(t)
+  const staging = {}
+  const after = 'abc '.repeat(1600)
+  const send = (input: unknown) => applyAgentEdits({ ...options, staging, input })
+  const fix = { edits: [], retry_file: 'index.md' }
+  const pending = { edits: [{ before: 'before', after }] }
+  const first = JSON.parse(await send(pending))
+  assert.match(first.error, /missing file.*retry_file/)
+  assert(!first.error.includes('abc'))
+  assert.equal(saved.length, 0)
+  assert.equal(disk('index.md'), 'before')
+  await assert.rejects(applyAgentEdits({ ...options, staging: {}, input: fix }), /No matching/)
+  assert.equal(JSON.parse(await send(fix)).status, 'applied')
+  assert.equal(disk('index.md'), after)
+  assert.equal(saved.length, 1)
+  await assert.rejects(send(fix), /No matching/)
+  undoAgentEdit(root, saved[0])
+  assert.equal(disk('index.md'), 'before')
+})
+
+test('missing path retries reject ambiguous edits, expired work, protected paths and stale snapshots', async (t) => {
+  const { options, saved, disk, files, root } = fixture(t)
+  const staging = {}
+  const masked = new Set<string>()
+  const projectFiles = new Map(files)
+  const send = (input: unknown) => applyAgentEdits({ ...options, staging, masked, projectFiles, input })
+  const missing = { before: 'before', after: 'after' }
+  const pending = { edits: [missing] }
+  const fix = { edits: [], retry_file: 'index.md' }
+  for (const edits of [
+    [missing, missing],
+    [{ ...missing, path: 'index.md' }],
+    [{ ...missing, file: '' }],
+    [{ before: 'before' }],
+    [],
+  ]) {
+    await assert.rejects(send({ edits }))
+    await assert.rejects(send(fix), /No matching/)
+  }
+  await assert.rejects(send({ edits: [{ ...missing, after: 'bad\0' }] }), /UTF-8/)
+  await assert.rejects(send(fix), /No matching/)
+  for (const bad of [
+    { ...fix, include_staged: true },
+    { ...fix, ...update },
+    { ...fix, retry_file: '../index.md' },
+    { ...fix, retry_file: '.env' },
+  ]) {
+    await send(pending)
+    await assert.rejects(send(bad))
+    await assert.rejects(send(fix), /No matching/)
+  }
+  await send(pending)
+  masked.add('index.md')
+  await assert.rejects(send(fix), /masked/)
+  masked.clear()
+  await send(pending)
+  projectFiles.set('index.md', 'other')
+  await assert.rejects(send(fix), /Another agent/)
+  assert.equal(saved.length, 0)
+  assert.equal(disk('index.md'), 'before')
+  assert(!existsSync(join(root, '.env')))
+})

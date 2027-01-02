@@ -30,6 +30,13 @@ Invoke-WebRequest -Uri "https://nodejs.org/dist/v$version/node-v$version-win-x64
 if((Get-FileHash -LiteralPath $archive).Hash -ne '4263b6f719b291ceec663d4416100e745429f3981e76eb97d362409e635e3366'){throw 'Node archive did not pass verification'}
 tar.exe -xmf $archive -C "$runtime" --strip-components 1 "node-v$version-win-x64/node.exe" "node-v$version-win-x64/LICENSE"
 if($LASTEXITCODE -or (Get-FileHash "$runtime\node.exe").Hash -ne 'f691be7921d1e32d13307f3ed4ef16958d2ea36b69586c5a51043cbd220ca825'){throw 'Unexpected Node executable'}
+# Ship the baseline build so older x64 CPUs do not need AVX2.
+$engineZip=Join-Path $stage 'opencode.zip'
+Invoke-WebRequest -Uri 'https://github.com/anomalyco/opencode/releases/download/v2.4.3/opencode-windows-x64-baseline.zip' -OutFile $engineZip -TimeoutSec 300 -MaximumRetryCount 3
+if((Get-FileHash -LiteralPath $engineZip).Hash -ne 'a065b729123d395d0d25816bc950e90b09008a2ed48cbce397f019b2711a1a53'){throw 'OpenCode archive did not pass verification'}
+tar.exe -xmf $engineZip -C "$runtime" opencode.exe
+if($LASTEXITCODE -or (Get-FileHash -LiteralPath "$runtime\opencode.exe").Hash -ne '83759ca32a92e7b3f1cfad7082fbb2a707abf4dc9bc3ac93be2229682d607423'){throw 'Unexpected OpenCode executable'}
+Copy-Item -LiteralPath "$PSScriptRoot\OpenCode-LICENSE.txt" -Destination $runtime
 Push-Location -LiteralPath $app
 try {
   npm.cmd ci --ignore-scripts --no-audit --no-fund

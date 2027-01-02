@@ -40,6 +40,12 @@ jobs:
       - name: Check code formatting
         run: npx prettier --check "src/**/*.{ts,tsx,css}" "server/**/*.ts" "tests/**/*.ts" "*.ts" "*.mjs"
 
+      - name: Check OpenCode routing, permissions, recovery and isolated tools
+        run: >-
+          node --import tsx --test --test-concurrency=1
+          tests/openCodeSnapshot.test.ts tests/openCodeProcess.test.ts tests/openCodeGateway.test.ts
+          tests/openCodeChat.test.ts tests/openCodeSession.test.ts tests/openCodeActions.test.ts tests/openCodeMcp.test.ts
+
       # Windows tests launch the msedge channel. The hosted image normally includes it.
       - name: Ensure Microsoft Edge is available
         if: runner.os == 'Windows'
@@ -67,8 +73,9 @@ jobs:
           tests/pair.test.ts tests/parallelTools.test.ts tests/streamTools.test.ts
           tests/subagent.test.ts tests/agentRuns.test.ts tests/taskTool.test.ts tests/chatRecovery.test.ts
           tests/agentWorkspace.test.ts tests/agentExecution.test.ts tests/backgroundAgents.test.ts
+          tests/agentDefaultsStorage.test.ts tests/agentTruncation.test.ts tests/autoTask.test.ts
           tests/jobExecution.test.ts tests/jobLimits.test.ts tests/jobMonitoring.test.ts tests/jobContext.test.ts
-          tests/agentTree.test.ts tests/agentAccess.test.ts tests/backgroundUi.test.ts
+          tests/agentTree.test.ts tests/agentAccess.test.ts tests/openCode-ui.test.ts tests/backgroundUi.test.ts
           tests/pluginsChat.test.ts tests/formatter.test.ts tests/queue.test.ts
           tests/chatButtons.test.ts tests/phoneLayout.test.ts tests/studio.test.ts tests/fortytwo-ui.test.ts
 
@@ -94,6 +101,7 @@ jobs:
           tests/webFetch.test.ts tests/webfetchChat.test.ts tests/fork.test.ts tests/todos.test.ts
           tests/subagent.test.ts tests/taskTool.test.ts tests/agentRuns.test.ts tests/chatRecovery.test.ts
           tests/agentWorkspace.test.ts tests/agentExecution.test.ts tests/backgroundAgents.test.ts
+          tests/agentDefaultsStorage.test.ts tests/agentTruncation.test.ts tests/autoTask.test.ts
           tests/jobExecution.test.ts tests/jobLimits.test.ts tests/jobMonitoring.test.ts tests/jobContext.test.ts
           tests/mediaTools.test.ts tests/prepareMediaProject.test.ts tests/mediaChatTool.test.ts
           tests/routineTools.test.ts tests/routineToolsChat.test.ts
@@ -110,6 +118,6 @@ jobs:
         run: >-
           node --import tsx --test --test-concurrency=1
           tests/providers-ui.test.ts tests/chatAliasUi.test.ts tests/team.test.ts tests/agentTree.test.ts
-          tests/agentAccess.test.ts tests/backgroundUi.test.ts
+          tests/agentAccess.test.ts tests/openCode-ui.test.ts tests/backgroundUi.test.ts
           tests/mediaChat.test.ts tests/preview.test.ts tests/phoneLayout.test.ts
           tests/queue.test.ts tests/chatButtons.test.ts tests/studio.test.ts tests/fortytwo-ui.test.ts

@@ -1,6 +1,8 @@
 // Disposable desktop test, no provider calls. Never use with an existing workspace.
 import assert from 'node:assert/strict'
-import { readFileSync } from 'node:fs'
+import { readFileSync, existsSync, mkdtempSync, readdirSync, rmdirSync } from 'node:fs'
+import { homedir } from 'node:os'
+import { execFileSync } from 'node:child_process'
 import { join } from 'node:path'
 const [root, origin, round] = process.argv.slice(2)
 assert(process.env.GITHUB_ACTIONS === 'true' || process.env.LASERLAB_DESKTOP_SMOKE === '1')
@@ -54,4 +56,75 @@ if (round === '1') {
   assert.equal((await check({ action: 'remove' })).storage, 'none')
   await verifyState(false)
   console.log('Fortytwo restored after restart, removed and tested for session use.')
+}
+
+// Exercise the real installed server and CLI without a network provider.
+// The standalone source launcher smoke test does not include an engine.
+if (round === '1' && (expected === 'windows' || existsSync(join(root, '../../Engines')))) {
+  const project = mkdtempSync(join(homedir(), 'LaserLabTest-'))
+  try {
+    const r = await fetch(origin + '/api/project', {
+      method: 'POST',
+      headers,
+      redirect: 'error',
+      body: JSON.stringify({
+        kind: 'repository',
+        name: 'Offline engine test',
+        target: project,
+        adapter: 'web',
+        goals: '',
+        environment: 'test',
+        authorized: true,
+        allowEmpty: true,
+      }),
+    })
+    assert.equal(r.status, 200)
+    const { id } = await r.json()
+    const available = await fetch(origin + '/api/chat/opencode?project=' + encodeURIComponent(id), {
+      headers,
+      redirect: 'error',
+    })
+    assert.equal((await available.json()).available, true, 'Desktop did not find OpenCode')
+    const engines = join(root, '../../Engines')
+    const binary =
+      expected === 'windows'
+        ? join(root, '../runtime/opencode.exe')
+        : join(engines, readdirSync(engines)[0], 'opencode')
+    execFileSync(
+      process.execPath,
+      [
+        '--import',
+        'tsx',
+        '--input-type=module',
+        '--eval',
+        `
+      import assert from 'node:assert/strict'
+      import { createOpenCodeSnapshot } from './server/openCodeSnapshot.ts'
+      import { startOpenCode } from './server/openCodeProcess.ts'
+      import { openCodeConfig } from './server/openCodeConfig.ts'
+      const signal = AbortSignal.timeout(30000)
+      const copy = await createOpenCodeSnapshot(new Map(),signal)
+      try {
+        const config = openCodeConfig('http://127.0.0.1:1/v1','test-only-never-send',2,false)
+        const service = await startOpenCode({dir:copy.dir,home:copy.home,config,signal})
+        try {
+          const response = await fetch(service.url+'/api/info',{headers:service.headers,signal})
+          assert.equal(response.status,200)
+          await response.body.cancel()
+        } finally { await service.close() }
+      } finally { await copy.close() }
+    `,
+      ],
+      {
+        cwd: root,
+        env: { ...process.env, LASERLAB_DESKTOP_WINDOW: '1', LASERLAB_BUNDLED_OPENCODE: binary },
+        timeout: 45000,
+        windowsHide: true,
+        stdio: 'inherit',
+      },
+    )
+    console.log('Bundled OpenCode 2.4.3 found by the app. Isolated authenticated session passed.')
+  } finally {
+    rmdirSync(project)
+  }
 }

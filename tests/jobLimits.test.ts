@@ -267,30 +267,43 @@ test('a lead can finish a long parallel investigation with nested workers', test
       }
       const first = messages.find((m) => m.role === 'user')?.content
       const worker = assignments.findIndex((name) => first === 'Inspect ' + name)
-      const steps = messages.filter((m) => m.role === 'tool').length
+      const results = messages.filter((m) => m.role === 'tool').map((m) => JSON.parse(m.content))
+      const receipts = results.filter((r) => r.status === 'started')
+      const reports = results.filter((r) => r.status === 'done')
       if (worker === -1) {
-        assert.equal(steps, 4)
+        assert.equal(receipts.length, 4)
+        if (reports.length < 4) return [{ name: 'wait_for_agents', args: {} }]
+        assert.deepEqual(reports.map((r) => r.id).sort(), receipts.map((r) => r.id).sort())
         return messages.at(-1)?.role === 'tool' ? 'All workers reported.' : 'Verified all results.\nGOAL_DONE'
       }
       await wait(10)
-      if (worker === 0 && !steps) return [task('touch')]
-      const reads = steps - (worker === 0 ? 1 : 0)
+      if (worker === 0 && !receipts.length) return [task('touch')]
+      const reads = results.filter((r) => r.startLine).length
       if (reads < 5) return [read(worker * 5 + reads + 1)]
       return 'Checked ' + assignments[worker] + '.'
     },
     { maxFixtureCalls: 40, extra: { agentLimits: { total: 6, depth: 3, parallel: 4 } } },
   )
   assert(peak > 1 && peak <= 4)
-  assert.equal(calls.length, 34)
+  // Each child must still perform all five reads. The lead can now wake
+  // separately for each worker, and the nested parent for its own child.
+  assert.ok(calls.length >= 34 && calls.length <= 39)
+  assert.equal(
+    turn
+      .agents!.slice(1)
+      .flatMap((a) => a.activity)
+      .filter((e) => e.tool === 'read_file').length,
+    25,
+  )
   assert.equal(turn.job?.state, 'complete')
-  assert.equal(turn.usage.cost, (34 * cost) / 1e6)
+  assert.equal(turn.usage.cost, (calls.length * cost) / 1e6)
   assert.equal(turn.usage.hold, 0)
   assert.equal(turn.agents?.length, 6)
   assert(turn.agents?.some((a) => a.description === 'touch' && a.parent))
   assert(turn.agents?.every((a) => a.end && a.status === 'done'))
   assert.equal(
     turn.agents!.reduce((sum, a) => sum + a.usage.calls, 0),
-    34,
+    calls.length,
   )
 })
 
@@ -318,20 +331,28 @@ test(
   async (t) => {
     const { turn, calls, peak } = await run(
       t,
-      async ({ number }) => {
+      async ({ number, messages }) => {
         if (number === 1) return [task('keyboard'), task('mouse')]
         await wait(15)
-        if (number <= 3) return 'Worker ' + number + ' finished.'
-        return number === 4 ? 'Both workers returned.' : 'Verified both checks.\nGOAL_DONE'
+        if (
+          messages.find((m) => m.role === 'user')?.content.startsWith('Inspect ') &&
+          !messages[0].content.includes('You lead this job.')
+        )
+          return 'Worker ' + number + ' finished.'
+        const done = messages.filter((m) => m.role === 'tool' && JSON.parse(m.content).status === 'done')
+        if (done.length < 2) return [{ name: 'wait_for_agents', args: {} }]
+        return messages.at(-1)?.role === 'tool'
+          ? 'Both workers returned.'
+          : 'Verified both checks.\nGOAL_DONE'
       },
       { perRun: 0.3 },
     )
     assert.equal(peak, 1)
-    assert.equal(calls.length, 5)
+    assert.ok(calls.length >= 5 && calls.length <= 7)
     assert.equal(turn.job?.state, 'complete')
     assert.equal(turn.agents?.length, 3)
     assert(turn.agents?.every((a) => a.status === 'done'))
-    assert.equal(turn.usage.cost, (5 * cost) / 1e6)
+    assert.equal(turn.usage.cost, (calls.length * cost) / 1e6)
     assert.equal(turn.usage.hold, 0)
   },
 )

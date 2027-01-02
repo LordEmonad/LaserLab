@@ -27,5 +27,7 @@ if (!edge) {
     })
   }
 }
+// Prefer the pinned executable in our private runtime over any system installation.
+process.env.LASERLAB_BUNDLED_OPENCODE = join(process.execPath, '..', 'opencode.exe')
 await import('tsx/esm')
 await import('./server/index.ts')

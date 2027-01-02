@@ -28,9 +28,9 @@ If an API key may have leaked, revoke it at the provider and check usage. Remove
 
 ## Review what can run
 
-- **YOLO** lets the lead and nested work agents edit files and run commands under your account for the current message. Commands can affect other folders. Undo only covers recorded file edits. Use a trusted project and keep a backup.
-- **Persistent** can keep spending credits while working toward a goal. Set a spending limit before starting. Stop ends the job and leaves completed work in place.
-
+- **YOLO** lets the lead and nested work agents edit files and run commands under your account. A command can affect files anywhere your account can access, even if the prompt names a single folder. Undo only covers recorded file edits. Review the project and keep a backup.
+- **Remembered access in the development build.** [Chat defaults](docs/Chat.md#choose-chat-defaults) can enable YOLO on future eligible messages for a project you explicitly trust. This survives restarts in the same workspace and browser profile. Use **Remove YOLO trust** to turn it off for future requests. Check the composer before sending, including after choosing **Review first** in the separate hands-free controls.
+- **Persistent** can keep spending credits while working toward a goal. Set a spending limit before starting. Automatic retries after a truncated reply can incur additional charges. **Stop** ends the job and leaves completed work in place. Changing defaults does not stop active jobs.
 - **Plan** with a trusted project before asking for edits. Direct folder creation, moves and deletions can run immediately even in **Review first**. Deletion can clear a whole project and has no undo. Keep separate backups and test on a disposable project. [Agent tools and permissions](docs/Agent-tools.md)
 - Review project rules, scripts and formatter configuration. Prettier can load executable project configuration. Local MCP servers launch programs and remote MCP servers can receive tool inputs. Inspect each server, plugin and permission before enabling it.
 - [LAN pairing](docs/Pair.md) runs a separate gateway over unencrypted HTTP. Only pair trusted browsers on a trusted network. Anyone with a valid session can operate the workspace. Close the gateway with `node pair.mjs --stop` when finished. Closing the terminal leaves it running.

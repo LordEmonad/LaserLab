@@ -23,6 +23,30 @@ if [[ ! -d "$folder" ]]; then
   mv "$stage" "$folder"
   trap - EXIT
 fi
+# Use the right binary even when moving a workspace between Mac architectures.
+arch=$(uname -m)
+case "$arch" in
+  arm64) expected=2e6df47d81d3e5783a4d559ae9d502efe6f62c0a29a9497daa931106366c10f8 ;;
+  x86_64) expected=85572417bc4a9a33251826c4d03f17ba3bd0871e28b2f0b0ddf02b2630c61e74 ;;
+  *) echo 'LL_ERROR This Mac needs an Apple silicon or Intel processor.'; exit 1 ;;
+esac
+engine="$PWD/Engines/$expected"
+mkdir -p "$engine"
+export LASERLAB_BUNDLED_OPENCODE="$engine/opencode"
+if [[ ! -x "$engine/opencode" || -L "$engine/opencode" ]] ||
+   [[ "$(shasum -a 256 "$engine/opencode" | cut -d' ' -f1)" != "$expected" ]]; then
+  echo 'LL_STEP Preparing the OpenCode engine...'
+  tmp=$(mktemp "$engine/install.XXXXXXXX")
+  trap 'rm -f "$tmp"' EXIT
+  unzip -p "$resources/opencode-$arch.zip" opencode > "$tmp"
+  [[ "$(shasum -a 256 "$tmp" | cut -d' ' -f1)" == "$expected" ]] || {
+    echo 'LL_ERROR OpenCode verification failed. Download a fresh copy of LaserLab.'
+    exit 1
+  }
+  chmod 755 "$tmp"
+  mv -f "$tmp" "$engine/opencode"
+  trap - EXIT
+fi
 cd "$folder"
 [[ "$(readlink .data)" == ../../Data ]]
 exec /bin/bash "$resources/setup.sh"

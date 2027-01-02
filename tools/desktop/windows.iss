@@ -1,7 +1,7 @@
 [Setup]
 AppId=LaserLab-Emonad-Desktop
 AppName=LaserLab
-AppVersion=0.3.0-preview.4
+AppVersion=0.3.0-preview.5
 AppPublisher=The Emonad Foundation
 AppPublisherURL=https://foundation.emonad.lol/laserlab/
 AppSupportURL=https://github.com/LordEmonad/LaserLab

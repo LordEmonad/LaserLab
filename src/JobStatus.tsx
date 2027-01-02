@@ -72,6 +72,7 @@ export function JobStatus({ turn, job }: { turn: ChatTurn; job: Job }) {
             Persistent
           </strong>
         )}
+        {job.swarm && <strong className="jobPersistent">Swarm</strong>}
         <span role="status">
           <Icon aria-hidden="true" />
           {label}

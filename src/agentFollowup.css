@@ -1,0 +1,61 @@
+.studio .agentFollowup {
+  display: flex;
+  align-items: flex-end;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin: 10px 0 15px;
+  min-width: 0;
+}
+.studio .agentFollowup label {
+  display: grid;
+  flex: 1 1 220px;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 5px;
+  min-width: 0;
+  font-size: 12px;
+  color: #afc7e2;
+}
+.studio .agentFollowup select {
+  width: 100%;
+  min-width: 0;
+  text-overflow: ellipsis;
+  font-size: 13px;
+  border-radius: 10px;
+}
+.studio .agentFollowup button {
+  color: #cbe7ff;
+  background: #183554;
+  border: 1px solid #406488;
+  padding-inline: 12px;
+}
+.studio .agentFollowup button:hover:not(:disabled) {
+  border-color: #80b6f6;
+}
+.studio .agentFollowup :is(select, button) {
+  min-height: 38px;
+}
+.studio .agentFollowup svg {
+  width: 16px;
+  height: 16px;
+}
+.studio .agentRecipient {
+  display: block;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  font-size: 13px;
+  font-weight: 600;
+}
+@media (pointer: coarse), (max-width: 640px) {
+  .studio .agentFollowup :is(select, button) {
+    min-height: 44px;
+  }
+  .studio .agentFollowup select {
+    font-size: 16px;
+  }
+}
+@media (max-width: 540px) {
+  .studio .agentFollowup button {
+    width: 100%;
+    justify-content: center;
+  }
+}

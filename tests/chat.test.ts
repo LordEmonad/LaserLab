@@ -121,6 +121,9 @@ test(
       )
     }
     const p = await browser.newPage({ viewport: { width: 1440, height: 900 } })
+    // This provider fixture implements native read_source and propose_edits.
+    // Installed CLI routing has its own UI and real session coverage.
+    await p.route('**/api/chat/opencode**', (route) => route.fulfill({ json: { available: false } }))
     const errors: string[] = []
     p.on('pageerror', (e) => errors.push(e.message))
     const snap = async (name: string) => {

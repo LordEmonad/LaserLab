@@ -1,5 +1,17 @@
 # LaserLab changes
 
+## [0.3.0 preview 5](https://github.com/LordEmonad/LaserLab/releases/tag/v0.3.0-preview.5)
+
+- Both desktop installers now include [OpenCode 2.4.3](docs/OpenCode-engine.md) for Laser Blue coding. Connect a project with Web off and check the selected engine before sending. The source ZIP uses a compatible local CLI when available.
+- Review a draft, grant direct edits or commands, or combine YOLO with Persistent. Swarm can delegate to parallel and nested workers. Follow their activity, steer the lead, stop the turn or undo eligible file edits.
+- Persistent can recover once from an interrupted Fortytwo stream before any partial tool call is delivered to OpenCode. Unknown charges stay reserved. Commands run as you and cannot be automatically undone.
+- The LaserLab engine remains available for Web, individual worker controls, background chats and additional project tools.
+
+- Use [Chat defaults](docs/Chat.md#choose-chat-defaults) to remember Persistent and Background for eligible messages. Enable YOLO separately for each trusted project. Override a default beside the message box.
+- Simple greetings stay in ordinary chat. Fortytwo agents can build an app that must work offline after setup. Requests to keep the conversation local still block delegation.
+- Agent replies use an [output allowance](docs/Agent-tools.md#subagent-limits-and-permissions) based on the model, reasoning effort, task and available budget. If the provider cuts off a reply, LaserLab discards its tool calls and can retry a smaller step. Retries count toward spending limits.
+- Track long requests in the agent tree. [Resume a failed job](docs/Chat.md#recover-a-failed-job) with an editable follow-up after checking prior actions.
+
 ## [0.3.0 preview 4](https://github.com/LordEmonad/LaserLab/releases/tag/v0.3.0-preview.4)
 
 This desktop preview adds background agents, nested work and Persistent goals. The changes below cover the previews since 0.2.0. [Update an existing installation](docs/Setup.md#update-an-existing-installation) before opening an old workspace.

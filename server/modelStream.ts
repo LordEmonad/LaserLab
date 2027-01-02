@@ -11,6 +11,7 @@ const counts = z.object({
   prompt_tokens_details: z.object({ cached_tokens: z.number().int().min(0).optional() }).nullish(),
 })
 export type Counts = z.infer<typeof counts>
+export type StreamProgress = (stats: Readonly<StreamStats>) => void
 
 // Count a reasoning delta once, even if the provider mirrors it in several fields.
 // Only a boolean leaves the decoder. Never buffer text or stringify provider details.
@@ -71,7 +72,7 @@ export async function readStream(
   model: string,
   settle: (counts: Counts) => void,
   signal: AbortSignal,
-  progress: (stats: StreamStats) => void,
+  progress: StreamProgress,
   chat?: { text: (part: string) => void; cite: (url: string, title: string) => void },
 ): Promise<Completion> {
   if (!response.body || !response.headers.get('content-type')?.startsWith('text/event-stream')) {
@@ -104,7 +105,15 @@ export async function readStream(
   const reader = response.body.getReader()
   let pending = ''
   let billed = false
-  const stats: StreamStats = { reasoningUpdates: 0, answerChars: 0, toolUpdates: 0 }
+  const stats: StreamStats & { toolChars: number } = {
+    reasoningUpdates: 0,
+    answerChars: 0,
+    toolUpdates: 0,
+    toolChars: 0,
+  }
+  // Publish a stable snapshot at the existing packet/settlement boundaries.
+  // No provider delta, argument string or private reasoning enters a snapshot.
+  const report = () => progress({ ...stats })
   // Abort the locked reader directly. Some transports stop forwarding fetch's
   // abort after headers. A pending read must never wait for another packet.
   const stop = () => {
@@ -117,7 +126,10 @@ export async function readStream(
     while (true) {
       const { done, value } = await reader.read()
       signal.throwIfAborted()
-      if (value?.length) stats.lastPacket = Date.now()
+      if (value?.length) {
+        stats.lastPacket = Date.now()
+        stats.firstPacket ??= stats.lastPacket
+      }
       pending += decoder.decode(value, { stream: !done })
       if (done) pending += '\n\n'
       const frames = pending.split(/\r?\n\r?\n/)
@@ -170,19 +182,24 @@ export async function readStream(
           const call = slots.get(slot) ?? { id: '', name: '', args: '' }
           call.id += tool.id ?? ''
           call.name += tool.function?.name ?? ''
-          call.args += tool.function?.arguments ?? ''
+          const part = tool.function?.arguments ?? ''
+          stats.toolChars += part.length
+          call.args += part
           slots.set(slot, call)
         }
-        if (thinking || delta?.content || delta?.tool_calls?.length) stats.lastOutput = stats.lastPacket
+        if (thinking || delta?.content || delta?.tool_calls?.length) {
+          stats.lastOutput = stats.lastPacket
+          stats.firstOutput ??= stats.lastOutput
+        }
         if (choice?.finish_reason) answer.finish = choice.finish_reason
         if (chunk.usage) {
           if (billed) throw new ModelError('Duplicate usage event in Fortytwo stream.')
-          progress(stats)
+          report()
           settle(chunk.usage)
           billed = true
         }
       }
-      if (!billed) progress(stats)
+      if (!billed) report()
       if (done)
         throw new ModelError('Fortytwo stream disconnected before completion. Review usage before retrying.')
     }

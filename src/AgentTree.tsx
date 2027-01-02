@@ -27,13 +27,15 @@ import {
   type TurnEvent,
 } from '../chat'
 import { api, useLab } from './context'
-import { ToolDetails } from './TurnActivity'
+import { activeAgentRequest, requestMetrics, requestTimings, ToolDetails } from './TurnActivity'
 import './agentTree.css'
 
-type Action = 'pause' | 'resume' | 'stop' | 'steer'
-type Branch = { run: AgentRun; children: Branch[] }
+type MessageAction = 'steer' | 'followup'
+type Action = 'pause' | 'resume' | 'stop' | MessageAction
+type Branch = { run: AgentRun; children: Branch[]; followup?: boolean; continueJob?: () => void }
 type Address = { chatId: string; turnId: string }
 type Review = {
+  openCode: boolean
   renderDiff: (diff: string) => ReactNode
   undo?: (id: string, index: number) => Promise<void>
   pending: boolean
@@ -56,14 +58,21 @@ const duration = (ms: number) => {
   return Math.floor(s / 60) + 'm ' + (s % 60) + 's'
 }
 
-function branches(runs: AgentRun[]) {
+export const outputCutoff = (error?: string) => !!error && /\boutput (?:token )?limit\b/i.test(error)
+
+function branches(runs: AgentRun[], activeJob: boolean, onFollowAgent?: (id: string) => void) {
   const index = new Map<string, Branch>(runs.map((run) => [run.id, { run, children: [] }]))
   const roots: Branch[] = []
   for (const node of index.values()) {
     const parent = node.run.parent && index.get(node.run.parent)
     // Keep orphaned records visible. Only follow links that increase depth.
-    if (parent && parent.run.depth < node.run.depth) parent.children.push(node)
-    else roots.push(node)
+    if (parent && parent.run.depth < node.run.depth) {
+      parent.children.push(node)
+      if (node.run.status === 'done' || node.run.status === 'failed') {
+        node.followup = activeJob && !parent.run.end && !finished(parent.run)
+        if (onFollowAgent && parent.run === runs[0]) node.continueJob = () => onFollowAgent(node.run.id)
+      }
+    } else roots.push(node)
   }
   return roots
 }
@@ -73,18 +82,26 @@ function AgentActions({
   turnId,
   run,
   hasChildren,
-}: Address & { run: AgentRun; hasChildren: boolean }) {
-  const [editing, edit] = useState(false)
+  followup,
+}: Address & { run: AgentRun; hasChildren: boolean; followup?: boolean }) {
+  const message = followup ? 'followup' : 'steer'
+  // If the worker finishes while the user is typing, keep the draft but
+  // require them to explicitly open Follow up before restarting the worker.
+  const [editor, edit] = useState<MessageAction>()
+  const editing = editor === message
+  const editorID = useId()
   const [text, write] = useState('')
   const [pending, setPending] = useState<Action>()
   const [error, report] = useState('')
   const [notice, notify] = useState('')
+  const [sent, markSent] = useState<number>()
   const steering = useRef<HTMLButtonElement>(null)
   const pausing = run.status === 'pausing'
   const paused = run.status === 'paused' || pausing
 
   async function control(action: Action) {
-    if (pending || (action === 'steer' && !text.trim())) return
+    const sending = action === 'steer' || action === 'followup'
+    if (pending || (sending && (!editing || !text.trim()))) return
     setPending(action)
     report('')
     notify('')
@@ -94,12 +111,13 @@ function AgentActions({
         turn: turnId,
         id: run.id,
         action,
-        ...(action === 'steer' ? { text: text.trim() } : {}),
+        ...(sending ? { text: text.trim() } : {}),
       })
-      if (action === 'steer') {
-        edit(false)
+      if (sending) {
+        edit(undefined)
         write('')
-        notify('Update submitted for the next step.')
+        if (action === 'followup') markSent(run.end)
+        notify(action === 'followup' ? 'Follow-up sent.' : 'Update submitted for the next step.')
       }
     } catch (e) {
       report(
@@ -114,79 +132,90 @@ function AgentActions({
   return (
     <>
       <div className="agentActions" role="group" aria-label="Agent controls">
-        <button
-          type="button"
-          disabled={!!pending}
-          onClick={() => void control(paused ? 'resume' : 'pause')}
-          title={paused ? 'Resume this agent' : 'Pause before the next request'}
-        >
-          {paused ? <Play /> : <Pause />}
-          {paused ? 'Resume' : 'Pause'}
-        </button>
+        {!followup && (
+          <button
+            type="button"
+            disabled={!!pending}
+            onClick={() => void control(paused ? 'resume' : 'pause')}
+            title={paused ? 'Resume this agent' : 'Pause before the next request'}
+          >
+            {paused ? <Play /> : <Pause />}
+            {paused ? 'Resume' : 'Pause'}
+          </button>
+        )}
         <button
           ref={steering}
           type="button"
           aria-expanded={editing}
-          disabled={!!pending}
+          aria-controls={editing ? editorID : undefined}
+          disabled={!!pending || (followup && sent !== undefined && sent === run.end)}
           onClick={() => {
-            edit(!editing)
+            edit(editing ? undefined : message)
             notify('')
             report('')
           }}
         >
           <MessageSquarePlus />
-          Steer
+          {followup ? 'Follow up' : 'Steer'}
         </button>
-        <button
-          type="button"
-          className="agentStop"
-          disabled={!!pending}
-          onClick={() => void control('stop')}
-          title={hasChildren ? 'Stop this agent and its descendants' : 'Stop this agent'}
-        >
-          <Square />
-          Stop
-        </button>
+        {!followup && (
+          <button
+            type="button"
+            className="agentStop"
+            disabled={!!pending}
+            onClick={() => void control('stop')}
+            title={hasChildren ? 'Stop this agent and its descendants' : 'Stop this agent'}
+          >
+            <Square />
+            Stop
+          </button>
+        )}
       </div>
-      {hasChildren && <small>Stop also ends this agent’s active descendants.</small>}
+      {!followup && hasChildren && <small>Stop also ends this agent’s active descendants.</small>}
       {pausing && <small>Pausing before the next model request.</small>}
       {editing && (
         <form
+          id={editorID}
           className="agentEditor"
           onSubmit={(e) => {
             e.preventDefault()
-            void control('steer')
+            void control(message)
           }}
         >
           <textarea
             autoFocus
-            aria-label="Steering instruction"
+            aria-label={followup ? 'Follow-up message' : 'Steering instruction'}
+            aria-describedby={editorID + '-hint'}
             rows={2}
             maxLength={4000}
             value={text}
             disabled={!!pending}
             onChange={(e) => write(e.target.value)}
-            placeholder="Guide this agent’s next step…"
+            placeholder={followup ? 'Continue with this agent…' : 'Guide this agent’s next step…'}
             onKeyDown={(e) => {
               if (e.nativeEvent.isComposing) return
               if (e.key === 'Escape') {
                 e.preventDefault()
-                edit(false)
+                edit(undefined)
                 steering.current?.focus()
               }
               if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
                 e.preventDefault()
-                void control('steer')
+                void control(message)
               }
             }}
           />
           <div>
-            <small>
-              {paused ? 'Resume the agent to deliver your update.' : 'Applies before the next model request.'}
+            <small id={editorID + '-hint'}>
+              {followup
+                ? 'Continues with this agent’s history and may use credits.'
+                : paused
+                  ? 'Resume the agent to deliver your update.'
+                  : 'Applies before the next model request.'}
             </small>
             <button type="submit" className="primary" disabled={!!pending || !text.trim()}>
               <Send />
-              Send update
+              {followup ? 'Send follow-up' : 'Send update'}
             </button>
           </div>
         </form>
@@ -344,19 +373,25 @@ function ActivityItem({
   end?: number
 }) {
   const [open, setOpen] = useState(false)
-  const args = typeof entry.args === 'string' ? entry.args : undefined
-  const result = typeof entry.result === 'string' ? entry.result : undefined
-  const inspect = args !== undefined || result !== undefined
+  const request = /^Subagent request \d+$/.test(entry.label)
+  const timings = request && (end || entry.end) ? requestTimings(entry) : ''
+  const args = !request && typeof entry.args === 'string' ? entry.args : undefined
+  const result = !request && typeof entry.result === 'string' ? entry.result : undefined
+  const inspect = !!timings || args !== undefined || result !== undefined
   const tool = entry.tool
   const ms = Math.max(0, (entry.end ?? end ?? now) - entry.at)
   const state = entry.end !== undefined ? (entry.problem ? 'Error' : 'Done') : end ? 'Interrupted' : 'Running'
-  const hint = entry.detail || (tool === 'run_shell' && commandText(args))
+  const hint = request
+    ? entry.end && /^\d+ in · \d+ cached · \d+ out · \$[\d.]+ est\.$/.test(entry.detail ?? '')
+      ? entry.detail
+      : requestMetrics(entry).metrics
+    : entry.detail || (tool === 'run_shell' && commandText(args))
   const heading = (
     <>
       <time title={new Date(entry.at).toLocaleString()}>{duration(entry.at - start)}</time>
       <span>
         {entry.label}
-        {typeof hint === 'string' && <span className="agentHint">{hint}</span>}
+        {typeof hint === 'string' && hint && <span className="agentHint">{hint}</span>}
       </span>
       {(tool || entry.end !== undefined) && (
         <small>
@@ -372,7 +407,15 @@ function ActivityItem({
       {inspect ? (
         <details onToggle={(e) => setOpen(e.currentTarget.open)}>
           <summary>{heading}</summary>
-          {open && <ToolDetails args={args} result={result} />}
+          {open &&
+            (timings ? (
+              <div className="agentRequestInfo">
+                <span>{requestMetrics(entry).metrics}</span>
+                <span>{timings}</span>
+              </div>
+            ) : (
+              <ToolDetails args={args} result={result} />
+            ))}
         </details>
       ) : (
         <div className="agentEvent">{heading}</div>
@@ -383,6 +426,35 @@ function ActivityItem({
 
 function appliedPaths(run: AgentRun) {
   return run.changes?.flatMap((change) => (change.state === 'applied' ? change.paths : [])) ?? []
+}
+
+function workerStatus(run: AgentRun, ended?: number) {
+  return (ended || run.end) && !finished(run) ? 'interrupted' : run.status
+}
+
+function waitReason({ run, children }: Branch, tool?: string) {
+  const event = run.activity.findLast(
+    (e) =>
+      e.label === 'Waiting for workers' ||
+      e.label === 'Resting' ||
+      e.label === 'Follow-up started' ||
+      e.label.startsWith('Subagent request '),
+  )
+  if (tool === 'wait_for_update' || event?.label === 'Resting') return 'Next monitoring check'
+  if (event?.label === 'Waiting for workers') {
+    const child = children.find(({ run }) => run.id === event.detail)
+    return child ? 'Report from ' + child.run.description : 'Next worker report'
+  }
+  if (tool === 'wait_for_agents' || children.some(({ run }) => !run.end && !finished(run)))
+    return 'Worker reports'
+}
+
+function agentCost(run: AgentRun, pending: boolean) {
+  const amount = '$' + run.usage.cost.toFixed(6)
+  if (run.activity.some((event) => event.label === 'Usage unconfirmed'))
+    return run.usage.cost ? amount + ' est. so far · Usage unconfirmed' : 'Usage unconfirmed'
+  if (pending) return run.usage.cost ? amount + ' est. so far' : 'Cost pending'
+  return amount + ' est.'
 }
 
 function AgentBranch({
@@ -396,10 +468,20 @@ function AgentBranch({
   const { run, children } = node
   const [expanded, show] = useState<boolean>()
   const detailId = useId()
-  const status = (ended || run.end) && !finished(run) ? 'interrupted' : run.status
+  const status = workerStatus(run, ended)
   const [Icon, label] = states[status]
   const live = !ended && !run.end && !finished(run)
   const tool = live ? run.activity.findLast((entry) => entry.tool && !entry.problem && !entry.end) : undefined
+  const request = live && !tool ? activeAgentRequest(run, now) : undefined
+  // Pause takes effect before the next request. A command already in progress
+  // can still be running until its result arrives.
+  const reason =
+    status === 'waiting'
+      ? waitReason(node, tool?.tool)
+      : (status === 'paused' || status === 'pausing') && tool?.tool === 'run_shell'
+        ? 'Command still running'
+        : undefined
+  const cutoff = status === 'failed' && outputCutoff(run.error)
   const changed = new Set(appliedPaths(run)).size
   const elapsed = (run.end ?? ended ?? (live ? now : run.start)) - run.start
   const u = run.usage
@@ -411,11 +493,22 @@ function AgentBranch({
         aria-expanded={!!expanded}
         aria-controls={detailId}
         onClick={() => show(!expanded)}
-        title={run.description}
+        title={reason ? run.description + ' · ' + reason : run.description}
       >
         <Icon className="agentMark" aria-hidden="true" />
         <span className="agentTitle">
-          <span className="agentName">{run.description}</span>
+          <span className="agentIdentity">
+            <span className="agentName">{run.description}</span>
+            {reason && <span className="agentReason">{reason}</span>}
+            {request && (
+              <span className="agentRequest" data-quiet={request.quiet || undefined}>
+                Request {request.number} · {duration(now - request.at)} · {request.stage}
+                {request.packetLabel && ' · ' + request.packetLabel}
+                {request.retry && ' · ' + request.retry}
+              </span>
+            )}
+            {cutoff && <span className="agentCutoff">Reply reached its output limit</span>}
+          </span>
           {!!changed && (
             <small>
               <FileCode2 aria-hidden="true" /> {changed} {changed === 1 ? 'file' : 'files'}
@@ -435,24 +528,82 @@ function AgentBranch({
             <div className="agentFacts">
               <strong>{run.agent}</strong>
               <span>{run.model}</span>
-              <span>
-                {u.calls} {u.calls === 1 ? 'call' : 'calls'}
-              </span>
-              <span>
-                {u.input.toLocaleString()} tokens in · {u.output.toLocaleString()} out
-              </span>
-              {!!u.cached && <span>{u.cached.toLocaleString()} cached</span>}
-              {!!u.searches && (
+              {!!run.resumes && (
                 <span>
-                  {u.searches} {u.searches === 1 ? 'search' : 'searches'}
+                  {run.resumes} {run.resumes === 1 ? 'follow-up' : 'follow-ups'}
                 </span>
               )}
-              <span>${u.cost.toFixed(6)} est.</span>
+              {review.openCode ? (
+                <span>Usage shown for the whole turn</span>
+              ) : (
+                <>
+                  <span>
+                    {u.calls} {u.calls === 1 ? 'call' : 'calls'}
+                  </span>
+                  <span>
+                    {u.input.toLocaleString()} tokens in · {u.output.toLocaleString()} out
+                  </span>
+                  {!!u.cached && <span>{u.cached.toLocaleString()} cached</span>}
+                  {!!u.searches && (
+                    <span>
+                      {u.searches} {u.searches === 1 ? 'search' : 'searches'}
+                    </span>
+                  )}
+                  <span>{agentCost(run, !!request)}</span>
+                </>
+              )}
             </div>
-            {live && (
-              <AgentActions run={run} chatId={chatId} turnId={turnId} hasChildren={children.length > 0} />
+            {request && (
+              <div className="agentRequestInfo" data-quiet={request.quiet || undefined}>
+                <b>
+                  Request {request.number} · {request.stage} · {duration(now - request.at)}
+                </b>
+                {request.packetLabel && (
+                  <span>
+                    {request.packetLabel}
+                    {request.outputLabel
+                      ? ' · ' + request.outputLabel
+                      : request.quiet
+                        ? ' · No model output yet'
+                        : ''}
+                  </span>
+                )}
+                {request.latency && <span>{request.latency}</span>}
+                {request.metrics && <span>{request.metrics}</span>}
+                {request.retry && (
+                  <span>{request.retry} after the previous reply reached its output limit.</span>
+                )}
+              </div>
             )}
-            {run.error && <div className="agentError">{run.error}</div>}
+            {!review.openCode && (live || node.followup) && (
+              <AgentActions
+                run={run}
+                chatId={chatId}
+                turnId={turnId}
+                hasChildren={children.length > 0}
+                followup={node.followup}
+              />
+            )}
+            {node.continueJob && (
+              <div className="agentActions">
+                <button
+                  type="button"
+                  aria-label={'Follow up with ' + run.description}
+                  title="Prepare a follow-up in the chat editor"
+                  onClick={node.continueJob}
+                >
+                  <MessageSquarePlus aria-hidden="true" /> Follow up
+                </button>
+              </div>
+            )}
+            {run.error && (
+              <div className="agentError">
+                {cutoff && (
+                  <p>One model reply was cut short. Check earlier edits and commands before continuing.</p>
+                )}
+                {run.error}
+              </div>
+            )}
             {tool?.tool === 'run_shell' && <LiveCommand entry={tool} key={tool.at} />}
             {!!run.changes?.length && (
               <div className="agentBlock">
@@ -467,6 +618,25 @@ function AgentBranch({
               <b>Assignment</b>
               <p>{run.prompt}</p>
             </div>
+            {run.followup && (
+              <div className="agentBlock">
+                <b>Latest follow-up</b>
+                <p>{run.followup}</p>
+              </div>
+            )}
+            {!!run.history?.length && (
+              <details className="agentHistory">
+                <summary>Previous replies ({run.history.length})</summary>
+                {run.history.map((entry, index) => (
+                  <div className="agentBlock" key={index}>
+                    {index > 0 && <p>{entry.prompt}</p>}
+                    {entry.steering && <p>{entry.steering}</p>}
+                    <b>{index ? 'Follow-up ' + index : 'Original reply'}</b>
+                    <p>{entry.answer}</p>
+                  </div>
+                ))}
+              </details>
+            )}
             {run.activity.length > 0 && (
               <div className="agentBlock">
                 <b>Activity</b>
@@ -516,12 +686,14 @@ export function AgentTree({
   chatId,
   busy = false,
   onChange,
+  onFollowAgent,
   renderDiff,
 }: {
   turn: ChatTurn
   chatId: string
   busy?: boolean
   onChange: (chat: Conversation) => void
+  onFollowAgent?: (id: string) => void
   renderDiff: Review['renderDiff']
 }) {
   const { refresh } = useLab()
@@ -541,14 +713,29 @@ export function AgentTree({
       setPending(false)
     }
   }
-  const review = { renderDiff, pending, undo: turn.end && !busy ? undo : undefined }
+  const openCode = turn.engine === 'opencode'
+  const review = { renderDiff, pending, openCode, undo: turn.end && !busy ? undo : undefined }
   // Live trees start open. A deliberate collapse or an in-progress edit survives streaming updates.
   const [expanded, show] = useState<boolean | undefined>(turn.end ? undefined : true)
   const [now, tick] = useState(Date.now)
   const panel = useId()
   const runs = turn.agents ?? []
-  const active = turn.end ? 0 : runs.filter((run) => !run.end && !finished(run)).length
-  const ticking = !!expanded && !!active
+  const activeJob = !turn.end && !!turn.job && ['working', 'reviewing', 'resting'].includes(turn.job.state)
+  const continueAgent = turn.job && turn.end && !busy && !openCode ? onFollowAgent : undefined
+  const counts = {
+    running: 0,
+    queued: 0,
+    waiting: 0,
+    pausing: 0,
+    paused: 0,
+    stopped: 0,
+    failed: 0,
+    interrupted: 0,
+    done: 0,
+  }
+  for (const run of runs) counts[workerStatus(run, turn.end)]++
+  const { running, queued, waiting, pausing, paused, failed, stopped, interrupted } = counts
+  const ticking = !!expanded && !!(running || queued || waiting || pausing || paused)
   useEffect(() => {
     if (!ticking) return
     tick(Date.now())
@@ -556,12 +743,7 @@ export function AgentTree({
     return () => window.clearInterval(timer)
   }, [ticking])
   if (!runs.length) return null
-  const paused = active ? runs.filter((run) => !run.end && run.status === 'paused').length : 0
-  const failures = runs.filter((run) => run.status === 'failed').length
   const changed = new Set(runs.flatMap(appliedPaths)).size
-  const stopped = runs.filter(
-    (run) => run.status === 'stopped' || ((turn.end || run.end) && !finished(run)),
-  ).length
   const commands = agentCommandCounts(turn)
   const commandDetail = [
     commands.running && commands.running + ' running',
@@ -571,10 +753,14 @@ export function AgentTree({
     .filter(Boolean)
     .join(', ')
   const summary = [
-    active - paused && active - paused + ' active',
+    running && running + ' running',
+    waiting && waiting + ' waiting',
+    queued && queued + ' queued',
+    pausing && pausing + ' pausing',
     paused && paused + ' paused',
-    failures && failures + ' failed',
+    failed && failed + ' failed',
     stopped && stopped + ' stopped',
+    interrupted && interrupted + ' interrupted',
     changed && changed + (changed === 1 ? ' file changed' : ' files changed'),
   ]
     .filter(Boolean)
@@ -597,7 +783,17 @@ export function AgentTree({
           role="status"
           className="agentSummary"
           data-state={
-            failures ? 'failed' : paused ? 'paused' : active ? 'running' : stopped ? 'stopped' : 'done'
+            failed || interrupted
+              ? 'failed'
+              : running || commands.running
+                ? 'running'
+                : paused || pausing
+                  ? 'paused'
+                  : waiting || queued
+                    ? 'waiting'
+                    : stopped
+                      ? 'stopped'
+                      : 'done'
           }
         >
           {summary || (!commands.total && 'All done')}
@@ -613,7 +809,7 @@ export function AgentTree({
       <div className="agentPanel" hidden={!expanded} id={panel}>
         {expanded !== undefined && (
           <ul role="list">
-            {branches(runs).map((node) => (
+            {branches(runs, activeJob, continueAgent).map((node) => (
               <AgentBranch
                 key={node.run.id}
                 node={node}

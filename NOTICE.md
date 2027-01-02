@@ -4,7 +4,9 @@ The [MIT license](LICENSE) covers original LaserLab source code. This distributi
 
 The Foundation reports sponsorship by Fortytwo. The project is an independent client. Trial costs are estimates, with no claim of superiority over other clients.
 
-The following sources informed the design. Their code is not bundled or copied into the implementation.
+The Windows installer and Mac disk image include the standalone [OpenCode 2.4.3 CLI](https://github.com/anomalyco/opencode/releases/tag/v2.4.3) by the OpenCode contributors, distributed under its [MIT license](tools/desktop/OpenCode-LICENSE.txt). The installer includes a copy of that notice. The source ZIP does not include the CLI.
+
+The following sources also informed the design of LaserLab's own tools.
 
 - [OpenCode permission policy](https://github.com/anomalyco/opencode/blob/1df3dca34ca83a4894fb6c1bf90c84ebbb2cf3ac/packages/core/src/permission/policy.ts) and [worktree operations](https://github.com/anomalyco/opencode/blob/1df3dca34ca83a4894fb6c1bf90c84ebbb2cf3ac/packages/core/src/worktree/git.ts), MIT. A user selects a specific action and root.
 - [Codex execution policy](https://github.com/openai/codex/blob/1c48bf80c58773e3fd012667fa450b66cd5092c0/codex-rs/core/src/exec_policy.rs), Apache 2.0. Inspect command details before approving execution.

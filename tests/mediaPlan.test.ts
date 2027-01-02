@@ -12,6 +12,11 @@ import {
   imageDirection,
   reviewDestination,
   mediaTarget,
+  privateBrief,
+  privateDelegation,
+  delegationIntentText,
+  delegationPrivacyReason,
+  assignmentPrivacyReason,
   directBrief,
   mediaReceipt,
   needsReview,
@@ -38,6 +43,129 @@ const choose = (s: string, turns: ChatTurn[] = [], model = prefs) =>
     plannerReady: true,
     turns,
   })
+test('offline product requirements permit delegation but leave Web and media privacy checks intact', () => {
+  const requirement =
+    'The application must run locally, work offline after setup, and support Windows and macOS.'
+  for (const prompt of [
+    requirement,
+    'Build an app that works offline after setup.',
+    'The game should run locally and work offline after installation.',
+    'Review offline sync, offline caching and offline-to-online behavior.',
+    'Ask a subagent to run offline sync tests.',
+    'Build the UI with no external fonts or libraries and an offline indicator.',
+    'The UI must work offline. No external dependencies.',
+  ]) {
+    assert.equal(privateDelegation(prompt), false, prompt)
+    assert.equal(delegationPrivacyReason(prompt), undefined)
+    assert.equal(privateBrief(prompt), true, prompt)
+    assert.equal(directBrief(prompt), true)
+  }
+  assert.doesNotMatch(delegationIntentText(requirement), /\bwork offline\b/i)
+  for (const [feature, restriction] of [
+    ['Use no external fonts.', 'No external requests.'],
+    ['The UI should run offline.', 'Work offline.'],
+    ['Add an offline indicator.', 'Do not share the prompt.'],
+  ]) {
+    const mixed = feature + ' ' + restriction
+    assert.ok(delegationIntentText(mixed).includes(restriction))
+    assert.equal(privateDelegation(mixed), true, mixed)
+  }
+  const prompt = [
+    "We're building Tidepool, an artificial life simulator.",
+    requirement,
+    'Provide straightforward launch instructions.',
+    'Every screenshot should look intentional and beautiful. Avoid generic dashboard aesthetics.',
+    'Do not modify unrelated projects, publish anything externally, access credentials or make purchases.',
+    'Do not stop at planning, scaffolding, a technical demonstration or the first successful build.',
+  ].join('\n')
+  assert.equal(privateDelegation(prompt), false)
+  assert.equal(creativeHint(prompt), undefined)
+  assert.equal(localRoute(prompt), undefined)
+  for (const instruction of [
+    'Work offline after setup.',
+    'Please work offline first.',
+    'You must run locally, work offline after setup, and never upload prompts.',
+    'Stay offline.',
+    'Keep this strictly local.',
+    'Do not send my files to Fortytwo.',
+    'Do not\nsend the prompt.',
+    'No cloud.',
+    'Keep it private.',
+    'Do not upload my personal-source.txt.',
+  ]) {
+    for (const mixed of [instruction, prompt + ' ' + instruction, instruction + '\n' + prompt]) {
+      assert.equal(privateDelegation(mixed), true, mixed)
+      assert.ok(delegationIntentText(mixed).includes(instruction))
+      assert.match(delegationPrivacyReason(mixed)!, /Fortytwo/)
+      assert.doesNotMatch(delegationPrivacyReason(mixed)!, /personal-source|Tidepool/)
+    }
+  }
+})
+
+test('Swarm accepts specific product behavior while keeping ambiguous assignments private', () => {
+  for (const feature of [
+    'Build an offline-capable desktop app.',
+    'Create an offline desktop simulator.',
+    'Add an offline mode toggle to the settings pane.',
+    'Use no external CDN scripts, fonts or libraries.',
+    'Build the UI (no external fonts or packages).',
+    'The simulator must work offline on Windows and macOS.',
+    'Build an app that works fully offline.',
+    'The UI should run locally and work offline after setup.',
+    'The application must work offline.',
+    'The UI uses no external fonts.',
+  ]) {
+    assert.equal(assignmentPrivacyReason(feature), undefined, feature)
+    assert.equal(privateDelegation(feature), false, feature)
+    assert.equal(privateBrief(feature), true, feature)
+    for (const rule of [
+      'No external requests.',
+      'Never upload files.',
+      'Keep this local.',
+      'Work offline.',
+    ]) {
+      for (const mixed of [rule + ' ' + feature, feature + ' ' + rule]) {
+        assert.equal(privateDelegation(mixed), true, mixed)
+        assert.ok(delegationIntentText(mixed).includes(rule))
+        assert.match(assignmentPrivacyReason(mixed)!, /Stop and report/)
+      }
+    }
+  }
+})
+
+test('Swarm rejection advice is static and never recommends rewording a privacy directive', () => {
+  for (const [restriction, category] of [
+    ['No external fonts or network requests.', /External access/],
+    ['No external dependencies, calls or services.', /External access/],
+    ['Work offline after setup.', /Offline work/],
+    ['Keep everything offline.', /Offline work/],
+    ['Keep this offline first.', /Offline work/],
+    ['Keep the job offline. Add an offline status indicator.', /Offline work/],
+    ['Offline mode. Do not share anything.', /privacy/],
+    ['Use no external assets. Keep this private.', /privacy/],
+    ['Stay local-only.', /privacy/],
+    ['Do not send this file.', /privacy/],
+  ] as const) {
+    const reason = assignmentPrivacyReason(restriction + ' Protected-marker.')
+    assert.ok(reason, restriction)
+    assert.match(reason, category)
+    assert.match(reason, /Stop and report/)
+    assert.doesNotMatch(reason, /Protected-marker|product feature|asset requirement/)
+  }
+  for (const [wording, sample] of [
+    ['Offline mode.', /application must work offline/],
+    ['No external resources.', /UI uses no external fonts/],
+  ] as const) {
+    const reason = assignmentPrivacyReason(wording + ' Protected-marker.')
+    assert.ok(reason)
+    assert.match(reason, sample)
+    assert.match(reason, /Stop if .*unclear.*Preserve every restriction/)
+    assert.equal(reason, assignmentPrivacyReason(wording + ' Different-marker.'))
+    assert.doesNotMatch(reason, /Protected-marker/)
+    assert.equal(privateDelegation(wording), true)
+  }
+})
+
 test('chat models prepare briefs without owning the GPU, provider, or default choices', () => {
   assert.equal(choose('Make the poster for it. No text.').target?.kind, 'image')
   assert.equal(

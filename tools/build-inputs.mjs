@@ -8,6 +8,7 @@ export const buildInputs = [
   'tools/build-ui.mjs',
   'tools/build-inputs.mjs',
   'tsconfig.json',
+  'agentIntent.ts',
   'chat.ts',
   'chatRouting.ts',
   'pilot.ts',

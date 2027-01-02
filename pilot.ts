@@ -23,16 +23,55 @@ export function reviewOnly(text: string) {
     request,
   )
 }
-// Only for explicit per-message grants. An implementation request can also
-// delegate a review or limit its scope. Other restrictions still take priority.
-export function agentReviewOnly(text: string) {
+// Only classify a negative list as a scope limitation if every item matches.
+// A trailing "or edit the files" must still block the entire grant.
+function implementationConstraint(verb: string, clause: string) {
+  const normalized = clause.toLowerCase().replace(/\s+/g, ' ').trim()
+  const list = normalized.replace(/^stop (?:at|after) /, '').split(/, *(?:(?:and|or) )?| (?:and|or) /)
+  if (verb.toLowerCase() === 'avoid')
+    return list.every((item) =>
+      /^(?:generic|placeholder|stock|default) (?:dashboard |ui )?(?:aesthetics|styling|layouts?|gradients?|icons?|photos?|images?)$/.test(
+        item,
+      ),
+    )
+  if (/^stop (?:at|after) /.test(normalized))
+    return list.every((item) =>
+      /^(?:planning|scaffolding|(?:a )?(?:technical )?demo(?:nstration)?|(?:the )?first (?:successful )?build)$/.test(
+        item,
+      ),
+    )
+  // A pure function's input contract does not prohibit implementing it.
+  if (/^mutate (?:the )?(?:input )?arrays?$/.test(normalized)) return true
+  const [scope, ...limits] = list
+  return (
+    /^(?:edit|modify|touch|change) (?:any )?unrelated (?:projects?|files?)$/.test(scope) &&
+    limits.every((item) =>
+      /^(?:publish (?:anything )?externally|access credentials|make purchases)$/.test(item),
+    )
+  )
+}
+
+// Only for explicit per-message grants. Keep each scope constraint in the real
+// assignment. Never use these exceptions to authorize hands-free actions.
+export function agentReviewReason(text: string): string | undefined {
   let request = text
-    .replace(/\bwithout (?:delegation|delegating|subagents?)\b(?=\s*(?:[.,!?;]|$))/gi, '')
+    .replace(/\s+/g, ' ')
+    // A numeric invariant needs an explicit subject and a complete clause.
+    // Keep imperatives like "never reset" and anything with a trailing object.
+    .replace(
+      /(^|[.(,;!?]\s*)(?:the )?(?:counters|timestamps|totals|indices|values|sequence numbers) never (?:reset|decrease|increase|overflow)(?=\s*(?:[.!?;)]|$))/gi,
+      '$1',
+    )
+    .replace(/\bwithout (?:delegation|delegating|subagents?)\b(?=\s*(?:[.!?;]|$))/gi, '')
     .replace(/\buntil I say ["'“]?stop["'”]?(?=\s*(?:[.,!?;]|$))/gi, '')
+    .replace(
+      /\b(do not|don['’]?t|never|avoid) ([^.!?;]{1,350})(?=[.!?;]|$)/gi,
+      (full, verb: string, clause: string) => (implementationConstraint(verb, clause) ? '' : full),
+    )
   if (/^\s*(?:please\s+)?(?:implement|fix|update|edit|refactor|add|build)\b/i.test(request)) {
     request = request
       .replace(
-        /\b(?:do not|don['’]?t|never) (?:edit|modify|touch|change) (?:any )?other files\b(?=\s*(?:[.,!?;]|$))/gi,
+        /\b(?:do not|don['’]?t|never) (?:edit|modify|touch|change) (?:any )?other files\b(?=\s*(?:[.!?;]|$))/gi,
         '',
       )
       .replace(
@@ -40,7 +79,40 @@ export function agentReviewOnly(text: string) {
         '',
       )
   }
-  return reviewOnly(request)
+  if (
+    /\b(?:no (?:file (?:edits?|changes?|writes?)|shell(?: commands?)?|commands?)|(?:read|review|plan)[- ]only)\b/i.test(
+      request,
+    )
+  )
+    return 'This asks for read-only work. Edits and commands are off.'
+  if (
+    !reviewOnly(request) &&
+    !/\b(?:review first|ask before (?:editing|writing|applying|making changes))\b/i.test(request)
+  )
+    return
+  if (/\b(?:first|approval|approve|wait for|ask me|review|confirm|dry[- ]run)\b/i.test(request))
+    return 'This asks for review before changes.'
+  return 'This limits edits or commands. Check the request.'
+}
+
+// Only separate a standalone command ban when the request also explicitly
+// asks for edits. This never grants shell, YOLO, ambient or automatic access.
+export function agentEditsWithoutShell(text: string) {
+  const rest = text.replace(
+    /(^|[.!?;\n])\s*(?:no (?:shell(?: commands?)?|commands?)|do not run (?:any )?(?:shell )?commands)(?=\s*(?:[.!?;\n]|$))/gi,
+    '$1',
+  )
+  return (
+    rest !== text &&
+    /(?:^|[.!?;\n])\s*(?:please\s+)?(?:only\s+)?(?:edit|implement|fix|modify|update|refactor|write|build|add|create)\s+\S/i.test(
+      rest,
+    ) &&
+    !agentReviewReason(rest)
+  )
+}
+
+export function agentReviewOnly(text: string) {
+  return !!agentReviewReason(text)
 }
 export function wantsEdit(text: string) {
   if (

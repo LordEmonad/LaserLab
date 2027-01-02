@@ -25,6 +25,8 @@ fingerprint=$(cat "$app/Contents/Resources/workspace.sha256")
 bash tools/macos/smoke.sh "$app" "$base/Versions/$fingerprint"
 grep -q old-copy "$base/Versions/$fingerprint/.data/workspace/upgrade-test"
 echo "Desktop upgrade retained previous workspace"
+[[ -f "$app/Contents/Resources/OpenCode-LICENSE.txt" ]]
+[[ -f "$app/Contents/Resources/opencode-arm64.zip" && -f "$app/Contents/Resources/opencode-x86_64.zip" ]]
 [[ -f "$base/Data/workspace/launcher-test" && ! -d "$app/Contents/Resources/node_modules" ]]
 codesign --verify --deep --strict "$app"
 # Check that Launch Services knows the pane on this macOS version. No preference changes.

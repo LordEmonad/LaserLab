@@ -136,6 +136,10 @@ export type StreamStats = {
   reasoningUpdates: number
   answerChars: number
   toolUpdates: number
+  /** Streamed argument characters only, excluding names, IDs and generated defaults. */
+  toolChars?: number
+  firstPacket?: number
+  firstOutput?: number
   lastPacket?: number
   lastOutput?: number
 }

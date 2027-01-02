@@ -372,7 +372,11 @@ test(
     const lead = await h.next()
     assert(lead.tools.includes(tool))
     lead.call('task', { description: 'Analyze updates', prompt: listen })
-    const child = await h.next()
+    const pair = [await h.next(), await h.next()]
+    const child = pair.find((r) => !r.tools.includes(tool))!
+    const leadWhileRunning = pair.find((r) => r.tools.includes(tool))!
+    assert.match(leadWhileRunning.last, /started/)
+    leadWhileRunning.call('wait_for_agents', {})
     assert.equal(child.tools.includes(tool), false)
     child.call(tool, { seconds: 86400 })
     const retry = await h.next()

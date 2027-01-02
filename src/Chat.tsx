@@ -1,4 +1,6 @@
 import { Providers } from './Providers'
+import { readAgentDefaults, useAgentDefaults } from './agentDefaults'
+import { casualMessage } from '../agentIntent'
 import { FortytwoKey } from './FortytwoKey'
 import {
   AgentAccessButton,
@@ -6,7 +8,9 @@ import {
   AgentJobNotice,
   AgentRequestHint,
   BackgroundNotice,
+  isAgentJob,
   readAgentLimits,
+  useProjectEngine,
   useLimits,
   type AgentAccess,
 } from './AgentLimits'
@@ -91,6 +95,7 @@ import {
   directorMessage,
   privateBrief,
   privateDelegation,
+  delegationPrivacyReason,
   suggestPriorStill,
   type MediaTarget,
 } from '../mediaPlan'
@@ -100,16 +105,19 @@ import { mediaIntent } from './imgnIntent'
 import { availableBudget, studioDefaults, searchCost } from '../shared'
 import {
   latestProjectChange,
+  agentCommandCounts,
   statusQuestion,
   runSummary,
+  useOpenCode as supportsOpenCode,
   chatScope,
   maxUpload,
   type Conversation,
   type ChatList,
   type ChatTurn,
   type Attachment,
+  type AgentLimits,
 } from '../chat'
-import { Turn, download } from './Turn'
+import { Turn, download, finishedJobChildren, childLabel, canPrepareResume } from './Turn'
 import Optics from './Optics'
 import { readAttachment } from './attachments'
 import './chat.css'
@@ -135,7 +143,7 @@ import { playIntent } from '../playtest'
 import { ModelDiagnostics } from './ModelDiagnostics'
 import { ActivityButton } from './Activity'
 import { PermissionButton, PermissionSheet, TaskReceipt, usePermissions } from './Permissions'
-import { wantsEdit, reviewOnly, agentReviewOnly, requestedPreview } from '../pilot'
+import { wantsEdit, reviewOnly, agentReviewReason, agentEditsWithoutShell, requestedPreview } from '../pilot'
 import { VoicePanel } from './VoicePanel'
 import { insertTranscript } from './voice'
 import { durationInText } from '../localMedia'
@@ -249,6 +257,7 @@ export default function Chat({ updateReady }: { updateReady: boolean }) {
   function saveDraft() {
     returnDraft = {
       workspaceId: state.workspaceId,
+      resumeDraft,
       id,
       prompt,
       files,
@@ -283,7 +292,11 @@ export default function Chat({ updateReady }: { updateReady: boolean }) {
   }, [chat, preview])
   const [list, setList] = useState<ChatList>([])
   const [panel, popup] = useState('')
-  const { mode: grants, save: grant } = usePermissions(state.workspaceId)
+  const { mode: storedGrants, save: grant } = usePermissions(state.workspaceId)
+  // A failed send or cancelled resume leaves editable text in the composer.
+  // Never silently switch that text to hands-free or a trusted project's YOLO.
+  const [resumeDraft, setResumeDraft] = useState(!!resume?.resumeDraft)
+  const grants = resumeDraft ? undefined : storedGrants
   const [teamPrompt, setTeamPrompt] = useState('')
   const [teamSize, setTeamSize] = useState<2 | 3>(2)
   const [runChecks, setRunChecks] = useState(false)
@@ -428,6 +441,7 @@ export default function Chat({ updateReady }: { updateReady: boolean }) {
   // Programmatic replacements (replay, voice, restored drafts, commands, etc.)
   // must never inherit permissions granted to a previous message.
   const write = useCallback((next: SetStateAction<string>) => {
+    setResumeDraft(false)
     setAgentSelection(undefined)
     setGoalShortcut(undefined)
     setPrompt(next)
@@ -449,6 +463,7 @@ export default function Chat({ updateReady }: { updateReady: boolean }) {
   const drafts = useRef(resume?.otherDrafts ?? new Map<string, ChatDraft>())
   const last = chat?.turns.at(-1)
   const busy = !!last && !last.end
+  const openCodeBusy = busy && last.engine === 'opencode' && !last.job
   const checkingStatus = busy && statusQuestion(prompt)
   const progress = busy && last?.id === statusTurn ? runSummary(last) : undefined
   useEffect(() => showStatus(''), [id, last?.id, busy])
@@ -463,24 +478,76 @@ export default function Chat({ updateReady }: { updateReady: boolean }) {
   const supportsDelegation = isFortytwo && !!model.tools && !audit
   const repos = state.projects.filter((p) => p.kind === 'repository')
   const current = repos.find((p) => p.id === project)
-  const accessScope = JSON.stringify([
-    state.workspaceId,
-    id,
-    last?.id,
-    model.id,
-    project,
-    current?.target,
-    planMode,
-    agent,
-    audit,
-    local,
-  ])
-  const selectedAccess: AgentAccess = agentSelection?.scope === accessScope ? agentSelection.value : {}
-  const agentJob = !!(selectedAccess.yolo || selectedAccess.persistent)
+  const defaults = useAgentDefaults(state.workspaceId, current)
+  const savedModes = defaults.yolo || defaults.persistent || defaults.background
+  const casual = casualMessage(prompt)
+  const privacyReason = delegationPrivacyReason(prompt)
+  const reviewReason = agentReviewReason(prompt)
+  const editsWithoutShell = agentEditsWithoutShell(prompt)
+  const scopeFor = (modelId: string, role: string) =>
+    JSON.stringify([
+      state.workspaceId,
+      id,
+      last?.id,
+      modelId,
+      project,
+      current?.target,
+      planMode,
+      role,
+      audit,
+      local,
+      defaults,
+    ])
+  const accessScope = scopeFor(model.id, agent)
+  const selectionForMessage = agentSelection?.scope === accessScope ? agentSelection.value : undefined
+  // Keep a separately selected edit grant. Never infer it from an earlier YOLO choice.
+  const override =
+    editsWithoutShell && selectionForMessage
+      ? { ...selectionForMessage, yolo: undefined, allowAgentShell: undefined }
+      : selectionForMessage
+  const continueAgent = override?.continueAgent
+  const resumeId = override?.resumeJob
+  const recoverySource = useMemo(
+    () =>
+      resumeId && chat?.id === id
+        ? chat.turns.find(
+            (turn) =>
+              turn.id === resumeId &&
+              canPrepareResume(turn) &&
+              turn.model === model.id &&
+              (turn.project ?? '') === project &&
+              (!turn.project || current?.id === turn.project),
+          )
+        : undefined,
+    [resumeId, chat, id, model.id, project, current?.id],
+  )
+  const hasJobResults = useMemo(
+    () =>
+      !!recoverySource &&
+      (finishedJobChildren(recoverySource).some(
+        (worker) => worker.status === 'done' && worker.answer.trim(),
+      ) ||
+        recoverySource.agents?.some((worker) =>
+          worker.changes?.some((patch) => patch.state === 'applied' && patch.paths.length),
+        ) ||
+        agentCommandCounts(recoverySource).total > 0),
+    [recoverySource],
+  )
+  const priorWorker = useMemo(
+    () =>
+      continueAgent
+        ? chat?.turns.flatMap(finishedJobChildren).find((worker) => worker.id === continueAgent)
+        : undefined,
+    [chat, continueAgent],
+  )
+  const recipient = priorWorker ? childLabel(priorWorker) : undefined
+  const explicitJob =
+    !!continueAgent ||
+    !!resumeId ||
+    (!casual && !!(override?.yolo || override?.persistent || override?.swarm))
   // An explicit job handles the text as its assignment. Do not infer a media
   // handoff, scheduled action, preview or workspace command from that text.
-  const delegate =
-    agentJob || (supportsDelegation && !local && !privateDelegation(prompt) && delegationIntent(prompt))
+  const delegate = explicitJob || (supportsDelegation && !local && !privacyReason && delegationIntent(prompt))
   const direct = useMemo(
     () => (delegate ? undefined : localRoute(prompt, chat?.turns, local === 'image')),
     [prompt, chat, local, delegate],
@@ -695,6 +762,8 @@ export default function Chat({ updateReady }: { updateReady: boolean }) {
   // let local commands, uploads and private work keep their usual routes.
   const defaultWeb =
     !!prefs.webDefault &&
+    !resumeDraft &&
+    !casual &&
     !skipWeb &&
     !webBlocked &&
     isFortytwo &&
@@ -767,11 +836,14 @@ export default function Chat({ updateReady }: { updateReady: boolean }) {
   const previous = chatScope(chat)
   const evidence = state.history.find((r) => r.id === audit)
   const paidReady = availableBudget(state.settings, state.spent, state.reserved) > 0
+  const unlimited = state.settings.budget === null && state.settings.perRun === null
   const ready = connected && (exemptChat(model.id) || paidReady)
   // Only direct typing/pasting can arm a shortcut. Replays, templates, restored
   // drafts and voice use write() and cannot start an ongoing job.
   function typeMessage(text: string) {
-    const prefix = !busy && /^\/(persistent|goal)(?=\s|$)\s*([\s\S]*)/i.exec(text)
+    const prefix =
+      !busy && !continueAgent && !resumeId && /^\/(persistent|goal)(?=\s|$)\s*([\s\S]*)/i.exec(text)
+    if (!text.trim()) setResumeDraft(false)
     if (!text.trim() || prefix) setAgentSelection(undefined)
     setGoalShortcut(
       prefix ? { scope: accessScope, name: prefix[1].toLowerCase(), goal: prefix[2] } : undefined,
@@ -820,24 +892,29 @@ export default function Chat({ updateReady }: { updateReady: boolean }) {
     !playRequested
   const accessBlock = !showAgentAccess
     ? 'Use a regular Fortytwo chat for agent access.'
-    : !limits.depth
-      ? 'Enable subagents in Settings to use these options.'
-      : privateDelegation(prompt)
-        ? 'Private requests cannot use subagents.'
-        : agent
-          ? 'Choose the default agent first.'
-          : files.length || notes.length || memory.included.length
-            ? 'Remove attachments and project notes first.'
-            : ''
+    : casual
+      ? 'Greetings use regular chat.'
+      : !limits.depth
+        ? 'Enable subagents in Settings to use these options.'
+        : privacyReason
+          ? privacyReason
+          : agent
+            ? 'Choose the default agent first.'
+            : files.length || notes.length || memory.included.length
+              ? 'Remove attachments and project notes first.'
+              : ''
   const editBlock =
     accessBlock ||
     (!current
       ? 'Attach a project to allow edits or commands.'
       : planMode
         ? 'Turn off Plan mode to allow changes.'
-        : agentReviewOnly(prompt)
-          ? 'This request sounds read-only. If you want edits, specify what agents may change and which files to leave untouched.'
-          : '')
+        : editsWithoutShell
+          ? ''
+          : reviewReason || '')
+  const commandBlock =
+    editBlock ||
+    (editsWithoutShell ? 'This request forbids shell commands. Run commands and YOLO are off.' : '')
   const backgroundBlock =
     accessBlock ||
     (web
@@ -847,32 +924,157 @@ export default function Chat({ updateReady }: { updateReady: boolean }) {
         : /^\s*(?:\/\w|--\S|-[a-z](?:\s|$))/i.test(prompt)
           ? 'Enter a goal without flags or another slash command.'
           : '')
+  const swarmBlock =
+    (continueAgent && 'Follow-ups use the selected agent. Cancel this follow-up to start a new swarm.') ||
+    backgroundBlock ||
+    (limits.depth < 2 || limits.total < 3 || limits.parallel < 2
+      ? 'Swarm needs depth 2 or higher, at least 3 agents including the lead and 2 concurrent calls. Adjust Subagents in Settings.'
+      : '')
+  // Resolve saved choices *after* routing. They must never take over media,
+  // slash commands, Web, project tools, voice handoffs or a queued request.
+  const ambient: AgentAccess =
+    backgroundBlock || shortcut || spokenHandoff.current || resumeDraft
+      ? {}
+      : {
+          yolo: (defaults.yolo && !commandBlock) || undefined,
+          persistent: defaults.persistent || undefined,
+          background: defaults.background || undefined,
+        }
+  const choice = casual && !continueAgent && !resumeId ? {} : (override ?? ambient)
+  const resumeIssue =
+    resumeId &&
+    (!recoverySource || continueAgent || choice.background || (choice.includeJobResults && !hasJobResults))
+      ? 'Check the original job, model, project and saved results before resuming in this chat.'
+      : ''
+  const continuationIssue =
+    continueAgent &&
+    (!priorWorker
+      ? 'This agent is no longer available in this chat.'
+      : limits.depth < 2 || limits.total < 2
+        ? 'Follow-ups need 2 levels and at least 2 agents. Adjust Subagents in Settings.'
+        : choice.background || choice.swarm
+          ? 'Follow-ups use one selected agent in this chat.'
+          : '')
   const accessIssue =
-    ((agentJob || selectedAccess.background) && backgroundBlock) ||
-    ((selectedAccess.yolo || selectedAccess.allowAgentEdits || selectedAccess.allowAgentShell) &&
-      editBlock) ||
+    resumeIssue ||
+    continuationIssue ||
+    ((explicitJob || choice.background) && backgroundBlock) ||
+    (choice.swarm && swarmBlock) ||
+    ((choice.yolo || choice.allowAgentShell) && commandBlock) ||
+    (choice.allowAgentEdits && editBlock) ||
     ''
-  const jobIssue = agentJob ? accessIssue : ''
-  const access: AgentAccess = !agentJob && accessIssue ? {} : selectedAccess
+  const jobIssue = explicitJob ? accessIssue : ''
+  const access: AgentAccess = !explicitJob && accessIssue ? {} : choice
+  const agentJob = isAgentJob(access)
+  const suppression =
+    showAgentAccess &&
+    !shortcut &&
+    !jobIssue &&
+    (casual && (savedModes || override)
+      ? accessBlock
+      : editsWithoutShell && !editBlock
+        ? commandBlock
+        : !override && !resumeDraft && savedModes
+          ? backgroundBlock || (defaults.yolo ? commandBlock : '')
+          : '')
   const accessDisclosure = jobIssue
     ? 'Resolve the job settings before sending.'
     : access.yolo || access.allowAgentShell
       ? 'Commands can change files outside the project.'
       : access.allowAgentEdits
         ? 'Agents can edit files without review.'
-        : access.persistent
+        : agentJob
           ? 'This job is read-only.'
           : access.background
             ? 'This background chat is read-only.'
             : ''
-  const webActive = !agentJob && !access.background && (web || defaultWeb)
+  const webActive = !casual && !agentJob && !access.background && (web || defaultWeb)
+  const projectCoding = !!(
+    current &&
+    model.id === 'fortytwo/laser-blue' &&
+    state.ready &&
+    ready &&
+    !state.localOnly
+  )
+  const engine = useProjectEngine(state.workspaceId, projectCoding ? project : undefined, id)
+  function codingInput(choice: AgentAccess, web: boolean, agentLimits?: AgentLimits) {
+    return {
+      model: model.id,
+      project: project || undefined,
+      prompt,
+      web,
+      agentLimits,
+      allowAgentEdits: choice.yolo || choice.allowAgentEdits,
+      allowAgentShell: choice.yolo || choice.allowAgentShell,
+      yolo: choice.yolo,
+      persistent: choice.persistent,
+      swarm: choice.swarm,
+      allowShell:
+        !casual &&
+        !privacyReason &&
+        !reviewReason &&
+        !editsWithoutShell &&
+        !planMode &&
+        !isAgentJob(choice) &&
+        !choice.background &&
+        !!grants?.shell,
+    }
+  }
+  // Show the same decision that Send uses. Test Web separately so a saved
+  // Web default has a visible route back to OpenCode.
+  const coding = codingInput(access, false, limits)
+  const projectMessage =
+    projectCoding &&
+    !accessBlock &&
+    !planMode &&
+    !access.background &&
+    !continueAgent &&
+    !resumeDraft &&
+    !shortcut &&
+    !manualMedia &&
+    !target &&
+    !usingImgn &&
+    !wantsGPTImages &&
+    !jobIssue &&
+    !/^\s*\//.test(prompt) &&
+    supportsOpenCode(coding)
+  const preferOpenCode = projectMessage && engine.preferred === 'opencode' && !webActive
+  const enginePending = preferOpenCode && engine.status === 'checking'
+  const openCodeTurn = preferOpenCode && engine.status === 'available'
+  const engineLabel = openCodeTurn ? 'OpenCode' : enginePending ? 'Checking for OpenCode…' : 'LaserLab'
+  const engineNote = enginePending
+    ? ''
+    : engine.preferred === 'laserlab'
+      ? 'Selected for this chat'
+      : engine.status === 'missing'
+        ? 'OpenCode 2.4.3 not installed'
+        : engine.status === 'unknown'
+          ? 'Could not check for OpenCode'
+          : webActive
+            ? 'Turn off Web to use OpenCode.'
+            : coding.allowAgentShell || coding.allowShell
+              ? coding.allowAgentEdits
+                ? 'Edits and commands allowed'
+                : 'Commands allowed'
+              : coding.allowAgentEdits
+                ? 'Edits allowed'
+                : agentJob
+                  ? 'Read-only job'
+                  : 'Draft for review'
+  function setAccess(value: AgentAccess) {
+    if (isAgentJob(value)) {
+      paidRender.current = undefined
+      incoming.current = undefined
+      chooseOnce(undefined)
+      chooseTest(undefined)
+      setProof(false)
+    }
+    setAgentSelection({ scope: accessScope, value })
+  }
   useEffect(() => {
-    if (
-      agentSelection &&
-      (agentSelection.scope !== accessScope || manualMedia || plannerId || (!agentJob && accessIssue))
-    )
+    if (agentSelection && (agentSelection.scope !== accessScope || manualMedia || plannerId))
       setAgentSelection(undefined)
-  }, [agentSelection, accessScope, manualMedia, plannerId, agentJob, accessIssue])
+  }, [agentSelection, accessScope, manualMedia, plannerId])
   const autoSteps =
     action === 'browser' &&
     grants?.browser &&
@@ -956,6 +1158,7 @@ export default function Chat({ updateReady }: { updateReady: boolean }) {
       const { prompt, files, audit, project, web } = resume
       drafts.current.set(id, {
         prompt,
+        resumeDraft: resume.resumeDraft,
         files,
         audit,
         project,
@@ -996,7 +1199,18 @@ export default function Chat({ updateReady }: { updateReady: boolean }) {
     setProjectCard(undefined)
     const seq = ++switching.current
     pickNotes(!keep && resume?.id === key ? resume.notes : [])
-    if (keep) drafts.current.set(id, { prompt, files, audit, project, web, imgn: imgn.choice, local, jobs })
+    if (keep)
+      drafts.current.set(id, {
+        prompt,
+        resumeDraft,
+        files,
+        audit,
+        project,
+        web,
+        imgn: imgn.choice,
+        local,
+        jobs,
+      })
     if (window.matchMedia('(max-width:960px)').matches) toggle(false)
     close()
     warn('')
@@ -1036,6 +1250,13 @@ export default function Chat({ updateReady }: { updateReady: boolean }) {
           : (latestProjectChange(c)?.project ?? draft?.project ?? prev?.project ?? ''),
       )
       online(draft?.web ?? false)
+      if (draft?.resumeDraft) {
+        // Keep only the opt-out across navigation. Never restore a source ID,
+        // permission or request to include worker reports.
+        setResumeDraft(true)
+        turnOffWeb()
+        warn('Restored as a regular draft. Resume choices and permissions were cleared.')
+      }
       if (prev && (!draft?.prompt || keep || resume?.id !== key)) {
         choose(selected(prev.model) ?? model)
         reason(prev.effort)
@@ -1270,7 +1491,13 @@ export default function Chat({ updateReady }: { updateReady: boolean }) {
       if (file) setFiles(next)
       online(false)
       write(message)
-      warn(busy && file ? 'Screenshot ready for the next message. Steering accepts text only.' : '')
+      warn(
+        busy && file
+          ? openCodeBusy
+            ? 'Screenshot ready for the next message.'
+            : 'Screenshot ready for the next message. Steering accepts text only.'
+          : '',
+      )
       focus()
     } finally {
       setPending(false)
@@ -1312,7 +1539,7 @@ export default function Chat({ updateReady }: { updateReady: boolean }) {
     setControl(undefined)
     focus()
   }
-  async function steer() {
+  async function steer(interrupt = false) {
     if (checkingStatus && last && !pending && !loading && !steering) {
       showStatus(last.id)
       follow.current = true
@@ -1325,6 +1552,7 @@ export default function Chat({ updateReady }: { updateReady: boolean }) {
     }
     if (
       !busy ||
+      openCodeBusy ||
       imgnBusy ||
       localKind ||
       asking ||
@@ -1348,7 +1576,11 @@ export default function Chat({ updateReady }: { updateReady: boolean }) {
     showStatus('')
     sendingSteer(true)
     try {
-      await api('chat/' + id + '/steer', { turn: last.id, text: prompt.trim() })
+      await api('chat/' + id + '/steer', {
+        turn: last.id,
+        text: prompt.trim(),
+        interrupt: interrupt || undefined,
+      })
       follow.current = true
       write((s) => (s === prompt ? '' : s))
       showArrow(false)
@@ -1382,11 +1614,13 @@ export default function Chat({ updateReady }: { updateReady: boolean }) {
       ? 'Dictation is available. Choose a chat model for live voice.'
       : !ready
         ? 'Connect a chat provider and check your budget to talk live.'
-        : busy || pending || loading || steering
-          ? 'Dictate to steer this run. Live voice is available after the reply.'
-          : prompt.trim() || files.length || notes.length || audit || web
-            ? 'Send or clear this draft, its attachments and Web before starting live voice.'
-            : ''
+        : openCodeBusy
+          ? 'Live voice is available after the OpenCode draft finishes.'
+          : busy || pending || loading || steering
+            ? 'Dictate to steer this run. Live voice is available after the reply.'
+            : prompt.trim() || files.length || notes.length || audit || web
+              ? 'Send or clear this draft, its attachments and Web before starting live voice.'
+              : ''
   // Use the exact typed-command path after the composer has recomputed its
   // destination. This one-shot handoff belongs to this foreground chat only.
   const spokenCommand = useRef<{ chat: string; parent?: string; text: string } | undefined>(undefined)
@@ -1447,7 +1681,9 @@ export default function Chat({ updateReady }: { updateReady: boolean }) {
         prompt: text,
         model: model.id,
         agentLimits:
-          supportsDelegation && !privateDelegation(text) ? readAgentLimits(state.workspaceId) : undefined,
+          supportsDelegation && !casualMessage(text) && !privateDelegation(text)
+            ? readAgentLimits(state.workspaceId)
+            : undefined,
         codexModel,
         effort: 'none',
         project: project || undefined,
@@ -2052,10 +2288,27 @@ export default function Chat({ updateReady }: { updateReady: boolean }) {
   }, [last?.id, last?.end, disabled])
   async function send(manual = false) {
     if (shortcut) return
+    if (manual && enginePending) return warn('Checking for OpenCode. Please wait before sending.')
+    if (openCodeBusy)
+      return checkingStatus
+        ? steer()
+        : warn('Wait for the OpenCode draft or stop it before sending another message.')
+    if (
+      (savedModes || override) &&
+      privacyReason &&
+      isFortytwo &&
+      !action &&
+      !localKind &&
+      !target &&
+      !generating &&
+      !previewAction &&
+      !busy
+    )
+      return warn(privacyReason + ' Choose an on-computer model for this message.')
     if (agentJob) {
       if (!manual || spokenHandoff.current) return
       if (jobIssue) return warn(jobIssue)
-      return askModel(undefined, false, webLimit, access)
+      return askModel(undefined, false, webLimit, access, openCodeTurn)
     }
     if (action) return dispatchAction(action, prompt, true)
     if (asking && disabled) return
@@ -2154,13 +2407,15 @@ export default function Chat({ updateReady }: { updateReady: boolean }) {
       link('imgn')
       return
     }
-    return askModel(undefined, webActive, webLimit, manual && !spokenHandoff.current ? access : {})
+    const typed = manual && !spokenHandoff.current
+    return askModel(undefined, webActive, webLimit, typed ? access : {}, typed && openCodeTurn)
   }
   async function askModel(
     target?: MediaTarget,
     search = !target && webActive,
     searchLimit = webLimit,
     access: AgentAccess = {},
+    openCode = false,
   ) {
     const cloud =
       !spokenHandoff.current &&
@@ -2179,98 +2434,144 @@ export default function Chat({ updateReady }: { updateReady: boolean }) {
       link('setup')
       return
     }
-    const job = !!(access.yolo || access.persistent)
+    const job = isAgentJob(access)
     const explicit = !!(job || access.allowAgentEdits || access.allowAgentShell || access.background)
     const independent = !!access.background
     const agentLimits =
-      supportsDelegation && !target && !playRequested && !privateDelegation(prompt)
+      supportsDelegation && !casual && !target && !playRequested && !privacyReason
         ? readAgentLimits(state.workspaceId)
         : undefined
-    setAgentSelection(undefined)
+    if (explicit) {
+      const latest = readAgentDefaults(state.workspaceId, current)
+      if (
+        latest.yolo !== defaults.yolo ||
+        latest.persistent !== defaults.persistent ||
+        latest.background !== defaults.background
+      )
+        return warn('Agent defaults changed. Review the active choices before sending.')
+    }
+    // Failed requests consume one-message grants too. Preserve an explicit
+    // opt-out for the existing draft until it goes through or is replaced.
+    if (override) setAccess({})
     if (explicit && !agentLimits?.depth) return warn('Subagents are off. Check Settings before sending.')
+    if (
+      access.resumeJob &&
+      (resumeIssue || !id || recoverySource?.id !== access.resumeJob || independent || access.continueAgent)
+    )
+      return warn(resumeIssue || 'Check the original job before resuming.')
+    if (
+      access.continueAgent &&
+      (!id ||
+        chat?.id !== id ||
+        priorWorker?.id !== access.continueAgent ||
+        independent ||
+        access.swarm ||
+        !agentLimits ||
+        agentLimits.depth < 2 ||
+        agentLimits.total < 2)
+    )
+      return warn('Check the selected agent, chat and subagent limits before sending a follow-up.')
+    if (
+      explicit &&
+      (casual ||
+        privacyReason ||
+        (access.allowAgentEdits && editBlock) ||
+        ((access.allowAgentShell || access.yolo) && commandBlock))
+    )
+      return warn(commandBlock || 'Check agent access before sending.')
     if (job && (jobIssue || target || search || spokenHandoff.current || !agentJob))
       return warn(jobIssue || 'Check the job options before sending.')
     submitting.current = true
     setPending(true)
     warn('')
     try {
-      const noteIds = target || independent ? [] : memory.noteIds()
-      if (job && noteIds.length) return warn('Remove project notes before starting a job.')
-      const result = await api<Conversation>('chat/send', {
+      const noteIds = target ? [] : memory.noteIds()
+      if (explicit && noteIds.length) return warn('Remove project notes before starting a job.')
+      const common = {
         id: independent ? undefined : id || undefined,
         parent: independent ? undefined : last?.id,
-        prompt,
-        model: model.id,
-        agentLimits,
-        allowAgentEdits: access.yolo || access.allowAgentEdits,
-        allowAgentShell: access.yolo || access.allowAgentShell,
-        background: access.background,
-        yolo: access.yolo,
-        persistent: access.persistent,
-        codexModel,
-        codexImages: (!target && wantsGPTImages) || undefined,
-        playMode:
-          !target && !search && playRequested && !spokenHandoff.current
-            ? shareAllowed && shareProof
-              ? 'visual'
-              : 'measure'
-            : undefined,
-        effort,
-        mediaTarget: target,
-        auto:
-          !explicit &&
-          !delegating &&
-          !planMode &&
-          !agent &&
-          !spokenHandoff.current &&
-          !reviewOnly(prompt) &&
-          !audit &&
-          !privateBrief(prompt) &&
-          prompt !== skipTool &&
-          prompt !== skipPreview
-            ? target?.via === 'local' && grants?.renders
-              ? 'render'
-              : !target && current && grants?.edits === current.id && wantsEdit(prompt)
-                ? 'edit'
-                : undefined
-            : undefined,
-        allowShell: !job && !independent && !!grants?.shell,
-        planMode: planMode || undefined,
-        agent: agent || undefined,
-        allowWorkspace:
-          !explicit &&
-          !delegating &&
-          !target &&
-          (!project || !wantsEdit(prompt)) &&
-          !audit &&
-          !files.length &&
-          prompt !== skipTool &&
-          prompt !== skipPreview,
-        allowBrief:
-          !explicit &&
-          !delegating &&
-          !target &&
-          prompt !== skipTool &&
-          prompt !== skipPreview &&
-          !!(
-            wantsGPTImages ||
-            prefs.music ||
-            prefs.image !== 'auto' ||
-            prefs.video !== 'auto' ||
-            imgn.enabled
-          ),
-        project: target ? undefined : project || undefined,
-        notes: noteIds,
-        noteModel: !target && !independent && !job ? model.id : undefined,
-        audit: audit || undefined,
-        web: search,
-        webLimit: search && supportsWebDefaults ? searchLimit : undefined,
+        ...codingInput(access, search, agentLimits),
         attachments: files,
-      })
+        effort,
+      }
+      if (openCode && (noteIds.length || !openCodeTurn || !supportsOpenCode(common)))
+        return warn('Project or agent options changed. Review the coding engine before sending.')
+      const result = await api<Conversation>(
+        'chat/send',
+        openCode
+          ? { ...common, engine: 'opencode' }
+          : {
+              ...common,
+              background: access.background,
+              continueAgent: access.continueAgent,
+              resumeJob: access.resumeJob,
+              includeJobResults: access.resumeJob ? access.includeJobResults : undefined,
+              codexModel,
+              codexImages: (!target && wantsGPTImages) || undefined,
+              playMode:
+                !target && !search && playRequested && !spokenHandoff.current
+                  ? shareAllowed && shareProof
+                    ? 'visual'
+                    : 'measure'
+                  : undefined,
+              mediaTarget: target,
+              auto:
+                !casual &&
+                !explicit &&
+                !delegating &&
+                !planMode &&
+                !editsWithoutShell &&
+                !agent &&
+                !spokenHandoff.current &&
+                !reviewOnly(prompt) &&
+                !audit &&
+                !privateBrief(prompt) &&
+                prompt !== skipTool &&
+                prompt !== skipPreview
+                  ? target?.via === 'local' && grants?.renders
+                    ? 'render'
+                    : !target && current && grants?.edits === current.id && wantsEdit(prompt)
+                      ? 'edit'
+                      : undefined
+                  : undefined,
+              planMode: planMode || undefined,
+              agent: agent || undefined,
+              allowWorkspace:
+                !casual &&
+                !explicit &&
+                !delegating &&
+                !target &&
+                (!project || !wantsEdit(prompt)) &&
+                !audit &&
+                !files.length &&
+                prompt !== skipTool &&
+                prompt !== skipPreview,
+              allowBrief:
+                !casual &&
+                !explicit &&
+                !delegating &&
+                !target &&
+                prompt !== skipTool &&
+                prompt !== skipPreview &&
+                !!(
+                  wantsGPTImages ||
+                  prefs.music ||
+                  prefs.image !== 'auto' ||
+                  prefs.video !== 'auto' ||
+                  imgn.enabled
+                ),
+              project: target ? undefined : project || undefined,
+              notes: noteIds,
+              noteModel: !target && !independent && !job ? model.id : undefined,
+              audit: audit || undefined,
+              webLimit: search && supportsWebDefaults ? searchLimit : undefined,
+            },
+      )
       drafts.current.delete(id)
       if (independent) {
         setBackgroundChat({ id: result.id, title: result.title || prompt })
       } else {
+        engine.created(result.id)
         follow.current = true
         incoming.current = result.turns.at(-1)?.id
         paidRender.current = cloud && incoming.current ? { ...cloud, turn: incoming.current } : undefined
@@ -2385,9 +2686,9 @@ export default function Chat({ updateReady }: { updateReady: boolean }) {
     }
   }
   function reuse(t: ChatTurn, light = false) {
-    if (light && selected(t.model)) {
+    if ((light || t.error) && selected(t.model)) {
       choose(selected(t.model)!)
-      reason('low')
+      reason(light ? 'low' : t.effort)
     }
     pickLocal(undefined)
     if (imgn.enabled) imgn.select(imgnChoice(t) ?? 'fortytwo')
@@ -2397,6 +2698,53 @@ export default function Chat({ updateReady }: { updateReady: boolean }) {
     folder(chatScope(chat) ?? t.project ?? '')
     online(false)
     focus()
+  }
+  function resumeJob(t: ChatTurn, continuation: string, workerId?: string) {
+    const source = chat?.turns.find((turn) => turn.id === t.id)
+    if (disabled || !source || chat?.id !== id) return
+    if (workerId && !finishedJobChildren(source).some((agent) => agent.id === workerId))
+      return warn('Choose a completed or failed direct agent from this chat.')
+    if (!workerId && source.job && !canPrepareResume(source))
+      return warn('Choose an unfinished job from this chat.')
+    if (
+      prompt.trim() ||
+      files.length ||
+      audit ||
+      notes.length ||
+      memory.included.length ||
+      local ||
+      manualMedia ||
+      plannerId
+    )
+      return warn(
+        workerId
+          ? 'Clear the current draft and attachments before starting a follow-up.'
+          : 'Clear the current draft and attachments before resuming a job.',
+      )
+    const repository = chatScope(chat)
+    if (project !== (t.project ?? '') || (repository && repository !== t.project) || (t.project && !current))
+      return warn('Attach the original project before resuming this job.')
+    const original = selected(t.model)
+    if (
+      !original?.tools ||
+      state.localOnly ||
+      chatProvider(t.model) !== 'Fortytwo' ||
+      !state.ready ||
+      !paidReady
+    )
+      return warn('Check the original Fortytwo model and spending limits before resuming.')
+    choose(original)
+    reason(t.effort)
+    setAgent('')
+    turnOffWeb()
+    write(continuation)
+    setResumeDraft(!workerId)
+    setAgentSelection({
+      scope: scopeFor(original.id, ''),
+      value: workerId ? { continueAgent: workerId } : source.job ? { resumeJob: source.id } : {},
+    })
+    warn('')
+    link('agentAccess')
   }
   function selectFolder(p: string) {
     setAgentSelection(undefined)
@@ -2516,6 +2864,8 @@ export default function Chat({ updateReady }: { updateReady: boolean }) {
       pending ||
       busy ||
       steering ||
+      continueAgent ||
+      resumeDraft ||
       web ||
       project ||
       files.length ||
@@ -2811,6 +3161,8 @@ export default function Chat({ updateReady }: { updateReady: boolean }) {
                           }
                           onChange={changedProject}
                           onReuse={reuse}
+                          onResumeJob={resumeJob}
+                          onFollowAgent={(turn, workerId) => resumeJob(turn, '', workerId)}
                           onRewind={t.end && t.id === last?.id && !disabled ? rewind : undefined}
                           onRoutine={
                             !t.mediaPlan && choices.some((m) => m.id === t.model)
@@ -3111,11 +3463,29 @@ export default function Chat({ updateReady }: { updateReady: boolean }) {
                     {shortcutIssue}
                   </div>
                 )}
+                {suppression && (
+                  <div className="agentSuppression" role="status">
+                    {suppression}
+                  </div>
+                )}
+                {projectMessage && (
+                  <button
+                    type="button"
+                    className="composerEngine"
+                    onClick={() => link('agentAccess')}
+                    aria-label="Coding engine settings"
+                  >
+                    <strong>{engineLabel}</strong> {engineNote}
+                  </button>
+                )}
                 {agentJob && (
                   <AgentJobNotice
                     value={access}
+                    recipient={recipient}
+                    unlimited={unlimited}
                     blocked={jobIssue}
-                    clear={() => setAgentSelection(undefined)}
+                    saved={!override}
+                    clear={() => setAccess({})}
                   />
                 )}
                 {!agentJob && delegating && ready && !busy && !generating && (
@@ -3293,23 +3663,27 @@ export default function Chat({ updateReady }: { updateReady: boolean }) {
                     maxLength={50000}
                     rows={1}
                     placeholder={
-                      imgnBusy
-                        ? 'Waiting for imgnAI…'
-                        : busy
-                          ? last.team
-                            ? 'Draft a follow-up while the team works…'
-                            : last.liveSteer
-                              ? 'Steer this turn now…'
-                              : 'Ask for status or steer this run…'
-                          : localKind
-                            ? 'Describe your ' + localKind + '…'
-                            : usingImgn
-                              ? imgn.kind === 'text'
-                                ? 'Ask imgnAI…'
-                                : 'Describe your ' + imgn.kind + '…'
-                              : current
-                                ? 'Ask about the code or describe a change…'
-                                : 'Ask anything…'
+                      continueAgent
+                        ? 'What should this agent do next?'
+                        : imgnBusy
+                          ? 'Waiting for imgnAI…'
+                          : busy
+                            ? openCodeBusy
+                              ? 'Draft your next message while OpenCode works…'
+                              : last.team
+                                ? 'Draft a follow-up while the team works…'
+                                : last.liveSteer
+                                  ? 'Steer this turn now…'
+                                  : 'Ask for status or steer this run…'
+                            : localKind
+                              ? 'Describe your ' + localKind + '…'
+                              : usingImgn
+                                ? imgn.kind === 'text'
+                                  ? 'Ask imgnAI…'
+                                  : 'Describe your ' + imgn.kind + '…'
+                                : current
+                                  ? 'Ask about the code or describe a change…'
+                                  : 'Ask anything…'
                     }
                     onChange={(e) => {
                       setSkipPreview('')
@@ -3336,7 +3710,7 @@ export default function Chat({ updateReady }: { updateReady: boolean }) {
                   {!imgnBusy &&
                     (showAgentAccess ||
                       (current && !generating && !busy) ||
-                      (busy && !checkingStatus && last.auto?.stage !== 'checking')) && (
+                      (busy && !openCodeBusy && !checkingStatus && last.auto?.stage !== 'checking')) && (
                       <div className="composerModes">
                         {current && !generating && !busy && (
                           <>
@@ -3377,8 +3751,31 @@ export default function Chat({ updateReady }: { updateReady: boolean }) {
                           </>
                         )}
                         {showAgentAccess && (
-                          <AgentAccessButton value={access} open={() => link('agentAccess')} />
+                          <AgentAccessButton
+                            value={access}
+                            commandBlock={commandBlock}
+                            backgroundBlock={backgroundBlock}
+                            swarmBlock={swarmBlock}
+                            toggle={(key) => setAccess({ ...access, [key]: access[key] ? undefined : true })}
+                            open={() => link('agentAccess')}
+                          />
                         )}
+                        {busy &&
+                          last.engine !== 'opencode' &&
+                          last.job &&
+                          !checkingStatus &&
+                          last.agents?.[0]?.status === 'running' && (
+                            <button
+                              type="button"
+                              className="quiet queueButton"
+                              aria-label="Interrupt and steer"
+                              title="Discard the lead’s current model reply and send this now. Usage may still be billed. If a tool is running, the instruction queues instead."
+                              disabled={!prompt.trim() || steering || pending}
+                              onClick={() => steer(true)}
+                            >
+                              Interrupt &amp; steer
+                            </button>
+                          )}
                         {busy && !checkingStatus && last.auto?.stage !== 'checking' && (
                           <button
                             type="button"
@@ -3449,16 +3846,20 @@ export default function Chat({ updateReady }: { updateReady: boolean }) {
                       className="quiet"
                       aria-label="Web search"
                       title={
-                        agentJob || access.background
-                          ? 'Web is off for jobs and background chats'
-                          : generating || !isFortytwo
-                            ? 'Choose a Fortytwo model for Web search'
-                            : privateBrief(prompt)
-                              ? 'Private requests stay off Web search'
-                              : 'Web search'
+                        casual
+                          ? 'Greetings use regular chat.'
+                          : agentJob || access.background
+                            ? 'Web is off for jobs and background chats'
+                            : generating || !isFortytwo
+                              ? 'Choose a Fortytwo model for Web search'
+                              : privateBrief(prompt)
+                                ? 'Private requests stay off Web search'
+                                : 'Web search'
                       }
                       aria-pressed={webActive && !generating}
-                      disabled={agentJob || access.background || generating || imgnBusy || !isFortytwo}
+                      disabled={
+                        casual || agentJob || access.background || generating || imgnBusy || !isFortytwo
+                      }
                       onClick={searchWeb}
                     >
                       <Globe2 />
@@ -3517,7 +3918,8 @@ export default function Chat({ updateReady }: { updateReady: boolean }) {
                       </button>
                     ) : busy ? (
                       <>
-                        {(checkingStatus || (!last.team && last.auto?.stage !== 'checking')) && (
+                        {(checkingStatus ||
+                          (!openCodeBusy && !last.team && last.auto?.stage !== 'checking')) && (
                           <button
                             className="steerButton"
                             title={
@@ -3534,7 +3936,7 @@ export default function Chat({ updateReady }: { updateReady: boolean }) {
                               (!checkingStatus && (!!localKind || !!asking || !!imgn.decision.imgn)) ||
                               !prompt.trim()
                             }
-                            onClick={steer}
+                            onClick={() => steer()}
                           >
                             {steering ? <LoaderCircle /> : checkingStatus ? <Clock3 /> : <CornerDownLeft />}
                             {checkingStatus ? 'Status' : 'Steer'}
@@ -3575,6 +3977,7 @@ export default function Chat({ updateReady }: { updateReady: boolean }) {
                         }
                         disabled={
                           !!shortcut ||
+                          enginePending ||
                           !!jobIssue ||
                           !prompt.trim() ||
                           pending ||
@@ -3966,20 +4369,19 @@ export default function Chat({ updateReady }: { updateReady: boolean }) {
           )}
           {panel === 'agentAccess' && (
             <AgentAccessSheet
-              key={accessScope}
+              key={accessScope + (resumeId ?? continueAgent ?? '')}
               value={access}
+              recipient={recipient}
+              hasJobResults={hasJobResults}
+              unlimited={unlimited}
               project={current?.name}
               editBlock={editBlock}
+              commandBlock={commandBlock}
+              engine={projectCoding ? engine : undefined}
               backgroundBlock={backgroundBlock}
+              swarmBlock={swarmBlock}
               apply={(value) => {
-                if (value.yolo || value.persistent) {
-                  paidRender.current = undefined
-                  incoming.current = undefined
-                  chooseOnce(undefined)
-                  chooseTest(undefined)
-                  setProof(false)
-                }
-                setAgentSelection({ scope: accessScope, value })
+                setAccess(value)
                 close()
                 focus()
               }}
@@ -3988,7 +4390,7 @@ export default function Chat({ updateReady }: { updateReady: boolean }) {
           {panel === 'permissions' && (
             <PermissionSheet
               webLimit={webLimit}
-              mode={grants}
+              mode={storedGrants}
               project={current}
               cloud={!!imgn.enabled}
               save={(next) => {

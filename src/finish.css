@@ -61,6 +61,54 @@
   color: #c1d7f2;
   font-size: 13px;
 }
+.jobRecovery {
+  display: grid;
+  justify-items: start;
+  gap: 7px;
+  margin: 14px 0 10px;
+  padding: 12px 14px;
+  border-radius: 12px;
+  border: 1px solid #4c3c31;
+  background: #1d1918;
+  color: #e6d8ca;
+  font-size: 13px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.jobRecovery strong {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  color: #ffd09d;
+  font-size: 14px;
+}
+.jobRecovery p {
+  color: inherit;
+}
+.jobRecovery > span,
+.jobRecovery details {
+  color: #d2bfae;
+  font-size: 12px;
+}
+.jobRecovery summary {
+  justify-content: start;
+  min-height: 28px;
+  color: #f2c795;
+  cursor: pointer;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.jobRecovery button {
+  margin-top: 2px;
+  color: #dceeff;
+  background: #193353;
+  border-color: #3c5e85;
+}
+@media (pointer: coarse) {
+  .jobRecovery :is(button, summary) {
+    min-height: 44px;
+  }
+}
 .studio .draftPatch.finishReport {
   background: linear-gradient(135deg, #101d2f98, transparent 58%), #0c111a;
   border-color: #283b56;

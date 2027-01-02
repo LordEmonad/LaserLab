@@ -1,13 +1,22 @@
 import { spawn } from 'node:child_process'
+import { shellGuardian } from './windowsJob'
 import { isUtf8 } from 'node:buffer'
 import type { Dirent } from 'node:fs'
-import { lstat, readFile, readdir, realpath } from 'node:fs/promises'
+import { lstat, readFile, readdir, realpath, stat } from 'node:fs/promises'
 import { isAbsolute, join, relative, resolve, sep } from 'node:path'
 import { stripVTControlCharacters } from 'node:util'
 import { z } from 'zod'
 import { redact } from './modelPrivacy'
 import { activeSecrets } from './providerPrivacy'
 import { sensitiveText } from './repoSource'
+
+const SHELL_TIMEOUT_MAX = 600
+const SHELL_TIMEOUT_DEFAULT = 60
+export function shellTimeoutSeconds(requested?: number) {
+  return requested !== undefined && Number.isFinite(requested)
+    ? Math.min(SHELL_TIMEOUT_MAX, Math.max(1, Math.floor(requested)))
+    : SHELL_TIMEOUT_DEFAULT
+}
 
 export const AGENT_TOOL_NAMES = ['run_shell', 'read_file', 'glob_files', 'grep_files'] as const
 
@@ -24,16 +33,16 @@ export const agentToolDefs: Array<{
       description:
         'Run an authorized project command ' +
         (process.platform === 'win32' ? 'in Windows cmd.exe (not PowerShell or Bash). ' : 'in /bin/sh. ') +
-        'Use read_file, glob_files or grep_files for source inspection. Commands time out after 60 seconds by default (clamped to 1-180) and each output stream is capped at 16000 characters.',
+        'Use read_file, glob_files or grep_files for source inspection. Child processes are cleaned up when the command ends. Start and use temporary servers within one command. Default timeout 60 seconds. For known long builds or simulations request a longer timeoutSeconds up to 600. Do not repeat a timed-out command unchanged. Long output keeps the last complete lines of each stream, up to 16000 characters.',
       parameters: {
         type: 'object',
         properties: {
           command: { type: 'string', description: 'Shell command to run (max 4000 characters).' },
           timeoutSeconds: {
             type: 'number',
-            description: 'Timeout in seconds (default 60, clamped to 1-180).',
+            description: 'Seconds before stopping this command. Default 60.',
             minimum: 1,
-            maximum: 180,
+            maximum: SHELL_TIMEOUT_MAX,
           },
         },
         required: ['command'],
@@ -148,8 +157,6 @@ const GREP_MAX_FILES = 5000
 const GREP_TEXT_LIMIT = 400
 const STREAM_LIMIT = 16000
 const TRUNCATED = '\n…[truncated]'
-const SHELL_TIMEOUT_MAX = 180
-const SHELL_TIMEOUT_DEFAULT = 60
 const SECRET_ENV =
   /(API_KEY|SECRET|TOKEN|PASSWORD|CREDENTIAL|FORTYTWO|OPENAI|ANTHROPIC|IMGN|CODEX|EXA_|TAVILY)/i
 const WIN = process.platform === 'win32'
@@ -546,25 +553,71 @@ function shellEnv(): NodeJS.ProcessEnv {
 
 function streamCollector(onLine?: () => void) {
   let text = ''
+  let pending = ''
+  let oversized = false
   let truncated = false
+  let privateKey = false
+
+  // Consume complete lines before evicting older ones. A PEM header can have
+  // scrolled out of the window long before the matching footer arrives.
+  function line(raw: string) {
+    const value = stripShellControls(raw)
+    let hidden = privateKey
+    if (/PRIVATE KEY-----/i.test(value)) {
+      for (const marker of value.matchAll(/-----(BEGIN|END) [^\n]*?PRIVATE KEY-----/gi)) {
+        privateKey = marker[1].toUpperCase() === 'BEGIN'
+        hidden ||= privateKey
+      }
+    }
+    if (oversized || raw.length > STREAM_LIMIT) {
+      oversized = false
+      truncated = true
+      return ''
+    }
+    if (hidden) return privateKey ? '' : '[redacted]\n'
+    return value
+  }
+
+  function tail(lines: string) {
+    if (lines.length <= STREAM_LIMIT) return lines
+    truncated = true
+    const boundary = lines.indexOf('\n', lines.length - STREAM_LIMIT - 1)
+    return boundary < 0 ? '' : lines.slice(boundary + 1)
+  }
+
   return {
     add(chunk: string) {
-      if (truncated) return
-      const part = chunk.slice(0, STREAM_LIMIT - text.length)
-      text += part
-      truncated = part.length < chunk.length
-      if (onLine && part.includes('\n')) onLine()
+      const input = pending + chunk
+      let start = 0
+      let lines = ''
+      for (let end = input.indexOf('\n'); end >= 0; end = input.indexOf('\n', start)) {
+        lines += line(input.slice(start, end + 1))
+        start = end + 1
+      }
+      pending = input.slice(start)
+      if (pending.length > STREAM_LIMIT) {
+        // Drop the entire overlong line, including any continuation packets.
+        // Retain a bounded overlap for PEM delimiters spanning packets.
+        line(pending)
+        oversized = true
+        pending = pending.slice(-128)
+      }
+      if (lines) {
+        text = tail(text + lines)
+        onLine?.()
+      }
     },
     completeLines() {
-      // Keep incomplete lines private, including a credential split across
-      // packets or cut at STREAM_LIMIT. Keep the two pipes independent.
-      return text.slice(0, text.lastIndexOf('\n') + 1)
+      return text
     },
-    value(secrets?: ReadonlySet<string>) {
+    value(interrupted: boolean, secrets: ReadonlySet<string>) {
+      // Normal EOF completes an unterminated line. A stop may split a key.
+      const final = pending && !interrupted ? tail(text + line(pending)) : text
       // A key can be replaced during the command. Mask the original values
       // before handing the result back to the live chat, including at EOF.
-      const value = secrets ? maskShellCredentials(text, secrets) : text
-      return truncated ? value + TRUNCATED : value
+      const value = tail(maskShellCredentials(final, secrets))
+      if (!truncated) return value
+      return (value.endsWith('\n') ? value : value + '\n') + TRUNCATED
     },
   }
 }
@@ -576,11 +629,20 @@ function shellSecrets() {
   for (const [name, value] of Object.entries(process.env)) {
     if (value && value.length >= 6 && SECRET_ENV.test(name)) secrets.add(value)
   }
+  // A multi-line credential can straddle the oldest retained line.
+  for (const secret of secrets) {
+    if (!secret.includes('\n')) continue
+    for (const part of stripShellControls(secret).split('\n')) if (part) secrets.add(part)
+  }
   return secrets
 }
 
+function stripShellControls(lines: string) {
+  return stripVTControlCharacters(lines).replace(/(?![\n\t])[\p{Cc}\p{Cf}]/gu, '')
+}
+
 function maskShellCredentials(lines: string, secrets: ReadonlySet<string>) {
-  let text = stripVTControlCharacters(lines).replace(/(?![\n\t])[\p{Cc}\p{Cf}]/gu, '')
+  let text = stripShellControls(lines)
   for (const secret of secrets) text = text.replaceAll(secret, '[redacted]')
   return text
 }
@@ -647,6 +709,21 @@ export function shellResultPreview(raw: string): { text: string; problem: boolea
   }
 }
 
+// Worker reports are deliberately small. Keep the exit status and the end
+// of each stream from the already redacted preview, including late errors.
+export function shellReceipt(preview: string) {
+  if (preview.length <= 800) return preview
+  const stderr = preview.indexOf('\n\nstderr\n')
+  const clip = (text: string, limit: number) => {
+    if (text.length <= limit) return text
+    const head = text.slice(0, 50) + '\n…\n'
+    return head + text.slice(head.length - limit)
+  }
+  if (stderr < 0 || !preview.slice(0, stderr).includes('\n\nstdout\n')) return clip(preview, 800)
+  const first = Math.min(stderr, Math.max(400, 800 - (preview.length - stderr)))
+  return clip(preview.slice(0, stderr), first) + clip(preview.slice(stderr), 800 - first)
+}
+
 export async function runShellTool(
   root: string,
   args: { command: string; timeoutSeconds?: number },
@@ -658,24 +735,34 @@ export async function runShellTool(
   if (!parsed.success) return fail('Invalid arguments.')
   const command = parsed.data.command
   if (command.includes('\0')) return fail('Invalid arguments.')
-  const rawTimeout = parsed.data.timeoutSeconds ?? SHELL_TIMEOUT_DEFAULT
-  const seconds = Number.isFinite(rawTimeout)
-    ? Math.min(SHELL_TIMEOUT_MAX, Math.max(1, Math.floor(rawTimeout)))
-    : SHELL_TIMEOUT_DEFAULT
+  const seconds = shellTimeoutSeconds(parsed.data.timeoutSeconds)
   if (opts.signal?.aborted)
     return json({ exitCode: null, stdout: '', stderr: '', timedOut: false, aborted: true })
 
+  const secrets = shellSecrets()
   let child: ReturnType<typeof spawn>
   try {
-    child = spawn(WIN ? 'cmd.exe' : '/bin/sh', WIN ? ['/d', '/s', '/c', command] : ['-c', command], {
-      cwd: root,
-      // POSIX creates a private process group for this command and its children.
-      // Keep the pipes and process referenced until all output has closed.
-      detached: !WIN,
-      windowsHide: true,
-      env: shellEnv(),
-      stdio: ['ignore', 'pipe', 'pipe'],
-    })
+    const env = shellEnv()
+    const system = process.env.SystemRoot || 'C:\\Windows'
+    if (WIN) {
+      // Run the guardian in a system directory, never in the project. It joins
+      // a fresh kill-on-close job before cmd.exe can launch any descendants.
+      if (!(await stat(root)).isDirectory()) return fail('Unable to start shell: invalid project folder.')
+      if (opts.signal?.aborted)
+        return json({ exitCode: null, stdout: '', stderr: '', timedOut: false, aborted: true })
+      Object.assign(env, { LL_PARENT: String(process.pid), LL_FOLDER: resolve(root), LL_COMMAND: command })
+    }
+    child = spawn(
+      WIN ? join(system, 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe') : '/bin/sh',
+      WIN ? ['-NoProfile', '-NonInteractive', '-Command', shellGuardian] : ['-c', command],
+      {
+        cwd: WIN ? system : root,
+        detached: !WIN,
+        windowsHide: true,
+        env,
+        stdio: ['ignore', 'pipe', 'pipe'],
+      },
+    )
   } catch (error) {
     return fail('Unable to start shell: ' + (error instanceof Error ? error.message : String(error)))
   }
@@ -684,13 +771,13 @@ export async function runShellTool(
     let timedOut = false
     let aborted = false
     let finished = false
+    let drain: NodeJS.Timeout | undefined
     let timer: NodeJS.Timeout | undefined
     let update: NodeJS.Timeout | undefined
     let previous = ''
-    const secrets = opts.onOutput && shellSecrets()
     const flush = () => {
       update = undefined
-      if (!secrets || !opts.onOutput || aborted || timedOut) return
+      if (!opts.onOutput || aborted || timedOut) return
       const snapshot = [
         shellPreview('stdout', stdout.completeLines(), secrets),
         shellPreview('stderr', stderr.completeLines(), secrets),
@@ -706,7 +793,7 @@ export async function runShellTool(
       }
     }
     const schedule =
-      secrets &&
+      opts.onOutput &&
       (() => {
         if (!finished && !update) update = setTimeout(flush, 200)
       })
@@ -716,6 +803,7 @@ export async function runShellTool(
     const finish = (result: unknown) => {
       if (finished) return
       finished = true
+      if (drain) clearTimeout(drain)
       if (timer) clearTimeout(timer)
       if (update) {
         clearTimeout(update)
@@ -725,49 +813,45 @@ export async function runShellTool(
       resolvePromise(json(result))
     }
 
-    const killTree = () => {
-      const pid = child.pid
-      if (!pid) return
-      if (WIN) {
-        let killed = false
-        const fallback = () => {
-          if (killed) return
-          killed = true
-          try {
-            child.kill()
-          } catch {
-            /* already exited */
-          }
-        }
-        try {
-          const killer = spawn('taskkill', ['/pid', String(pid), '/T', '/F'], {
-            windowsHide: true,
-            stdio: 'ignore',
-          })
-          killer.once('error', fallback)
-          killer.once('close', fallback)
-        } catch {
-          fallback()
-        }
-      } else {
-        try {
-          process.kill(-pid, 'SIGKILL')
-        } catch {
-          try {
-            child.kill('SIGKILL')
-          } catch {
-            /* already exited */
-          }
-        }
-      }
+    const complete = (code: number | null) => {
+      finish({
+        exitCode: timedOut || aborted ? null : code,
+        stdout: stdout.value(timedOut || aborted || code === null, secrets),
+        stderr: stderr.value(timedOut || aborted || code === null, secrets),
+        timedOut,
+        ...(aborted ? { aborted: true } : {}),
+      })
     }
 
-    const onAbort = () => {
+    // 'close' waits for every inherited pipe, even when the shell exited.
+    // Never let a stray writer hold the worker or its siblings indefinitely.
+    const awaitClose = (code: number | null) => {
+      if (drain || finished) return
+      drain = setTimeout(() => {
+        child.stdout?.destroy()
+        child.stderr?.destroy()
+        child.unref()
+        complete(code)
+      }, 500)
+    }
+    const killTree = () => {
+      if (!child.pid) return
+      try {
+        if (WIN) child.kill('SIGKILL')
+        else process.kill(-child.pid, 'SIGKILL')
+      } catch {
+        // Already gone. The bounded drain still applies if a pipe stayed open.
+      }
+    }
+    const interrupt = (timeout: boolean) => {
       if (finished || timedOut || aborted) return
-      aborted = true
+      timedOut = timeout
+      aborted = !timeout
       if (timer) clearTimeout(timer)
+      awaitClose(null)
       killTree()
     }
+    const onAbort = () => interrupt(false)
 
     opts.signal?.addEventListener('abort', onAbort, { once: true })
     if (child.stdout) {
@@ -779,18 +863,14 @@ export async function runShellTool(
       child.stderr.on('data', (chunk: string) => stderr.add(chunk))
     }
     child.once('error', (error) => finish({ error: 'Unable to start shell: ' + error.message }))
-    child.once('close', (code) => {
-      finish({
-        exitCode: code,
-        stdout: stdout.value(secrets),
-        stderr: stderr.value(secrets),
-        timedOut,
-        ...(aborted ? { aborted: true } : {}),
-      })
+    child.once('exit', (code) => {
+      if (finished) return
+      if (timer) clearTimeout(timer)
+      // On Windows the guardian's exit closes the job automatically.
+      if (!WIN && !aborted && !timedOut) killTree()
+      awaitClose(code)
     })
-    timer = setTimeout(() => {
-      timedOut = true
-      killTree()
-    }, seconds * 1000)
+    child.once('close', complete)
+    timer = setTimeout(() => interrupt(true), seconds * 1000)
   })
 }

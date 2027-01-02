@@ -1,5 +1,5 @@
 import { chatProvider } from '../chatRouting'
-import { ModelError, readStream } from './modelStream'
+import { ModelError, readStream, type StreamProgress } from './modelStream'
 import { activeSecrets } from './providerPrivacy'
 
 function fail(reason: string): never {
@@ -13,7 +13,7 @@ export async function readChatReply(
   model: string,
   settle: Parameters<typeof readStream>[2],
   signal: AbortSignal,
-  progress: Parameters<typeof readStream>[4],
+  progress: StreamProgress,
   chat: NonNullable<Parameters<typeof readStream>[5]>,
 ) {
   const secrets = activeSecrets()
@@ -28,6 +28,8 @@ export async function readChatReply(
   }
   let pending = ''
   let blocked = false
+  // Keep the decoder's receipt times and numeric counters even when the
+  // credential filter must hold back a fragment of display text.
   const reply = await readStream(response, model, settle, signal, progress, {
     text(part) {
       if (blocked) return

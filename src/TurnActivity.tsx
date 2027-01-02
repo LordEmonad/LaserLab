@@ -9,7 +9,7 @@ import {
   ArrowDownToLine,
 } from 'lucide-react'
 import { chatProvider, exemptChat } from '../chatRouting'
-import { runSummary, type ChatTurn, type TurnEvent } from '../chat'
+import { runSummary, type AgentRun, type ChatTurn, type TurnEvent } from '../chat'
 import './turnActivity.css'
 
 function elapsed(milliseconds: number) {
@@ -259,6 +259,103 @@ function EventLog({
   )
 }
 
+// Replay old snapshots from their public counters. Request details may contain
+// unrelated text, so only extract metrics the UI knows how to display.
+export function requestMetrics(event: TurnEvent) {
+  const stats = event.requestStats
+  const text = event.detail ?? ''
+  const metric = (n: number | undefined, fallback: RegExp, name: string) => {
+    const count = n ?? Number(text.match(fallback)?.[1].replaceAll(',', ''))
+    if (!Number.isSafeInteger(count) || count <= 0) return
+    return count.toLocaleString('en-US') + ' ' + name + (count === 1 ? '' : 's')
+  }
+  const processing = metric(stats?.reasoningUpdates, /([\d,]+) processing updates?\b/, 'processing update')
+  const tools = metric(stats?.toolUpdates, /([\d,]+) tool updates?\b/, 'tool update')
+  const args = metric(stats?.toolChars, /([\d,]+) (?:tool )?argument characters?\b/, 'argument character')
+  const answer = metric(stats?.answerChars, /([\d,]+) answer characters?\b/, 'answer character')
+  const effort = stats?.effort ?? text.match(/\b(\w+) effort\b/)?.[1]
+  const level =
+    effort && /^(none|minimal|low|medium|high|xhigh|max)$/.test(effort) ? effort + ' effort' : undefined
+  const cap = text.match(/[\d,]+ output tokens allowed\b/)?.[0]
+  const counters = [args, tools, answer, processing].filter(Boolean).join(' · ')
+  return {
+    stage: args
+      ? 'Streaming tool arguments'
+      : tools
+        ? 'Preparing a tool call'
+        : answer
+          ? 'Writing a reply'
+          : processing
+            ? 'Model processing'
+            : stats && !stats.firstPacket && !stats.lastPacket
+              ? stats.headersAt
+                ? 'Response started'
+                : 'Connecting'
+              : 'Waiting for output',
+    counters,
+    metrics: [counters, level, cap].filter(Boolean).join(' · '),
+  }
+}
+
+export function requestTimings(event: TurnEvent) {
+  const stats = event.requestStats
+  if (!stats) return ''
+  const timing = (label: string, ms?: number) =>
+    ms !== undefined && Number.isFinite(ms) ? label + ' ' + toolDuration(Math.max(0, ms)) : undefined
+  const since = (at?: number) => (at === undefined ? undefined : at - event.at)
+  return [
+    timing('Preparation', stats.preparationMs),
+    timing('Queue', stats.queueMs),
+    timing('Headers after', since(stats.headersAt)),
+    timing('First packet after', since(stats.firstPacket)),
+    timing('First output after', since(stats.firstOutput)),
+    timing('First tool update after', since(stats.firstTool)),
+  ]
+    .filter(Boolean)
+    .join(' · ')
+}
+
+function ageLabel(ms: number) {
+  const seconds = Math.max(0, Math.floor(ms / 1000))
+  if (seconds < 2) return 'just now'
+  return (seconds >= 60 ? Math.floor(seconds / 60) + 'm ' : '') + (seconds % 60) + 's ago'
+}
+
+export function activeAgentRequest(run: AgentRun, now: number) {
+  if (run.end || !['running', 'pausing'].includes(run.status)) return
+  const index = run.activity.findLastIndex((e) => /^Subagent request \d+$/.test(e.label))
+  const event = run.activity[index]
+  if (!event || event.end || event.problem) return
+  const previous = run.activity[index - 1]
+  const retry =
+    previous?.label === 'Output limit reached'
+      ? previous.detail?.match(/^Retrying \d+ of \d+/)?.[0]
+      : undefined
+  const stats = event.requestStats
+  const packet = stats?.lastPacket ?? stats?.firstPacket
+  const output = stats?.lastOutput ?? stats?.firstOutput
+  const quiet = !!stats && now - (output ?? event.at) >= 45000
+  return {
+    ...requestMetrics(event),
+    id: run.id,
+    name: run.description,
+    at: event.at,
+    number: event.label.slice('Subagent request '.length),
+    packetLabel: packet
+      ? 'Last packet ' + ageLabel(now - packet)
+      : stats
+        ? 'Waiting for first packet'
+        : undefined,
+    outputLabel: output ? 'Last output ' + ageLabel(now - output) : undefined,
+    latency: requestTimings(event),
+    packet,
+    output,
+    structured: !!stats,
+    quiet,
+    retry,
+  }
+}
+
 export function TurnActivity({ t, status }: { t: ChatTurn; status: string }) {
   const [now, tick] = useState(Date.now)
   const [open, setOpen] = useState(false)
@@ -273,7 +370,13 @@ export function TurnActivity({ t, status }: { t: ChatTurn; status: string }) {
   const tools = events.filter(toolName)
   const issues = events.filter((e) => e.problem).length
   const running = t.end ? [] : tools.filter((e) => e.tool && e.end == null && !e.problem)
-  const current = running[0]
+  const requests = t.end ? [] : (t.agents ?? []).map((run) => activeAgentRequest(run, now)).filter((r) => !!r)
+  const multiple = requests.length > 1
+  const request = requests.length === 1 ? requests[0] : undefined
+  // A turn-level packet may have come from a sibling. Only use the old clock
+  // when the request is the sole worker in an older single-agent job.
+  const legacy = !!request && !request.structured && t.agents?.length === 1 && !!(t.job || t.background)
+  const current = running.find((e) => !requests.length || toolName(e) !== 'task')
   const caption = current && toolCaption(current)
   const provider = chatProvider(t.model)
   // Keepalives can arrive for minutes before the first model update. Measure
@@ -282,6 +385,7 @@ export function TurnActivity({ t, status }: { t: ChatTurn; status: string }) {
     !t.end &&
     !t.imgn &&
     !current &&
+    !requests.length &&
     [
       'Waiting for output',
       'Model processing',
@@ -289,19 +393,25 @@ export function TurnActivity({ t, status }: { t: ChatTurn; status: string }) {
       'Receiving tool call',
       'Writing reply',
     ].includes(t.status)
-  const since = streaming
-    ? (t.lastOutput ??
-      (t.status === 'Waiting for output'
-        ? events.findLast((row) => row.label === 'Stream connected')?.at
-        : undefined))
-    : undefined
+  const since =
+    request && (request.structured || legacy)
+      ? Math.max(request.at, (legacy ? t.lastOutput : request.output) ?? 0)
+      : streaming
+        ? (t.lastOutput ??
+          (t.status === 'Waiting for output'
+            ? events.findLast((row) => row.label === 'Stream connected')?.at
+            : undefined))
+        : undefined
   const seconds = since === undefined ? 0 : Math.max(0, Math.floor((now - since) / 1000))
-  const quiet = seconds >= 45
+  const quiet = !current && seconds >= 45
   const lastUpdate = Math.max(
     latest?.at ?? t.start,
+    ...requests.map((r) => r.output ?? r.at),
+    legacy ? (t.lastOutput ?? 0) : 0,
     streaming ? (t.lastOutput ?? (t.status === 'Waiting for output' ? 0 : (t.lastPacket ?? 0))) : 0,
   )
-  const recentPacket = !!t.lastPacket && now - t.lastPacket < 30000
+  const packet = request && !legacy ? request.packet : t.lastPacket
+  const recentPacket = !!packet && now - packet < 30000
   const duration = (seconds >= 60 ? Math.floor(seconds / 60) + 'm ' : '') + (seconds % 60) + 's'
   const progress = runSummary(t)
   const stage =
@@ -318,21 +428,68 @@ export function TurnActivity({ t, status }: { t: ChatTurn; status: string }) {
         <section aria-label="Live progress" className={'liveRun' + (quiet ? ' stillRun' : '')}>
           <div className="liveRunTitle">
             <span className="liveDot" />
-            <b>{quiet ? 'Waiting for output' : stage}</b>
+            <b>
+              {multiple
+                ? requests.length + ' active model requests'
+                : quiet
+                  ? 'Waiting for output'
+                  : (request?.stage ?? stage)}
+            </b>
             <time>{span(now)}</time>
           </div>
-          <div className="liveRunFacts">
-            <span>
-              {t.agents?.length
-                ? t.usage.calls + (t.usage.calls === 1 ? ' model call' : ' model calls')
-                : 'Request ' + Math.max(1, t.usage.calls)}
-            </span>
-            {t.liveSteer && <span>Live steering available</span>}
-            {progress.metric && <span>{progress.metric}</span>}
-            {age !== undefined && streaming && (
-              <span>{age < 2 ? 'Updated just now' : 'Last update ' + age + 's ago'}</span>
-            )}
-          </div>
+          {multiple ? (
+            <ul
+              role="list"
+              className="requestStreams"
+              aria-label="Active model requests"
+              tabIndex={requests.length > 3 ? 0 : undefined}
+            >
+              {requests.map((r) => (
+                <li key={r.id} data-quiet={r.quiet || undefined}>
+                  <div>
+                    <strong title={r.name}>{r.name}</strong>
+                    <span>
+                      Request {r.number} · {elapsed(now - r.at)}
+                    </span>
+                  </div>
+                  <div>
+                    <b>{r.stage}</b>
+                    {r.packetLabel && <span>{r.packetLabel}</span>}
+                  </div>
+                  {r.quiet && r.packet && <span>{r.outputLabel || 'No model output yet'}</span>}
+                  {r.counters && <span>{r.counters}</span>}
+                  {r.retry && <span className="requestRetry">{r.retry} after reaching the reply limit</span>}
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <div className="liveRunFacts">
+              {request && (request.id !== t.agents?.[0]?.id || (!t.job && !t.background)) && (
+                <strong className="requestName" title={request.name}>
+                  {request.name}
+                </strong>
+              )}
+              <span>
+                {request
+                  ? 'Request ' + request.number + ' · ' + elapsed(now - request.at)
+                  : t.agents?.length
+                    ? t.usage.calls + (t.usage.calls === 1 ? ' model call' : ' model calls')
+                    : 'Request ' + Math.max(1, t.usage.calls)}
+              </span>
+              {request?.packetLabel && <span>{request.packetLabel}</span>}
+              {request?.metrics && <span>{request.metrics}</span>}
+              {t.liveSteer && <span>Live steering available</span>}
+              {progress.metric && <span>{progress.metric}</span>}
+              {age !== undefined && streaming && (
+                <span>{age < 2 ? 'Updated just now' : 'Last update ' + age + 's ago'}</span>
+              )}
+            </div>
+          )}
+          {request?.retry && (
+            <p className="requestRetry">
+              {request.retry} · The previous reply reached its output limit. No tools ran from that reply.
+            </p>
+          )}
           {quiet ? (
             <p>
               {recentPacket
@@ -346,7 +503,7 @@ export function TurnActivity({ t, status }: { t: ChatTurn; status: string }) {
               {running.length > 1 && <small>+{running.length - 1} more</small>}
             </p>
           ) : (
-            progress.detail && <p>{progress.detail}</p>
+            !requests.length && progress.detail && <p>{progress.detail}</p>
           )}
           {current?.tool === 'run_shell' && current.result && !open && (
             <pre className="activityTerminal" aria-label="Recent terminal output">

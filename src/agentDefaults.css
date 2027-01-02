@@ -1,0 +1,101 @@
+.agentDefaults .studioHead {
+  margin-bottom: 8px;
+}
+.agentDefaults .studioSwitch span {
+  min-width: 0;
+}
+.agentDefaults :is(.agentDefaultInfo, .agentTrustActions) {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px 14px;
+  margin-top: 12px;
+}
+.agentDefaults .agentDefaultInfo small {
+  flex: 1 1 240px;
+}
+.agentDefaults .agentDefaultInfo button,
+.agentDefaults .agentTrust button {
+  white-space: normal;
+  overflow-wrap: anywhere;
+  min-height: 40px;
+  font-size: 13px;
+}
+.agentDefaults .agentDefaultInfo button {
+  color: #a6ceff;
+}
+.agentDefaults .agentTrustChoice {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  justify-items: start;
+  gap: 10px;
+  margin-top: 14px;
+}
+.agentDefaults .agentTrustChoice > label,
+.agentDefaults .agentTrustChoice select {
+  width: 100%;
+  min-width: 0;
+}
+.agentDefaults .agentTrustChoice select {
+  min-height: 42px;
+  text-overflow: ellipsis;
+}
+.agentDefaults .agentTrustChoice code {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  color: #aec4dd;
+  font-size: 12px;
+}
+.agentDefaults .agentTrustChoice > .agentTrustActions {
+  width: 100%;
+  margin: 0;
+}
+.agentDefaults .agentTrustActions span {
+  display: inline-flex;
+  gap: 8px;
+  align-items: center;
+  color: #ffd299;
+  font-weight: 550;
+}
+.agentDefaults .agentTrustConfirm {
+  padding: 14px;
+  background: #31241c;
+  color: #ffdaae;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+  border: 1px solid #99683d;
+  border-radius: 12px;
+}
+.agentDefaults .agentTrustConfirm p {
+  margin: 4px 0;
+  color: inherit;
+  font-size: 13px;
+}
+.agentDefaults .agentTrustEnable {
+  background: #ffd299;
+  color: #24180c;
+}
+
+.spendingPanel form {
+  margin-top: 8px;
+}
+.spendingPanel .budgetTotals {
+  border-block: 1px solid var(--studio-line);
+  padding-block: 10px;
+  font-variant-numeric: tabular-nums;
+}
+.spendingPanel summary {
+  cursor: pointer;
+  font-size: 14px;
+  color: var(--studio-sub);
+}
+.spendingPanel .fields {
+  margin-top: 12px;
+}
+.spendingPanel .studioSwitch span {
+  min-width: 0;
+}
+.spendingPanel .flex {
+  flex-wrap: wrap;
+}

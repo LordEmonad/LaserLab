@@ -4,9 +4,11 @@ import { randomUUID } from 'node:crypto'
 import { once } from 'node:events'
 import { existsSync, mkdirSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
-import { chromium, webkit, type Locator } from 'playwright'
+import { chromium, webkit, type Locator, type Page } from 'playwright'
 import type { ChatTurn, Conversation } from '../chat'
 import { testWorkspace } from './testWorkspace'
+
+const editsOnly = 'Only edit these three files. No shell commands.'
 
 const fits = (element: Locator) =>
   element.evaluate((el) => {
@@ -14,9 +16,21 @@ const fits = (element: Locator) =>
     return box.left >= -1 && box.right <= innerWidth + 1 && el.scrollWidth <= el.clientWidth + 1
   })
 
+function assertNoGrants(body: Record<string, unknown>, mode: 'ordinary' | 'persistent' = 'ordinary') {
+  for (const key of ['yolo', 'allowAgentEdits', 'allowAgentShell', 'background'])
+    assert.equal(body[key], undefined, 'unexpected grant on a later request: ' + key)
+  assert.equal(body.allowShell, false)
+  assert.equal(body.persistent, mode === 'persistent' ? true : undefined)
+  if (mode === 'persistent') {
+    assert.equal(body.web, false)
+    assert.equal(body.allowWorkspace, false)
+    assert.equal(body.auto, undefined)
+  }
+}
+
 test(
   'Agent access · per-message permissions, Plan, YOLO, Persistent, replay and independent background chats',
-  { skip: !existsSync('dist/index.html'), timeout: 90000 },
+  { skip: !existsSync('dist/index.html'), timeout: 120000 },
   async (t) => {
     process.env.LASERLAB_TEST = '1'
     process.env.FORTYTWO_API_KEY = 'test-only-never-send'
@@ -79,6 +93,189 @@ test(
     const address = server.address()
     assert(address && typeof address !== 'string')
     const origin = 'http://127.0.0.1:' + address.port
+    async function checkDefaults(page: Page) {
+      const north = fixture('North project', projects[0])
+      const south = fixture('South project', projects[1])
+      store.writeChat(north)
+      store.writeChat(south)
+      const button = (name: string) => page.getByRole('button', { name, exact: true })
+      const message = page.getByRole('textbox', { name: 'Message', exact: true })
+      const notice = page.locator('.agentJobNotice')
+      const persistent = page.getByRole('switch', { name: 'Persistent by default' })
+      const background = page.getByRole('switch', { name: 'Background by default' })
+      const repository = page.getByRole('combobox', { name: 'YOLO project' })
+      const task = 'hi, build the app'
+      const requests: Record<string, unknown>[] = []
+      let sends = 0
+      await page.route('**/api/chat/send', async (route) => {
+        const body = route.request().postDataJSON()
+        requests.push(body)
+        const reply = fixture(body.prompt, body.project)
+        const current = body.id && store.readChat(body.id)
+        const saved = current ? { ...current, turns: [...current.turns, ...reply.turns] } : reply
+        store.writeChat(saved)
+        await route.fulfill({ json: saved })
+      })
+      const send = async () => {
+        assert.equal(requests.length, sends, 'unexpected send before user confirmation')
+        await button('Send message').click()
+        await page.locator('[aria-label="Message"]:placeholder-shown').waitFor()
+        assert.equal(requests.length, ++sends)
+        return requests.at(-1)!
+      }
+      const load = async (chat: Conversation) => {
+        await page.evaluate((id) => sessionStorage.setItem('laserlab.conversation', id), chat.id)
+        await page.reload()
+        await page.getByText(chat.turns[0].answer, { exact: true }).waitFor()
+      }
+      const settings = async () => {
+        if (await button('Open navigation').isVisible()) await button('Open navigation').click()
+        await page.locator('.chatFoot button').filter({ hasText: 'Settings' }).first().click()
+        await persistent.waitFor()
+        await repository.selectOption(projects[0])
+      }
+      const modes = async (...active: string[]) => {
+        for (const name of ['YOLO', 'Persistent', 'Swarm', 'Background']) {
+          assert.equal(await button(name).getAttribute('aria-pressed'), String(active.includes(name)), name)
+          assert(await fits(button(name)), name + ' exceeds composer width')
+        }
+      }
+      await page.goto(origin + '/lab#access=' + pass())
+      await message.waitFor()
+      await settings()
+      for (const control of [persistent, background]) {
+        assert.equal(await control.getAttribute('aria-checked'), 'false')
+        await control.click()
+        assert.equal(await control.getAttribute('aria-checked'), 'true')
+      }
+      assert(await fits(repository))
+      await button('Trust this project for YOLO').click()
+      assert.equal(await button('Remove YOLO trust').count(), 0)
+      await page.getByText(/Commands can change or delete files outside this folder/).waitFor()
+      // The confirmation must not survive selecting a different folder.
+      await repository.selectOption(projects[1])
+      assert.equal(await button('Enable YOLO by default').count(), 0)
+      await repository.selectOption(projects[0])
+      await button('Trust this project for YOLO').click()
+      await button('Enable YOLO by default').click()
+      await button('Remove YOLO trust').waitFor()
+
+      await load(north)
+      await message.fill('hello!')
+      assert.equal(await notice.count(), 0)
+      const greeting = await send()
+      assertNoGrants(greeting)
+      assert.equal(greeting.web, false)
+      assert.equal(greeting.id, north.id)
+      await message.fill(task)
+      await modes('YOLO', 'Persistent', 'Background')
+      // An app's offline requirement is separate from a private-chat instruction.
+      const offline =
+        task + '. The application must run locally, work offline after setup, and support Windows and macOS'
+      await message.fill(offline)
+      await modes('YOLO', 'Persistent', 'Background')
+      await notice.waitFor()
+      assert.match(await notice.innerText(), /Saved default/)
+      assert(await fits(notice))
+      const job = await send()
+      assert.equal(job.prompt, offline)
+      assert.equal(job.project, projects[0])
+      for (const key of ['yolo', 'persistent', 'background', 'allowAgentEdits', 'allowAgentShell'])
+        assert.equal(job[key], true, key)
+      assert.equal(job.web, false)
+      assert.equal(job.id, undefined)
+
+      await message.fill(task)
+      await button('Swarm').click()
+      await modes('YOLO', 'Persistent', 'Swarm', 'Background')
+      assert.match(await notice.innerText(), /parallel tasks/)
+      const swarm = await send()
+      assert.equal(swarm.swarm, true)
+      assert.equal(swarm.yolo, true)
+      assert.equal(swarm.persistent, true)
+      await message.fill(task)
+      await modes('YOLO', 'Persistent', 'Background')
+      // Inline overrides and Clear affect one draft, not the saved defaults.
+      await message.fill('Check the project layout.')
+      await button('Persistent').click()
+      await modes('YOLO', 'Background')
+      await button('Persistent').click()
+      await button('YOLO').click()
+      await button('Background').click()
+      await modes('Persistent')
+      assertNoGrants(await send(), 'persistent')
+      await message.fill(task)
+      await modes('YOLO', 'Persistent', 'Background')
+      await button('Clear job options').click()
+      await modes()
+      assertNoGrants(await send())
+      await message.fill('Review only. Check the proposal.')
+      await modes('Persistent', 'Background')
+      const review = await send()
+      assert.equal(review.yolo, undefined)
+      assert.equal(review.allowAgentEdits, undefined)
+      assert.equal(review.allowAgentShell, undefined)
+      // A trusted project's saved YOLO must not become an implicit file grant.
+      await message.fill(editsOnly)
+      await modes('Persistent', 'Background')
+      assert(await button('YOLO').isDisabled())
+      const limited = await send()
+      assert.equal(limited.yolo, undefined)
+      assert.equal(limited.allowAgentEdits, undefined)
+      assert.equal(limited.allowAgentShell, undefined)
+      assert.equal(limited.allowShell, false)
+      assert.equal(limited.auto, undefined)
+      await message.fill('Keep this local only')
+      assert.equal(await notice.count(), 0)
+      await button('Agent access').click()
+      const panel = page.getByRole('dialog', { name: 'Agent access' })
+      for (const name of ['YOLO', 'Persistent', 'Run in background'])
+        assert(await panel.getByRole('checkbox', { name, exact: true }).isDisabled())
+      await panel.getByRole('button', { name: 'Close', exact: true }).click()
+      if (await button('Send message').isEnabled()) {
+        await button('Send message').click()
+        await page.getByText(/Choose an on-computer model/).waitFor()
+      }
+      assert.equal(requests.length, sends)
+
+      // Workspace switches follow the browser, YOLO follows the exact trusted repository.
+      await load(south)
+      await message.fill(task)
+      await modes('Persistent', 'Background')
+      const untrusted = await send()
+      assert.equal(untrusted.project, projects[1])
+      assert.equal(untrusted.background, true)
+      assert.equal(untrusted.persistent, true)
+      assert.equal(untrusted.yolo, undefined)
+      assert.equal(untrusted.allowAgentShell, undefined)
+      assert.equal(untrusted.allowAgentEdits, undefined)
+      const project = store.projects().find((p) => p.id === projects[0])!
+      const replacement = join(root, randomUUID())
+      mkdirSync(replacement)
+      store.saveProject({ ...project, target: replacement })
+      try {
+        await load(north)
+        await message.fill(task)
+        await modes('Persistent', 'Background')
+        assert.equal((await send()).yolo, undefined)
+      } finally {
+        store.saveProject(project)
+      }
+      await load(north)
+      await settings()
+      await button('Remove YOLO trust').click()
+      await button('Trust this project for YOLO').waitFor()
+      assert.equal(await persistent.getAttribute('aria-checked'), 'true')
+      assert.equal(await background.getAttribute('aria-checked'), 'true')
+      await background.click()
+      await button('Web default · On').click()
+      await page.locator('#studio-web-search:focus').waitFor()
+      await load(north)
+      await message.fill(task)
+      await modes('Persistent')
+      assertNoGrants(await send(), 'persistent')
+      assert.equal(requests.length, sends)
+    }
     for (const engine of [chromium, webkit]) {
       const mobile = engine === webkit
       await t.test(
@@ -92,24 +289,33 @@ test(
             channel: !mobile && process.platform === 'win32' ? 'msedge' : undefined,
           })
           sub.after(() => browser.close())
-          const page = await browser.newPage({
-            viewport: mobile ? { width: 390, height: 844 } : { width: 1200, height: 900 },
-            hasTouch: mobile,
-            isMobile: mobile,
-            reducedMotion: 'reduce',
-            serviceWorkers: 'block',
-          })
-          page.setDefaultTimeout(9000)
           const errors: string[] = []
-          page.on('pageerror', (error) => errors.push(error.message))
-          await page.route('**/*', (route) =>
-            route
-              .request()
-              .url()
-              .startsWith(origin + '/')
-              ? route.continue()
-              : route.abort(),
-          )
+          const newPage = async () => {
+            const page = await browser.newPage({
+              viewport: mobile ? { width: 390, height: 844 } : { width: 1200, height: 900 },
+              hasTouch: mobile,
+              isMobile: mobile,
+              reducedMotion: 'reduce',
+              serviceWorkers: 'block',
+            })
+            page.setDefaultTimeout(9000)
+            page.on('pageerror', (error) => errors.push(error.message))
+            await page.route('**/*', (route) =>
+              route
+                .request()
+                .url()
+                .startsWith(origin + '/')
+                ? route.continue()
+                : route.abort(),
+            )
+            // Exercise the native payload regardless of the developer machine's CLI.
+            // openCode-ui.test.ts covers both installed and unavailable engines.
+            await page.route('**/api/chat/opencode**', (route) =>
+              route.fulfill({ json: { available: false } }),
+            )
+            return page
+          }
+          const page = await newPage()
           // Replay a job through the same live polling path used after an SSE disconnect.
           let liveJob: ChatTurn | undefined
           let requests = 0
@@ -171,20 +377,6 @@ test(
             ])
             return r.request().postDataJSON()
           }
-          const assertNoGrants = (
-            body: Record<string, unknown>,
-            mode: 'ordinary' | 'persistent' = 'ordinary',
-          ) => {
-            for (const key of ['yolo', 'allowAgentEdits', 'allowAgentShell', 'background'])
-              assert.equal(body[key], undefined, 'unexpected grant on a later request: ' + key)
-            assert.equal(body.allowShell, false)
-            assert.equal(body.persistent, mode === 'persistent' ? true : undefined)
-            if (mode === 'persistent') {
-              assert.equal(body.web, false)
-              assert.equal(body.allowWorkspace, false)
-              assert.equal(body.auto, undefined)
-            }
-          }
           await page.goto(origin + '/lab#access=' + pass())
           await access()
           assert(await edit.isDisabled())
@@ -211,6 +403,7 @@ test(
           await page.reload()
           await page.getByText(source.turns[0].answer, { exact: true }).waitFor()
           await button('Plan mode').click()
+          await message.fill(editsOnly)
           await access()
           assert(await edit.isDisabled())
           assert(await shell.isDisabled())
@@ -379,6 +572,29 @@ test(
           assert.equal(mainOnly.allowShell, true)
           assert.equal(mainOnly.allowAgentShell, undefined)
           assert.equal(mainOnly.allowAgentEdits, undefined)
+          // A standalone command ban still allows explicitly requested edits.
+          await message.fill(editsOnly)
+          assert(await button('YOLO').isDisabled())
+          await access()
+          assert.match(await panel.innerText(), /Run commands and YOLO are off/)
+          assert(await edit.isEnabled())
+          assert(!(await edit.isChecked()))
+          assert(await shell.isDisabled())
+          assert(await yolo.isDisabled())
+          await edit.check()
+          await apply()
+          const filesOnly = await send()
+          assert.equal(filesOnly.allowAgentEdits, true)
+          assert.equal(filesOnly.allowAgentShell, undefined)
+          assert.equal(filesOnly.allowShell, false, 'hands-free shell must stay off')
+          assert.equal(filesOnly.yolo, undefined)
+          assert.equal(filesOnly.auto, undefined)
+          await page.getByText('Intercepted request', { exact: false }).waitFor()
+          await message.fill(editsOnly + ' Ask me first.')
+          await access()
+          assert(await edit.isDisabled())
+          assert(await shell.isDisabled())
+          await close()
           await page.setViewportSize({ width: 375, height: 830 })
           await message.fill('Independent research')
           await access()
@@ -433,6 +649,9 @@ test(
           assert(await persistent.isDisabled())
           await close()
           assert.equal(requests, sends, 'unexpected automatic request')
+          await sub.test('saved defaults, project trust and per-message overrides', async () => {
+            await checkDefaults(await newPage())
+          })
           assert.equal(remote.mock.callCount(), 0)
           assert.deepEqual(errors, [])
         },

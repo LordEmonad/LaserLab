@@ -18,6 +18,14 @@ import { pathIndex, scanRepository } from './repoScan'
 import { formatPatchedFiles } from './formatter'
 import { ModelError } from './modelStream'
 import type { CodePatch } from '../chat'
+import type { RepoFinding } from '../repository'
+
+// Keep the exact wire format visible on the first call and on validation errors.
+export const editFormat =
+  'Each edit requires exactly three strings named file, before and after. ' +
+  'Repeat file inside every edit, even when several edits target the same file. ' +
+  'New file example {"edits":[{"file":"src/ready.ts","before":"","after":"export const ready = true"}]}. ' +
+  'For existing files, before must match unique exact text and after is its replacement.'
 
 const edit = z.strictObject({
   file: z.string().min(1).max(512),
@@ -125,8 +133,64 @@ export function codeToolsFor(files: ReadonlyMap<string, string>, hasDraft: boole
 function refuse(message: string): never {
   throw new ModelError(message)
 }
+
+// Only these failures can be corrected against a previously staged version.
+// The worker needs the failed position and a safe hint, never candidate text.
+export class EditMatchError extends ModelError {
+  readonly index: number
+  readonly hint: string
+  constructor(index: number, hint: string, message: string) {
+    super(message + hint)
+    this.index = index
+    this.hint = hint
+  }
+}
+
+function position(text: string, offset: number) {
+  let line = 1
+  let start = 0
+  for (let end = text.indexOf('\n'); end >= 0 && end < offset; end = text.indexOf('\n', start)) {
+    start = end + 1
+    line++
+  }
+  return 'line ' + line + ', column ' + (offset - start + 1)
+}
+
+// No approximate replacement. Even overlapping occurrences are ambiguous.
+function matchProblem(text: string, before: string, after: string) {
+  if (!before) return 'This file already exists. Supply unique before text for the section to change.'
+  const first = text.indexOf(before)
+  if (first >= 0) {
+    const second = text.indexOf(before, first + 1)
+    if (second < 0) return
+    return (
+      'Multiple matches for before. The first two start at ' +
+      position(text, first) +
+      ' and ' +
+      position(text, second) +
+      '. Include surrounding text to identify just one occurrence.'
+    )
+  }
+  if (after.trim().length >= 20 && text.includes(after))
+    return 'No exact match for before. The replacement is already present. Check whether this edit is still needed.'
+  const prefix = before
+    .split(/\r?\n/)
+    .map((s) => s.trim())
+    .find((s) => s.length > 4)
+    ?.slice(0, 36)
+  const near = prefix ? text.indexOf(prefix) : -1
+  return (
+    'No exact match for before. ' +
+    (near >= 0 ? 'Check near ' + position(text, near) + '. ' : '') +
+    'Use a short unique substring. Preserve quotes, indentation and whitespace.'
+  )
+}
+
 // Paths can contain private names. Report the rule that failed without echoing the input.
 function fileProblem(file: string) {
+  // Permit a root ignore file in a new project. Hidden files remain excluded
+  // from discovery and checkPath still refuses to replace an unseen file.
+  if (file === '.gitignore') return
   const parts = file.split('/')
   const bad = parts.find((p) => !validSegment(p) || generated.test(p))
   if (bad !== undefined) {
@@ -269,6 +333,7 @@ export async function preparePatch(
   copy = false,
   skipFormat = false,
   compareBaseline = false,
+  onFindings?: (added: readonly RepoFinding[]) => void,
 ): Promise<CodePatch> {
   const { edits } = specs.propose_edits[1].parse(args)
   const missing = new Set<string>()
@@ -299,11 +364,10 @@ export async function preparePatch(
     let original = next.get(e.file)
     if (original === undefined) {
       if (e.before)
-        refuse(
-          label +
-            'No eligible source matches this file field.' +
-            repair +
-            ' and the exact relative file from the list. Leave before empty only for new files.',
+        throw new EditMatchError(
+          index,
+          'No eligible source matches this file field. Check the relative path. Leave before empty only for new files.',
+          label + repair.trimStart() + ' and the exact relative file from the list. ',
         )
       if (!e.after.trim())
         refuse(label + 'A new file needs content.' + repair + ' and a nonempty after field.')
@@ -330,29 +394,16 @@ export async function preparePatch(
       next.set(e.file, original + ending + after)
       continue
     }
-    if (
-      !before ||
-      original.indexOf(before) < 0 ||
-      original.indexOf(before) !== original.lastIndexOf(before)
-    ) {
-      const prefix =
-        before
-          .split(/\r?\n/)
-          .map((v) => v.trim())
-          .find((v) => v.length > 4)
-          ?.slice(0, 36) ?? ''
-      const line = original.split(/\r?\n/).findIndex((s) => prefix.length >= 4 && s.includes(prefix))
-      refuse(
+    const mismatch = matchProblem(original, before, after)
+    if (mismatch)
+      throw new EditMatchError(
+        index,
+        mismatch,
         label +
           'Draft retained for this turn.' +
           repair +
-          ' and an exact unique before. Omit after to reuse it, or replace both fields. The snippet for ' +
-          e.file +
-          ' must match exactly once. ' +
-          (line >= 0 ? 'Read around line ' + (line + 1) + '. ' : '') +
-          'Copy an exact, shorter unique substring from read_source. Preserve quotes and whitespace.',
+          ' and an exact unique before. Omit after to reuse it, or replace both fields. ',
       )
-    }
     next.set(
       e.file,
       original.replace(before, () => after),
@@ -429,6 +480,9 @@ export async function preparePatch(
     a.checks.some(
       (c) => c.status === 'passed' && !b.checks.some((r) => r.name === c.name && r.status === 'passed'),
     )
+  // Let the proposing worker diagnose the candidate in memory. Keep the
+  // additional details out of saved patches and never stage a partial comparison.
+  if (!incomplete && added.length) onFindings?.(added)
   const notes = [
     ...new Set([
       ...(a.partial || b.partial ? ['Check coverage was partial.'] : []),

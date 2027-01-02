@@ -1,3 +1,6 @@
+import { casualMessage } from './agentIntent'
+import { privateDelegation } from './mediaPlan'
+
 export type Attachment = { name: string; text?: string; image?: string }
 export type CodeCheck = { name: string; before: string; after: string; detail: string }
 export type CodePatch = {
@@ -25,7 +28,24 @@ export type CodePatch = {
     omitted: string[]
   }
 }
+export type AgentRequestStats = {
+  effort: string
+  reasoningUpdates: number
+  toolUpdates: number
+  toolChars: number
+  answerChars: number
+  firstPacket?: number
+  firstOutput?: number
+  firstTool?: number
+  lastPacket?: number
+  lastOutput?: number
+  headersAt?: number
+  queueMs?: number
+  preparationMs?: number
+}
 export type TurnEvent = {
+  requestStats?: AgentRequestStats
+  interrupted?: true
   at: number
   label: string
   detail?: string
@@ -38,6 +58,12 @@ export type TurnEvent = {
 export type AgentLimits = { depth: number; total: number; parallel: number }
 export type BackgroundRef = { chat: string; turn: string; description: string }
 export type AgentRun = {
+  mode?: 'research' | 'draft' | 'work'
+  specialist?: string
+  resumes?: number
+  followup?: string
+  continuedFrom?: string
+  history?: { prompt: string; steering?: string; answer: string }[]
   changes?: CodePatch[]
   id: string
   parent?: string
@@ -57,11 +83,17 @@ export type AgentRun = {
 export type AgentJob = {
   yolo: boolean
   persistent: boolean
+  swarm?: boolean
+  forked?: true
   round: number
   wakeAt?: number
   state: 'working' | 'resting' | 'reviewing' | 'complete' | 'blocked' | 'limited' | 'stopped' | 'failed'
 }
 export type ChatTurn = {
+  engine?: 'opencode'
+  continueAgent?: string
+  resumeJob?: string
+  includeJobResults?: boolean
   job?: AgentJob
   agents?: AgentRun[]
   allowAgentEdits?: boolean
@@ -146,6 +178,59 @@ export type ChatTurn = {
     calls: number
   }
 }
+// The composer selects the engine separately from access. Grant flags are
+// never inferred from model text and are still checked by the server.
+export function useOpenCode(input: {
+  model: string
+  prompt: string
+  project?: string
+  web: boolean
+  agentLimits?: AgentLimits
+  allowAgentEdits?: boolean
+  allowAgentShell?: boolean
+  allowShell?: boolean
+  persistent?: boolean
+  swarm?: boolean
+  yolo?: boolean
+}) {
+  const text = input.prompt.trim()
+  if (
+    input.model !== 'fortytwo/laser-blue' ||
+    !input.project ||
+    !input.agentLimits?.depth ||
+    input.web ||
+    !text ||
+    text.length > 20000 ||
+    text.includes('\0') ||
+    text.startsWith('/') ||
+    casualMessage(text) ||
+    privateDelegation(text) ||
+    statusQuestion(text)
+  )
+    return false
+  // Keep standalone general questions and creative requests in chat. Avoid
+  // imposing a coding keyword on a follow-up like “try the other approach”.
+  const request = text
+    .replace(/[’]/g, "'")
+    .replace(/^(?:(?:hi|hey|hello|please|can you|could you|would you)[\s,!]+)+/i, '')
+  const general =
+    /^(?:what(?:'s| is| are| was| were| time| year| day)|who (?:is|was|wrote)|where (?:is|was)|when (?:was|is|did)|how (?:many|much)|why is)\b/i.test(
+      request,
+    )
+  const creative =
+    /^(?:(?:tell|give|show|write|draft|compose|make|create|recommend|suggest|plan|generate) (?:me )?(?:(?:a|an|some|the|short|funny|quick|new|good|my) )*(?:jokes?|poems?|stories|story|haikus?|songs?|lyrics|emails?|recipes?|trips?|vacations?|itinerar(?:y|ies)|movies?|books?)|translate|let['’]?s (?:just )?chat)\b/i.test(
+      request,
+    )
+  const arithmetic = /^(?:calculate\s+)?[\d\s().]+[+*/%×÷-][\d\s().+*/%×÷?-]+$/.test(request)
+  if (arithmetic) return false
+  if (!general && !creative) return true
+  if (general && /^what(?:'s| is| are) (?:next|left|broken|wrong|failing|this|these)\b/i.test(request))
+    return true
+  return /\b(?:project|repo(?:sitory)?|code(?:base)?|app|component|modules?|functions?|class|api|bug|tests?|source|files?|folder|branch|commit|diff|build|implementation|dependencies|config|endpoint|method|route|pages?|layout|ui|css|html|typescript|javascript|python|readme)\b|\w+\.[a-z][a-z0-9]{0,7}\b/i.test(
+    request,
+  )
+}
+
 // Only standalone progress questions are local. Never swallow a change request.
 export function statusQuestion(raw: string) {
   const text = raw
@@ -263,6 +348,26 @@ export function chatScope(c?: Conversation) {
 
 export const agentFinished = (run: AgentRun) => ['done', 'failed', 'stopped'].includes(run.status)
 
+// Recovery starts a fresh turn in the original conversation. Copied jobs and
+// independently linked workers must never become a source of saved results.
+export function canResumeJob(t: ChatTurn): boolean {
+  return !!(
+    t.end &&
+    t.job &&
+    t.engine !== 'opencode' &&
+    ['stopped', 'failed', 'limited', 'blocked'].includes(t.job.state) &&
+    !t.job.forked &&
+    !t.background?.chat &&
+    !t.notes &&
+    !t.attachments?.length &&
+    !t.localOnly &&
+    !t.localDraft &&
+    !t.projectSwitch
+  )
+}
+
+export const skippedVerification = 'Skipped duplicate verification'
+
 // Shell commands reported by every agent in the turn, including nested ones.
 // An open command is still running unless its agent or the whole turn ended,
 // in which case the result never arrived and the command was interrupted.
@@ -272,9 +377,11 @@ export function agentCommandCounts(turn: ChatTurn) {
   for (const agent of turn.agents ?? []) {
     const ended = turnEnded || agent.end != null || agentFinished(agent)
     for (const event of agent.activity ?? []) {
-      if (event.tool !== 'run_shell') continue
+      if (event.tool !== 'run_shell' || event.label === skippedVerification) continue
       counts.total += 1
-      if (event.end == null) {
+      if (event.interrupted) {
+        counts.interrupted += 1
+      } else if (event.end == null) {
         if (ended) counts.interrupted += 1
         else counts.running += 1
       } else if (event.problem) counts.failed += 1

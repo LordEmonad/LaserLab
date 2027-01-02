@@ -15,6 +15,7 @@ export const modes = [
 export const sessionKey = 'laserlab.conversation'
 
 export type ChatDraft = {
+  resumeDraft?: boolean
   prompt: string
   files: Attachment[]
   audit?: string
@@ -26,6 +27,7 @@ export type ChatDraft = {
 }
 
 export type ChatReturnDraft = {
+  resumeDraft?: boolean
   workspaceId?: string
   id: string
   effort: string

@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
-import { ArrowUpRight, Network, ShieldAlert, ShieldCheck, Target, X } from 'lucide-react'
+import { ArrowUpRight, Code2, Network, ShieldAlert, ShieldCheck, Target, X } from 'lucide-react'
 import type { AgentLimits } from '../chat'
-import { Panel } from './context'
+import { api, Panel } from './context'
 import './agentLimits.css'
 
 const defaults: AgentLimits = { depth: 2, total: 8, parallel: 3 }
@@ -51,42 +51,162 @@ export function useLimits(workspace?: string) {
 }
 
 export type AgentAccess = {
+  continueAgent?: string
+  resumeJob?: string
+  includeJobResults?: true
   allowAgentEdits?: true
   allowAgentShell?: true
   background?: true
   yolo?: true
   persistent?: true
+  swarm?: true
+}
+
+export function isAgentJob(value: AgentAccess) {
+  return !!(value.yolo || value.persistent || value.swarm || value.continueAgent || value.resumeJob)
+}
+
+type Engine = 'opencode' | 'laserlab'
+type Support = 'available' | 'checking' | 'missing' | 'unknown'
+
+// Only a routing preference lives here. Each submission uses current grants.
+export function useProjectEngine(workspace: string | undefined, project: string | undefined, chat: string) {
+  const scope = project && JSON.stringify([workspace, project])
+  const key = (id: string) => 'laserlab.projectEngine.' + scope + '.' + id
+  const [support, report] = useState<{ scope: string; status: Support }>()
+  const [choices, setChoices] = useState<Record<string, Engine>>({})
+  useEffect(() => {
+    if (!scope || !project) return
+    let cancel = () => {}
+    const check = async () => {
+      cancel()
+      const controller = new AbortController()
+      const timer = window.setTimeout(() => controller.abort(), 5000)
+      let current = true
+      cancel = () => {
+        current = false
+        controller.abort()
+        clearTimeout(timer)
+      }
+      try {
+        const { available } = await api<{ available: boolean }>(
+          'chat/opencode?project=' + encodeURIComponent(project),
+          undefined,
+          controller.signal,
+        )
+        if (current) report({ scope, status: available === true ? 'available' : 'missing' })
+      } catch {
+        if (current) report({ scope, status: 'unknown' })
+      } finally {
+        clearTimeout(timer)
+      }
+    }
+    void check()
+    window.addEventListener('focus', check)
+    return () => {
+      cancel()
+      window.removeEventListener('focus', check)
+    }
+  }, [scope, project])
+  const status = scope && support?.scope === scope ? support.status : 'checking'
+  function read(): Engine {
+    if (choices[key(chat)]) return choices[key(chat)]
+    try {
+      if (chat && localStorage.getItem(key(chat)) === 'laserlab') return 'laserlab'
+    } catch {
+      // Storage can be disabled in an embedded browser.
+    }
+    return 'opencode'
+  }
+  const preferred = read()
+  function save(id: string, engine: Engine) {
+    if (!scope) return
+    setChoices((previous) => {
+      const next = { ...previous, [key(id)]: engine }
+      if (!chat && id) delete next[key('')]
+      return next
+    })
+    if (!id) return
+    try {
+      if (engine === 'laserlab') localStorage.setItem(key(id), engine)
+      else localStorage.removeItem(key(id))
+    } catch {
+      // Keep the in-memory choice if storage is unavailable.
+    }
+  }
+  return {
+    preferred,
+    status,
+    choose: (engine: Engine) => save(chat, engine),
+    created: (id: string) => {
+      if (!chat && choices[key('')]) save(id, preferred)
+    },
+  }
+}
+
+function currentChatOnly(value: AgentAccess) {
+  return value.resumeJob
+    ? 'Resumed jobs stay in this chat.'
+    : value.continueAgent
+      ? 'Follow-ups stay in this chat.'
+      : ''
 }
 
 export function AgentJobNotice({
   value,
+  recipient,
   blocked,
+  saved,
+  unlimited,
   clear,
 }: {
   value: AgentAccess
+  recipient?: string
   blocked: string
+  saved: boolean
+  unlimited: boolean
   clear: () => void
 }) {
   const modes = [
     value.yolo && 'YOLO on',
     value.persistent && 'Persistent',
+    value.swarm && 'Swarm',
     value.background ? 'Background' : 'Current chat',
   ]
     .filter(Boolean)
     .join(' · ')
   const Icon = value.yolo ? ShieldAlert : Target
+  const clearLabel = value.resumeJob
+    ? 'Cancel resume'
+    : value.continueAgent
+      ? 'Cancel follow-up'
+      : 'Clear job options'
   return (
     <div className="agentJobNotice" role="status" data-danger={!!value.yolo}>
       <Icon aria-hidden="true" />
       <div>
-        <strong>{modes}</strong>
-        {value.persistent ? (
-          <span>
-            No fixed time or request limit. May use substantial credits. Spending limits apply. Use Stop to
-            end the job.
+        {recipient && <span className="agentRecipient">Follow up with {recipient}</span>}
+        {value.resumeJob && (
+          <span className="agentRecipient">
+            Resume job {value.resumeJob.slice(0, 8)} ·{' '}
+            {value.includeJobResults ? 'Saved worker results requested' : 'Saved worker results off'}
           </span>
-        ) : (
-          <span>Single pass · Spending limits apply. Use Stop to end the job.</span>
+        )}
+        <strong>{modes}</strong>
+        {saved && <small>Saved default</small>}
+        <span>
+          {value.persistent
+            ? 'No fixed time or request limit. May use substantial credits. '
+            : 'Single pass · '}
+          {unlimited ? (
+            <strong>No local spending limit. Provider limits apply.</strong>
+          ) : (
+            'Spending limits apply.'
+          )}{' '}
+          Use Stop to end the job.
+        </span>
+        {value.swarm && (
+          <span>Plans parallel tasks first. Workers share your limits and may use extra credits.</span>
         )}
         {value.yolo && (
           <span>
@@ -95,64 +215,132 @@ export function AgentJobNotice({
         )}
         {blocked && <b>{blocked}</b>}
       </div>
-      <button
-        type="button"
-        className="quiet"
-        onClick={clear}
-        aria-label="Clear job options"
-        title="Clear job options"
-      >
+      <button type="button" className="quiet" onClick={clear} aria-label={clearLabel} title={clearLabel}>
         <X aria-hidden="true" />
       </button>
     </div>
   )
 }
 
-export function AgentAccessButton({ value, open }: { value: AgentAccess; open: () => void }) {
-  const active = [
-    value.yolo && 'YOLO',
-    value.persistent && 'Persistent',
+type QuickMode = 'yolo' | 'persistent' | 'swarm' | 'background'
+export function AgentAccessButton({
+  value,
+  commandBlock,
+  backgroundBlock,
+  swarmBlock,
+  toggle,
+  open,
+}: {
+  value: AgentAccess
+  commandBlock: string
+  backgroundBlock: string
+  swarmBlock: string
+  toggle: (mode: QuickMode) => void
+  open: () => void
+}) {
+  const grants = [
     !value.yolo && value.allowAgentEdits && 'Edit files',
     !value.yolo && value.allowAgentShell && 'Run commands',
-    value.background && 'Background',
   ]
     .filter(Boolean)
     .join(' · ')
+  function mode(key: QuickMode, label: string, detail: string) {
+    const active = !!value[key]
+    const reason =
+      key === 'background'
+        ? currentChatOnly(value) || backgroundBlock
+        : key === 'yolo'
+          ? commandBlock || backgroundBlock
+          : key === 'swarm'
+            ? swarmBlock
+            : backgroundBlock
+    return (
+      <button
+        type="button"
+        className="agentMode"
+        key={key}
+        data-mode={key}
+        aria-label={label}
+        aria-pressed={active}
+        title={(!active && reason) || detail}
+        disabled={!!reason && !active}
+        onClick={() => toggle(key)}
+      >
+        <span>{label}</span>
+      </button>
+    )
+  }
   return (
-    <button
-      type="button"
-      className="quiet agentAccessButton"
-      onClick={open}
-      aria-label="Agent access"
-      aria-haspopup="dialog"
-      aria-description={active || 'Set subagent permissions for this message'}
-      data-enabled={!!active}
-      title={active || 'Subagent permissions and background work'}
-    >
-      {value.yolo ? <ShieldAlert aria-hidden="true" /> : <ShieldCheck aria-hidden="true" />}
-      <span>{active || 'Agent access'}</span>
-    </button>
+    <div className="agentQuickModes" role="group" aria-label="Agent options for this message">
+      {mode('yolo', 'YOLO', 'Allow edits and arbitrary commands as you for this message')}
+      {mode('persistent', 'Persistent', 'Keep working toward this goal until complete or stopped')}
+      {mode(
+        'swarm',
+        'Swarm',
+        'Plan and start parallel workers first. Uses your existing permissions and limits.',
+      )}
+      {mode('background', 'Background', 'Run this message in a separate chat with Web off')}
+      <button
+        type="button"
+        className="agentAccessButton"
+        onClick={open}
+        aria-label="Agent access"
+        aria-haspopup="dialog"
+        aria-description={grants || 'Set subagent permissions for this message'}
+        data-enabled={!!grants}
+        title={grants || 'Agent access for this message'}
+      >
+        {value.yolo ? <ShieldAlert aria-hidden="true" /> : <ShieldCheck aria-hidden="true" />}
+        <span>Agent access</span>
+      </button>
+    </div>
   )
 }
 
 export function AgentAccessSheet({
   value,
+  recipient,
+  hasJobResults,
   project,
+  unlimited,
   editBlock,
+  commandBlock,
+  engine,
   backgroundBlock,
+  swarmBlock,
   apply,
 }: {
   value: AgentAccess
+  recipient?: string
+  hasJobResults: boolean
   project?: string
+  unlimited: boolean
   editBlock: string
+  commandBlock: string
+  engine?: ReturnType<typeof useProjectEngine>
   backgroundBlock: string
+  swarmBlock: string
   apply: (value: AgentAccess) => void
 }) {
   const [draft, update] = useState(value)
-  const yoloBlock = editBlock || backgroundBlock
+  const yoloBlock = commandBlock || backgroundBlock
   const yolo = !!draft.yolo && !yoloBlock
-  const job = yolo || (!!draft.persistent && !backgroundBlock)
-  function option(key: keyof AgentAccess, label: string, detail: string, reason: string) {
+  const here = currentChatOnly(value)
+  const openCode =
+    !here && !draft.background && engine?.status === 'available' && engine.preferred === 'opencode'
+  const job =
+    !!value.resumeJob ||
+    !!value.continueAgent ||
+    yolo ||
+    (!!draft.persistent && !backgroundBlock) ||
+    (!!draft.swarm && !swarmBlock)
+  const actors = openCode ? 'Agents, including the OpenCode lead,' : job ? 'Agents' : 'Subagents'
+  function option(
+    key: Exclude<keyof AgentAccess, 'resumeJob' | 'continueAgent'>,
+    label: string,
+    detail: string,
+    reason: string,
+  ) {
     // Keep inferred grants out of the draft so turning YOLO off restores only
     // permissions the user explicitly picked for this message.
     const implied = yolo && (key === 'allowAgentEdits' || key === 'allowAgentShell')
@@ -178,12 +366,66 @@ export function AgentAccessSheet({
   }
   return (
     <section className="llModes agentAccessSheet">
+      {!here && engine && (
+        <section className="projectEngine">
+          <label>
+            <span>
+              <Code2 aria-hidden="true" />
+              Coding engine
+            </span>
+            <select
+              aria-label="Coding engine"
+              value={engine.status === 'available' ? engine.preferred : 'laserlab'}
+              onChange={(event) => engine.choose(event.target.value === 'opencode' ? 'opencode' : 'laserlab')}
+            >
+              <option value="opencode" disabled={engine.status !== 'available'}>
+                OpenCode
+              </option>
+              <option value="laserlab">LaserLab</option>
+            </select>
+          </label>
+          <small>
+            {engine.status === 'checking'
+              ? 'Checking for OpenCode…'
+              : engine.status === 'missing'
+                ? 'Using LaserLab. OpenCode 2.4.3 must be installed on this computer.'
+                : engine.status === 'unknown'
+                  ? 'Using LaserLab. Could not check for OpenCode.'
+                  : 'Saved immediately for this project chat. OpenCode uses Fortytwo credits for eligible coding requests. Turn Web off to use it. Other messages use LaserLab.'}
+          </small>
+        </section>
+      )}
+      {recipient && (
+        <p>
+          <span className="agentRecipient">Follow up with {recipient}</span>
+          The agent can use its saved context. Earlier permissions do not carry over. Review access, then
+          write your follow-up in this chat.
+        </p>
+      )}
+      {value.resumeJob && (
+        <>
+          <p>
+            <span className="agentRecipient">Resume job {value.resumeJob.slice(0, 8)}</span>
+            Choose fresh permissions. Turn on Swarm to split the remaining work again.
+          </p>
+          {option(
+            'includeJobResults',
+            'Include saved worker results',
+            hasJobResults
+              ? 'Share finished direct workers’ answers, applied paths and command counts with the model as reference. Some results may be shortened or omitted.'
+              : 'No completed worker reports, applied paths or command counts are available.',
+            hasJobResults ? backgroundBlock : 'No saved worker results.',
+          )}
+        </>
+      )}
       <p>
-        For this message only. Use YOLO and Persistent separately or together. Jobs use only the permissions
-        selected here.
+        Permissions below apply to this message only. Set defaults in Settings to reuse them. Jobs use only
+        the permissions selected here.
       </p>
       {yoloBlock && (
-        <p className="accessReason">{[...new Set([editBlock, backgroundBlock].filter(Boolean))].join(' ')}</p>
+        <p className="accessReason">
+          {[...new Set([commandBlock, backgroundBlock].filter(Boolean))].join(' ')}
+        </p>
       )}
       {option(
         'yolo',
@@ -197,45 +439,61 @@ export function AgentAccessSheet({
         'Work toward a goal without a fixed number of rounds, calls or minutes. Can pause between checks when monitoring. Grants no extra access.',
         backgroundBlock,
       )}
+      {option(
+        'swarm',
+        'Swarm',
+        swarmBlock ||
+          'The lead splits this message into parallel assignments before doing other work. ' +
+            (openCode
+              ? ''
+              : 'Laser Blue skips extended reasoning for planning and routine worker steps, and uses your chosen effort for lead integration and review. ') +
+            'Workers share your limits and get only the access selected here.',
+        swarmBlock,
+      )}
       <p className="agentCostNote">
-        Persistent may use substantial credits. Your spending limits and Stop still apply. Type{' '}
-        <code>/goal</code> or <code>/persistent</code> followed by your goal to select it.
+        Persistent may use substantial credits.{' '}
+        {unlimited ? 'No local spending limit. Provider limits apply.' : 'Spending limits apply.'} Use Stop to
+        end the job. Type <code>/goal</code> or <code>/persistent</code> followed by your goal to select it.
       </p>
       {option(
         'allowAgentEdits',
         'Edit files',
-        (job ? 'Agents can write directly to ' : 'Subagents can write directly to ') +
-          (project || 'the attached project') +
-          ' without review.',
+        actors + ' can write directly to ' + (project || 'the attached project') + ' without review.',
         editBlock,
       )}
       {option(
         'allowAgentShell',
         'Run commands',
-        (job ? 'Agents' : 'Subagents') +
+        actors +
           ' can run arbitrary commands as you, changing files anywhere even with Edit files off. Undo only covers apply_edits.',
-        editBlock,
+        commandBlock,
       )}
       {option(
         'background',
         'Run in background',
-        'Start a separate chat without history. Otherwise jobs run here. Web search is off for jobs and background chats.',
-        backgroundBlock,
+        here ||
+          'Start a separate chat without history. Otherwise jobs run here. Web search is off for jobs and background chats.',
+        here || backgroundBlock,
       )}
       <div className="accessActions">
         <button type="button" className="quiet" onClick={() => apply({})}>
-          Clear choices
+          {value.resumeJob ? 'Cancel resume' : value.continueAgent ? 'Cancel follow-up' : 'Clear choices'}
         </button>
         <button
           type="button"
           className="primary"
           onClick={() =>
             apply({
+              continueAgent: value.continueAgent,
+              resumeJob: value.resumeJob,
+              includeJobResults:
+                value.resumeJob && hasJobResults && !backgroundBlock ? draft.includeJobResults : undefined,
               yolo: yolo || undefined,
               persistent: backgroundBlock ? undefined : draft.persistent,
+              swarm: swarmBlock ? undefined : draft.swarm,
               allowAgentEdits: editBlock ? undefined : draft.allowAgentEdits,
-              allowAgentShell: editBlock ? undefined : draft.allowAgentShell,
-              background: backgroundBlock ? undefined : draft.background,
+              allowAgentShell: commandBlock ? undefined : draft.allowAgentShell,
+              background: here || backgroundBlock ? undefined : draft.background,
             })
           }
         >
@@ -388,8 +646,8 @@ export function AgentLimitsSettings({ workspace }: { workspace: string }) {
             {depth === 0
               ? 'Subagents are disabled. The separate /team review is still available.'
               : depth === 1 || total === 1
-                ? 'Only the main assistant can delegate.'
-                : 'Subagents can delegate to other subagents. All levels share the same per-turn limit.'}
+                ? 'Only the main assistant can delegate. A job lead counts as the first level.'
+                : 'All levels share the same per-turn limit. A job lead counts as level one. Choose three levels for a worker under another worker.'}
           </span>
         </div>
         <small className="muted" role="status">

@@ -44,10 +44,81 @@
   min-height: 32px;
   padding: 3px 7px;
 }
-.app .studio .composerModes .agentAccessButton {
+.agentQuickModes {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-wrap: wrap;
   max-width: 100%;
-  white-space: normal;
 }
+.app .studio .composerModes .agentQuickModes button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  padding: 0 9px;
+  min-height: 34px;
+  font-size: 12px;
+  font-weight: 540;
+  border: 1px solid #324257;
+  background: #111a28;
+  color: #c0cfe1;
+  border-radius: 10px;
+}
+.agentQuickModes .agentAccessButton svg {
+  width: 17px;
+  height: 17px;
+}
+.app .studio .composerModes .agentQuickModes button:not(:disabled):hover {
+  border-color: #80b6f6;
+}
+.app .studio .composerModes .agentQuickModes button[aria-pressed='true'] {
+  background: #17385a;
+  color: #beebff;
+  border-color: #529bd2;
+  box-shadow: inset 0 -2px #529bd2;
+}
+.app .studio .composerModes .agentQuickModes button[data-mode='yolo'][aria-pressed='true'] {
+  color: #ffce99;
+  border-color: #d89147;
+  background: #402e1e;
+  box-shadow: inset 0 -2px #d89147;
+}
+.app .studio .composerModes .agentQuickModes .agentAccessButton {
+  background: transparent;
+  border-color: transparent;
+}
+.agentSuppression {
+  font-size: 12px;
+  color: #bbccdf;
+  line-height: 1.5;
+  padding: 3px 9px 6px;
+}
+.agentJobNotice small {
+  display: inline-block;
+  margin-left: 8px;
+  color: #c8d4e4;
+  font-size: 11px;
+}
+@media (pointer: coarse), (max-width: 640px) {
+  .app .studio .composerModes .agentQuickModes button {
+    min-height: 44px;
+    min-width: 44px;
+  }
+}
+@media (max-width: 480px) {
+  .app .studio .composerModes .agentQuickModes button {
+    padding-inline: clamp(5px, calc(8vw - 20px), 10px);
+  }
+  .agentQuickModes .agentAccessButton span {
+    display: none;
+  }
+  .agentQuickModes .agentAccessButton svg {
+    width: 20px;
+    height: 20px;
+  }
+}
+.app .studio .composerModes .agentQuickModes .agentAccessButton[data-enabled='true'],
 .app .studio .composerModes .agentAccessButton[data-enabled='true'] {
   border: 1px solid #946939;
   color: #ffd39c;
@@ -55,6 +126,60 @@
 }
 .app .studio .llModes.agentAccessSheet .accessReason {
   color: #adcff7;
+}
+.app .studio .llModes .projectEngine {
+  border: 1px solid #395c80;
+  background: #152638;
+  border-radius: 12px;
+  min-width: 0;
+  padding: 8px 12px 12px;
+}
+.projectEngine label,
+.projectEngine label span {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+.projectEngine label {
+  justify-content: space-between;
+  font-weight: 600;
+  color: #daecff;
+  margin-bottom: 6px;
+}
+.projectEngine svg {
+  width: 16px;
+  height: 16px;
+}
+.projectEngine select {
+  min-height: 40px;
+  max-width: 100%;
+}
+.app .studio .composerEngine {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  background: transparent;
+  border: none;
+  min-height: 30px;
+  color: #b9cce1;
+  font-size: 12px;
+  text-align: left;
+  padding: 4px 10px;
+}
+.studio .composerEngine strong {
+  color: #b4ddff;
+}
+.app .studio .composerEngine:hover {
+  background: #19314a;
+}
+.studio .turn .responseHead .openCodeBadge {
+  color: #b8dcff;
+  padding: 2px 7px;
+  border: 1px solid #375b7f;
+  background: #192c41;
+  border-radius: 6px;
+  white-space: nowrap;
 }
 .app .studio .llModes.agentAccessSheet .agentCostNote {
   font-size: 12.5px;

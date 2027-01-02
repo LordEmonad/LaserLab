@@ -1,8 +1,10 @@
 import './activity.css'
 import './finish.css'
+import './agentFollowup.css'
 import { exemptChat, isLocalChat } from '../chatRouting'
+import { privateDelegation } from '../mediaPlan'
 import { TurnActivity } from './TurnActivity'
-import { AgentTree } from './AgentTree'
+import { AgentTree, outputCutoff } from './AgentTree'
 import { BackgroundAgents } from './BackgroundAgents'
 import { JobStatus } from './JobStatus'
 import { ImgnTurn } from './ImgnTurn'
@@ -34,7 +36,15 @@ import {
 import Markdown from 'react-markdown'
 import gfm from 'remark-gfm'
 import { PlayResults } from './Playtest'
-import { claimsSaved, type ChatTurn, type Conversation, type CodePatch } from '../chat'
+import {
+  agentCommandCounts,
+  canResumeJob,
+  claimsSaved,
+  type AgentRun,
+  type ChatTurn,
+  type Conversation,
+  type CodePatch,
+} from '../chat'
 import { api, useLab } from './context'
 import { detectLang, highlight, type Token } from './highlight'
 import './todos.css'
@@ -729,11 +739,191 @@ function renderAgentDiff(diff: string) {
   return <DiffView lines={patchLines(diff)} label="Agent diff" />
 }
 
+export function canPrepareResume(t: ChatTurn) {
+  return t.engine !== 'opencode' && canResumeJob(t) && !privateDelegation(t.prompt)
+}
+
+function JobRecovery({
+  t,
+  busy,
+  resume,
+}: {
+  t: ChatTurn
+  busy: boolean
+  resume?: (turn: ChatTurn, prompt: string) => void
+}) {
+  const agents = t.agents ?? []
+  const commands = agentCommandCounts(t)
+  const completed = commands.total - commands.interrupted - commands.failed - commands.running
+  const files = new Set(
+    agents.flatMap((a) => a.changes?.flatMap((p) => (p.state === 'applied' ? p.paths : [])) ?? []),
+  )
+  const finished = agents.filter((a) => a.status === 'done').length
+  const summary = [
+    files.size && files.size + (files.size === 1 ? ' file with applied edits' : ' files with applied edits'),
+    completed && completed + (completed === 1 ? ' command completed' : ' commands completed'),
+    commands.failed && commands.failed + (commands.failed === 1 ? ' command failed' : ' commands failed'),
+    commands.interrupted &&
+      commands.interrupted + (commands.interrupted === 1 ? ' command interrupted' : ' commands interrupted'),
+    finished && finished + (finished === 1 ? ' agent finished' : ' agents finished'),
+  ]
+    .filter(Boolean)
+    .join(' · ')
+
+  // Restore user instructions, never agent replies, command output or incomplete tool arguments.
+  // An update scoped to a child should not become an instruction for the entire job.
+  const instructions = (t.steering ?? []).map(({ at, text }) => ({ at, text }))
+  let needsReview = false
+  for (const agent of agents) {
+    for (const event of agent.activity) {
+      if (event.label !== 'Instruction queued') continue
+      if (agent.parent || !event.detail || /\(truncated\)|\[Private content omitted\]/.test(event.detail)) {
+        needsReview = true
+      } else instructions.push({ at: event.at, text: event.detail })
+    }
+  }
+  // Saved work stays separate from user instructions. The server can attach a
+  // bounded report by turn ID only if the user asks to include it.
+  const check =
+    'Continue the unfinished task. Check the current state and verify earlier work first. Preserve completed changes and skip successful commands or other side effects. Finish only the remaining steps using the access granted for this request.'
+  const prompt = [
+    t.prompt,
+    ...instructions.sort((a, b) => a.at - b.at).map(({ text }) => 'Later user instruction\n' + text),
+    !t.prompt.includes(check) && check,
+    !t.job && summary && 'Recorded progress to verify\n' + summary,
+  ]
+    .filter(Boolean)
+    .join('\n\n')
+  const cutoff = outputCutoff(t.error)
+  const heading = cutoff
+    ? 'One reply reached its output limit'
+    : t.job?.state === 'limited'
+      ? 'Job reached a limit'
+      : t.status === 'Interrupted'
+        ? 'Job interrupted'
+        : t.status === 'Stopped' || t.job?.state === 'stopped'
+          ? 'Job stopped'
+          : t.status === 'Blocked' || t.job?.state === 'blocked'
+            ? 'Job needs input'
+            : 'Job failed'
+  return (
+    <section className="jobRecovery" aria-label="Job recovery">
+      <strong>
+        <CircleAlert aria-hidden="true" />
+        {heading}
+      </strong>
+      {cutoff && (
+        <p>
+          The model ran out of room in a single response. LaserLab skipped incomplete tool calls. Earlier
+          edits and commands may still have taken effect.
+        </p>
+      )}
+      {t.error &&
+        (cutoff ? (
+          <details>
+            <summary>Failure details</summary>
+            {t.error}
+          </details>
+        ) : (
+          <p>{t.error}</p>
+        ))}
+      {summary && <span>{summary}</span>}
+      {resume && (
+        <>
+          <p>
+            Resume prepares an editable draft. Review Agent access before sending.
+            {t.job && ' Earlier permissions, modes and saved worker results start off.'}
+          </p>
+          {!!instructions.length && (
+            <span>Includes later instructions for the lead agent. Check them before sending.</span>
+          )}
+          {needsReview && (
+            <span>
+              Review the agent history. Some instructions were incomplete or applied only to a subagent.
+            </span>
+          )}
+          {prompt.length > 20000 && (
+            <span>Shorten the draft to 20,000 characters before sending it as a job.</span>
+          )}
+          <button type="button" disabled={busy} onClick={() => resume(t, prompt)}>
+            <Play aria-hidden="true" />
+            Resume job
+          </button>
+        </>
+      )}
+    </section>
+  )
+}
+
+// Only the lead's own finished workers can be addressed by a later job.
+export function finishedJobChildren(turn: ChatTurn) {
+  const agents = turn.agents ?? []
+  const lead = agents[0]
+  if (turn.engine === 'opencode' || !turn.job || !turn.end || !lead || lead.parent) return []
+  return agents.filter(
+    (child) =>
+      child.parent === lead.id &&
+      child.id !== lead.id &&
+      (child.status === 'done' || child.status === 'failed') &&
+      /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(child.id),
+  )
+}
+
+export function childLabel(child: AgentRun) {
+  const role = (child.specialist || child.agent || 'Agent').slice(0, 40)
+  const task = child.description.replace(/\s+/g, ' ').trim()
+  return (
+    role +
+    ' · ' +
+    child.id.slice(0, 8) +
+    (task ? ' · ' + (task.length > 75 ? task.slice(0, 72) + '…' : task) : '')
+  )
+}
+
+function AgentFollowup({
+  workers,
+  busy,
+  follow,
+}: {
+  workers: AgentRun[]
+  busy: boolean
+  follow: (id: string) => void
+}) {
+  const [selected, choose] = useState('')
+  const recipient = workers.find((child) => child.id === selected) ?? workers[0]
+  if (!recipient) return null
+  return (
+    <section className="agentFollowup" aria-label="Follow up with a finished agent">
+      <label>
+        <span>Finished agent</span>
+        <select
+          aria-label="Finished agent"
+          disabled={busy}
+          value={recipient.id}
+          onChange={(event) => choose(event.target.value)}
+        >
+          {workers.map((child) => (
+            <option key={child.id} value={child.id}>
+              {child.status === 'done' ? 'Done' : 'Failed'} · {childLabel(child)}
+            </option>
+          ))}
+        </select>
+      </label>
+      <button type="button" disabled={busy} onClick={() => follow(recipient.id)}>
+        <CornerDownRight aria-hidden="true" />
+        Follow up with agent
+      </button>
+    </section>
+  )
+}
+
 export function Turn({
   t,
   id,
   onChange,
   onOpenChat,
+  onResumeJob,
+  onFollowAgent,
   onReuse,
   onRewind,
   onFork,
@@ -746,6 +936,8 @@ export function Turn({
   id: string
   onChange: (chat: Conversation) => void
   onOpenChat?: (id: string) => void
+  onResumeJob?: (t: ChatTurn, prompt: string) => void
+  onFollowAgent?: (t: ChatTurn, id: string) => void
   onReuse: (t: ChatTurn, light?: boolean) => void
   onRewind?: (t: ChatTurn) => void
   onFork?: (t: ChatTurn) => void
@@ -758,7 +950,19 @@ export function Turn({
   const [saving, setSaving] = useState(false)
   const project = state.projects.find((p) => p.id === t.project)
   const audit = state.history.find((h) => h.id === t.audit)
+  const children = onFollowAgent ? finishedJobChildren(t) : []
+  const follow = children.length && onFollowAgent ? (child: string) => onFollowAgent(t, child) : undefined
   const u = t.usage
+  const agentWork =
+    t.job ||
+    t.background ||
+    t.agents?.some((a) => a.changes?.length || a.activity.some((e) => e.tool === 'run_shell'))
+  const resumable = canPrepareResume(t)
+  const recovery =
+    resumable ||
+    (!!t.end &&
+      (t.job || t.background) &&
+      (t.error || ['Failed', 'Interrupted', 'Stopped', 'Blocked'].includes(t.status)))
   const restored = !!t.patch && t.activity?.some((e) => e.label === 'Draft recovered')
   async function recoverDraft() {
     setSaving(true)
@@ -805,6 +1009,13 @@ export function Turn({
         )}
         <div className="question">{t.prompt}</div>
         <div className="turnTools">
+          {t.resumeJob && (
+            <span>
+              <History />
+              Resumed job {t.resumeJob.slice(0, 8)}
+              {t.includeJobResults && ' · Saved worker results requested'}
+            </span>
+          )}
           {project && (
             <span>
               <FolderGit2 />
@@ -860,6 +1071,11 @@ export function Turn({
                 t.model}
             </strong>
             {state.catalog.some((c) => c.id === t.model) && <span>{t.effort}</span>}
+            {t.engine === 'opencode' && (
+              <span className="openCodeBadge" title="OpenCode coding engine">
+                {t.job ? 'OpenCode' : 'OpenCode draft'}
+              </span>
+            )}
             {t.reportedModel && <span>{t.reportedModel}</span>}
             {!t.end && !t.activity && (
               <span className="pulseLabel">
@@ -879,8 +1095,16 @@ export function Turn({
           <BackgroundAgents turn={t} chatId={id} onOpenChat={onOpenChat} />
         )}
         {!!t.agents?.length && (
-          <AgentTree turn={t} chatId={id} busy={busy} onChange={onChange} renderDiff={renderAgentDiff} />
+          <AgentTree
+            turn={t}
+            chatId={id}
+            busy={busy}
+            onChange={onChange}
+            renderDiff={renderAgentDiff}
+            onFollowAgent={follow}
+          />
         )}
+        {follow && <AgentFollowup busy={busy} follow={follow} workers={children} />}
         {t.activity ? (
           <TurnActivity
             t={t}
@@ -976,10 +1200,18 @@ export function Turn({
               apply={review}
               onPreview={onPreview && (() => onPreview(t.id))}
             />
-          ) : t.project ? (
+          ) : t.project && !agentWork ? (
             <NoDraft t={t} />
           ) : null)}
-        {t.error && <p className="amber">{t.error}</p>}
+        {recovery ? (
+          <JobRecovery
+            t={t}
+            busy={busy}
+            resume={resumable || (!t.job && !t.background?.chat) ? onResumeJob : undefined}
+          />
+        ) : (
+          t.error && <p className="amber">{t.error}</p>
+        )}
         {t.end && (
           <div className="turnTools">
             {t.answer && <CopyButton label="Copy reply" get={() => t.answer} />}

@@ -20,6 +20,7 @@ foreach($name in 'LaserLab Pair.cmd','LaserLab Phone.cmd','Set LaserLab Key.cmd'
   if(!([IO.File]::ReadAllText("$root\app\$name")).Contains('..\runtime\node.exe')){throw "Missing bundled runtime path in $name"}
 }
 if(Test-Path -LiteralPath "$root\app\.data\workspace"){throw 'Refusing to touch an existing workspace'}
+if((Get-FileHash -LiteralPath "$root\runtime\opencode.exe").Hash -ne '83759ca32a92e7b3f1cfad7082fbb2a707abf4dc9bc3ac93be2229682d607423'){throw 'Missing or incorrect bundled OpenCode'}
 $env:LASERLAB_DESKTOP_SMOKE='1'
 $probe=[Net.Sockets.TcpListener]::new([Net.IPAddress]::Loopback,0)
 $probe.Start()
@@ -29,6 +30,10 @@ $base='http://127.0.0.1:'+$env:LASERLAB_PORT
 # Exercise the installed executable without a globally installed Node or npm.
 $env:Path="$env:SystemRoot\System32;$env:SystemRoot;$env:SystemRoot\System32\WindowsPowerShell\v1.0"
 foreach($round in 1..2){
+  if($round -eq 2 -and !$StageOnly){
+    $againSetup=Start-Process -FilePath "$Build\LaserLab-Setup.exe" -ArgumentList @('/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART',('/DIR="'+$root+'"')) -PassThru -WindowStyle Hidden -Wait
+    if($againSetup.ExitCode -ne 0 -or (Get-Content -LiteralPath $marker) -ne 'still here'){throw 'Upgrade did not preserve the workspace.'}
+  }
   $ready=$false
   $p=Start-Process -FilePath "$root\LaserLab.exe" -PassThru -WindowStyle Hidden
   try {

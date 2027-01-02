@@ -5,7 +5,14 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join, resolve, dirname, basename } from 'node:path'
 import type { ChatTurn, Conversation } from '../chat'
 import type { LocalJob } from '../localMedia'
-import { wantsEdit, reviewOnly, agentReviewOnly, requestedPreview } from '../pilot'
+import {
+  wantsEdit,
+  reviewOnly,
+  agentReviewOnly,
+  agentReviewReason,
+  agentEditsWithoutShell,
+  requestedPreview,
+} from '../pilot'
 import { testWorkspace } from './testWorkspace'
 
 process.env.LASERLAB_TEST = '1'
@@ -34,6 +41,56 @@ function thread(extra: Partial<ChatTurn> = {}): Conversation {
   }
   return { id: randomUUID(), title: 'QA', updated: t.start, turns: [t] }
 }
+
+test('design and scope limits never override a separate instruction to review first', () => {
+  const request = [
+    "We're building Tidepool, an artificial life simulator.",
+    'The application must run locally, work offline after setup, and support Windows and macOS.',
+    'Every screenshot should look intentional and beautiful. Avoid generic dashboard aesthetics.',
+    'Do not modify unrelated projects, publish anything externally, access credentials or make purchases.',
+    'Do not stop at planning, scaffolding, a technical demonstration or the first successful build.',
+  ].join('\n')
+  assert.equal(agentReviewReason(request), undefined)
+  assert.equal(agentReviewOnly(request), false)
+  assert.equal(reviewOnly(request), true)
+  assert.equal(wantsEdit(request), false)
+  for (const constraint of [
+    'Avoid placeholder icons.',
+    'Avoid generic gradients and stock photos.',
+    'Never touch unrelated files.',
+    'Do not stop after the first build.',
+  ]) {
+    const request = 'Implement the settings panel. ' + constraint
+    assert.equal(agentReviewOnly(request), false, constraint)
+    assert.equal(reviewOnly(request), true, constraint)
+  }
+  for (const instruction of [
+    'Avoid editing any files.',
+    'Avoid placeholder icons and running shell commands.',
+    'Review only.',
+    'Review first.',
+    'Ask before editing.',
+    'Do not modify this project.',
+    'Do not modify unrelated projects, publish anything externally or edit files.',
+    'Do not modify unrelated projects\nor edit files.',
+    'Do not\nrun commands.',
+    'Do not edit other files, modify the project or run commands.',
+    'Do not stop at planning, run commands or change this project.',
+    'Do not edit secret-filename.txt.',
+    'No file changes.',
+    'No shell commands.',
+    'Without running anything.',
+    'Ask me first.',
+    'Wait for my approval.',
+    'Just show the draft.',
+    'Only after I confirm.',
+  ]) {
+    for (const mixed of [request + ' ' + instruction, instruction + '\n' + request]) {
+      assert.equal(agentReviewOnly(mixed), true, instruction)
+      assert.doesNotMatch(agentReviewReason(mixed)!, /Tidepool|secret-filename/)
+    }
+  }
+})
 
 test('automatic work requires an actionable request and respects review-only language', () => {
   for (const request of [
@@ -190,3 +247,41 @@ test(
     assert.equal(readFileSync(code, 'utf8'), initial)
   },
 )
+
+test('explicit edit permission can honor a separate command ban without granting automatic work', () => {
+  for (const phrase of ['No shell commands.', 'No commands.', 'Do not run any shell commands.']) {
+    const request = 'Fix the TypeScript report. ' + phrase + ' Count deltas (counters never reset).'
+    assert(agentReviewOnly(request))
+    assert(agentEditsWithoutShell(request))
+    for (const extra of [
+      'Do not write anything.',
+      'No edits.',
+      'Ask me first.',
+      'Review only.',
+      'Never reset the counter.',
+      'Do not run commands or modify any files.',
+    ]) {
+      assert(!agentEditsWithoutShell(request + ' ' + extra), extra)
+    }
+  }
+  assert(!agentEditsWithoutShell('Explain this function. No shell commands.'))
+  assert(!agentEditsWithoutShell('Fix the panel. No commands or edits.'))
+  assert(!agentEditsWithoutShell('Fix the panel. No commands except tests.'))
+  assert(!agentEditsWithoutShell('Fix the panel. No commands. Counters never reset these files.'))
+  for (const fact of [
+    'Timestamps never decrease',
+    'The sequence numbers never reset',
+    'Values never overflow',
+  ]) {
+    assert(agentEditsWithoutShell('Update the chart. No commands. ' + fact + '.'))
+    assert(!agentEditsWithoutShell('Update the chart. No commands. ' + fact + ' or edit any files.'))
+    assert(!agentEditsWithoutShell('Update the chart. No commands. ' + fact + '. Never write.'))
+  }
+  assert(agentReviewOnly('Fix this. Never reset the counters.'))
+  assert(reviewOnly('Fix it (counters never reset).'))
+  assert(!agentReviewOnly('Implement median and never mutate the array.'))
+  assert(!agentReviewOnly('Fix the sort. Do not mutate the input arrays.'))
+  assert(agentReviewOnly('Implement median. Never mutate the array or edit these files.'))
+  assert(agentReviewOnly('Implement median. Never mutate the array. No edits.'))
+  assert(reviewOnly('Implement median and never mutate the array.'))
+})

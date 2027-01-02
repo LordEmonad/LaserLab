@@ -1,5 +1,8 @@
 .liveRun {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  min-width: 0;
+  overflow-wrap: anywhere;
   gap: 8px;
   margin: 14px 0 0;
   border: 1px solid #2d425d;

@@ -157,13 +157,57 @@
   font-weight: 500;
   flex-shrink: 0;
 }
-.agentTree .agentName {
+.agentIdentity {
+  display: grid;
+  min-width: 0;
+}
+.agentTree .agentName,
+.agentTree .agentRequest,
+.agentTree .agentReason,
+.agentTree .agentCutoff {
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
 }
-.agentRow[aria-expanded='true'] .agentName {
+.agentRow[aria-expanded='true'] .agentName,
+.agentRow[aria-expanded='true'] .agentReason,
+.agentRow[aria-expanded='true'] .agentCutoff {
   white-space: normal;
+}
+.agentRequest,
+.agentReason,
+.agentCutoff {
+  font-size: 12px;
+  color: #a8c9eb;
+}
+.agentReason {
+  color: var(--signal);
+}
+.agentCutoff {
+  color: #ffb8b9;
+}
+.agentRow[aria-expanded='true'] .agentRequest {
+  display: none;
+}
+.agentRequestInfo {
+  display: grid;
+  gap: 3px;
+  font-size: 12px;
+  color: #abc5e4;
+}
+.agentRequestInfo b {
+  font-weight: 550;
+  color: #d4e9ff;
+}
+.agentEvents .agentRequestInfo {
+  padding: 5px 10px 10px;
+}
+.agentTree .agentRequest[data-quiet],
+.agentTree .agentRequestInfo[data-quiet] b {
+  color: #ffcc90;
+}
+.agentDetail .agentError p {
+  color: #ffd7d8;
 }
 .agentTree .agentState,
 .agentTree small {
@@ -243,6 +287,37 @@
 .agentEditor > div {
   justify-content: space-between;
   margin-top: 5px;
+}
+.agentEditor > div > small {
+  flex: 1 1 170px;
+}
+.agentTree .agentEditor button.primary {
+  background: #105cc8;
+  color: white;
+}
+.agentTree .agentEditor button.primary:not(:disabled):hover {
+  background: #1269e5;
+}
+.agentTree .agentEditor button,
+.agentTree .agentActions button {
+  max-width: 100%;
+  white-space: normal;
+}
+.agentTree .agentActions button:focus-visible,
+.agentTree .agentEditor :is(button, textarea):focus-visible {
+  outline: 2px solid var(--blue);
+  outline-offset: 2px;
+}
+.agentHistory > summary {
+  cursor: pointer;
+  font-size: 12px;
+  color: #a2bddc;
+  padding: 5px 0;
+}
+.agentHistory > .agentBlock {
+  padding: 8px 0;
+  border-top: 1px solid #253347;
+  overflow-wrap: anywhere;
 }
 .agentBlock > b {
   font-size: 12px;

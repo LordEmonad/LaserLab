@@ -1,12 +1,12 @@
 # Local setup
 
-Choose your platform on the [desktop download page](https://foundation.emonad.lol/laserlab/). Setup guides appear while the file downloads. Both desktop installers provide their own Node.js. No Terminal commands are required.
+Choose your platform on the [desktop download page](https://foundation.emonad.lol/laserlab/). Setup guides appear while the file downloads. Both desktop installers include [OpenCode 2.4.3](OpenCode-engine.md) and provide their own Node.js. No Terminal commands are required.
 
 If you’re using the [source ZIP](https://github.com/LordEmonad/LaserLab/archive/refs/heads/main.zip), extract it into a writable folder and keep it together. The ZIP and desktop installs have separate workspaces. Quit any earlier copy before switching.
 
 ## Windows
 
-**Desktop installer · Windows 10 or 11 x64**. Open **LaserLab-Setup.exe**, choose **Install** and leave **Launch LaserLab** checked when you click **Finish**. Use the Start menu or desktop shortcut next time. This preview has no publisher signature. Only open the original installer from the [official release](https://github.com/LordEmonad/LaserLab/releases/tag/v0.3.0-preview.4) if you trust it. Stop if your security software reports malware. The installer includes Node.js and the built interface. LaserLab opens its own window using Microsoft WebView2. The first launch installs that runtime if needed. Browser checks use Edge or download Chromium if Edge is missing.
+**Desktop installer · Windows 10 or 11 x64**. Open **LaserLab-Setup.exe**, choose **Install** and leave **Launch LaserLab** checked when you click **Finish**. Use the Start menu or desktop shortcut next time. This preview has no publisher signature. Only open the original installer from the [official release](https://github.com/LordEmonad/LaserLab/releases/tag/v0.3.0-preview.5) if you trust it. Stop if your security software reports malware. The installer includes Node.js and the built interface. LaserLab opens its own window using Microsoft WebView2. The first launch installs that runtime if needed. Browser checks use Edge or download Chromium if Edge is missing.
 
 ### Windows source ZIP
 
@@ -114,7 +114,7 @@ The environment takes priority over a saved key.
 
 ### Spending limits
 
-New workspaces start with a **$0** lifetime limit. In **Settings → Spending and resource limits**, save a workspace limit and optionally a lower per-audit or chat-turn limit. Fortytwo, OpenAI API and Claude API requests share the dollar budget. The app records estimates and reserves funds for pending or uncertain requests. Each provider handles its own billing. These limits do not add credit to an account.
+New workspaces start with a **$0** lifetime limit. In **Settings → Spending and resource limits**, save a workspace limit and optionally a lower per-audit or chat-turn limit. To remove both caps, turn on **No spending limit** and click **Save limits**. Long jobs can spend all available provider credits. A running job keeps any stricter limits it started with. Fortytwo, OpenAI API and Claude API requests share the dollar budget. The app records estimates and reserves funds for pending or uncertain requests. Each provider handles its own billing. These limits do not add credit to an account.
 
 ## Optional media
 
